@@ -1,27 +1,22 @@
-**公开测试版 · 新增「More Better（larp-more-better）」线路，并按线路独立设置**
+**公开测试版 · 启动器改用独立仓库 `nodesire7/gta6-launcher`（v2.27.0）**
 
-### 新增线路：More Better（larp-more-better）
+### 更新渠道迁移
 
-- 来源：`git.gtahub.st/larp-more-better/larp-more-better`（GitHub 镜像 `larp-more-better/larp-more-better`；Forgejo 上的发行包拆成 3 个分卷，启动器改用同版本的 GitHub 单文件 `universal.zip` 下载安装）。
-- 安装到游戏目录下的 `Larp-MoreBetter`，启动 `bin\larp.exe`，使用该上游的 `cache-v06` 着色器缓存。
-- 启动参数与 `.ini` 对齐：`options.ini` 的 `frame_rate = menu/default` 不再被强行改成 60 帧；`--stream-budget`、主机模拟、存档目录等沿用现有机制。
+- 原 `nodesire7/larp` 仓库已被 GitHub 以 DMCA 屏蔽（HTTP 451），启动器无法再从那里检查或下载更新。
+- 启动器自己的更新检查、更新下载、说明链接、WorldSmith 数据热修地址，现全部改为独立仓库：**https://github.com/nodesire7/gta6-launcher**（只放启动器源码与启动器发行版）。
+- 启动器的自动更新只检查该仓库的 `GTA6-Launcher-vX.Y.Z.exe`；游戏线路（Larp / Larp-AMD / DelusionFix / VODKA / More Better）仍各自从上游更新，不受影响。
+- 旧版启动器的更新按钮仍指向已屏蔽的地址，所以需要手动下载本版一次；从本版起恢复在线更新。
 
-### 按线路独立的设置（所有线路）
+### 同时包含（原定 v2.26.0 的内容）
 
-- 每个线路的设置单独保存（`%APPDATA%\me.gbtgame.vodka-launcher\...\track-settings\<线路>.ini`），切换线路时自动保存当前线路设置、载入目标线路设置；共用存档目录不变。
-- 启动游戏前会与游戏内 F10 的修改合并（较新的一份生效）；更换存档目录时也会同步当前线路设置。
-- 切换线路时设置页同步切换。
+- **新线路 More Better**（larp-more-better，通用 x64）：安装到 `Larp-MoreBetter`，使用 `cache-v06`；来源 `git.gtahub.st/larp-more-better/larp-more-better`，下载走同版本 GitHub 单文件 `universal.zip`（Forgejo 发行包为 3 个分卷）。`options.ini` 的 `frame_rate = menu/default` 不再被强行改成 60。
+- **按线路独立的设置**：每条线路的设置单独保存；切换线路时保存当前线路并载入目标线路；与游戏内 F10 修改合并（较新的文件生效）；更换存档目录时同步当前线路。
+- **设置页随线路切换**：More Better 使用其 v0.6.3 自带的设置表（HDR 多项、`rr_mode`/`rr_preset`、`hud_scale` 等），不再套用 VODKA 专用控件；nvidia / amd / lowvram 的界面仍沿用 VODKA 设置表（存储已独立）。
+- 旧线路启动时也会把启动器的「分辨率」通过 `LARP_RESOLUTION` 传给游戏。
 
-### More Better 设置页对齐其自带设置表
+### 说明
 
-- 使用 larp-more-better 的 `crates/larp-game/src/settings.rs`（v0.6.3）作为该线路的设置定义：画面页包含 HDR 多项、`rr_mode`/`rr_preset`、`hud_scale` 等；超分辨率页为 `upscaler`、`rr_mode`、`rr_preset`、`frame_generation`、`frame_generator`、`reflex` 等；引擎测试项在高级页。
-- 该线路页面按定义表生成控件，不再套用 VODKA 专用选项（例如帧率上限显示 30/40/60/120，而不是 20/30/40/60）。
-- 解析/写入按该线路的设置表校验，未知键与注释仍保留。
+- 旧仓库 `nodesire7/larp` 不再使用；其 Release 资产（含 WorldSmith 数据热修）已迁移/重新发布到新仓库。
+- 新仓库只包含启动器源码（`tools/launcher/`、`zh-cn/`），不含游戏兼容层源码。
 
-### 说明与限制
-
-- nvidia / amd / lowvram 三个旧线路的设置**存储**已改为独立，界面仍沿用 VODKA 设置表（未移植它们各自上游的设置表）。
-- 旧线路启动时也会把启动器里选择的「分辨率」通过 `LARP_RESOLUTION` 传给游戏。
-- 本次新增的运行库/Mod/联机等现有功能不变。
-
-验证：TypeScript 类型检查、Rust 测试 135 项通过；成品界面实测新线路出现在线路列表，切换线路时设置页切换为 More Better 的设置表（`hud_scale`/`rr_mode` 出现、VODKA 字段消失），VODKA 帧率 30 与 More Better 帧率 40 各自保留、互不影响。
+验证：TypeScript 类型检查、Rust 测试 135 项通过；成品界面实测新线路与每线路独立设置切换正常；用旧版 exe 检查更新可从新仓库查到 v2.27.0。
