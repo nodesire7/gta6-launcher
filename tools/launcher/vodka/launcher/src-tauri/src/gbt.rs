@@ -58,8 +58,36 @@ pub struct Prepared {
     pub args: Vec<String>, pub env: BTreeMap<String,String>,
 }
 
+/// One keybindings file for every track that uses bindings.ini: if the shared file
+/// does not exist yet, create it with the VODKA/larp defaults so the launcher's
+/// keybind editor and the engine agree from the first start.
+fn ensure_shared_bindings(track: &str, config: &crate::Config) {
+    if !matches!(track, "vodka" | "morebetter" | "victory" | "amd") {
+        return;
+    }
+    let path = if !config.paths.bindings.as_os_str().is_empty() {
+        config.paths.bindings.clone()
+    } else if !config.paths.game_dir.as_os_str().is_empty() {
+        config.paths.game_dir.join("bindings.ini")
+    } else {
+        return;
+    };
+    if path.is_file() {
+        return;
+    }
+    if let Some(parent) = path.parent() {
+        if fs::create_dir_all(parent).is_err() {
+            return;
+        }
+    }
+    let _ = crate::bindings::save(&path, crate::bindings::Bindings::default());
+}
+
 pub fn prepare(track: &str, config: &crate::Config, kind: crate::process::Kind) -> Result<Prepared> {
     ensure!(matches!(track, "vodka"|"nvidia"|"amd"|"lowvram"|"morebetter"|"victory"), "未知线路");
+    if kind == crate::process::Kind::Play {
+        ensure_shared_bindings(track, config);
+    }
     let action = match kind {
         crate::process::Kind::Play => "prepare",
         crate::process::Kind::Shaders => "shader-target",

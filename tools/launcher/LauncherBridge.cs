@@ -148,7 +148,12 @@ namespace LarpZhLauncher
                         "-Executable", engineExe, "-GameDirectory", _gameDir, "-Console", model, "-NoConsole"
                     };
                     Directory.CreateDirectory(Path.Combine(root, "logs"));
-                    return new { root, exe = pwsh, args = vargs, env = new Dictionary<string, string>(), game = _gameDir, data = _gameDir };
+                    // The engine keeps its hotkey actions in bindings.ini; BOGDY_MNK_BINDINGS points it at
+                    // the same shared bindings.ini the launcher's keybind editor (and every larp track) uses.
+                    var venv = new Dictionary<string, string>();
+                    string victoryKeys = InputProfile.GameKeyFile(root, _gameDir);
+                    if (File.Exists(victoryKeys)) venv["BOGDY_MNK_BINDINGS"] = victoryKeys;
+                    return new { root, exe = pwsh, args = vargs, env = venv, game = _gameDir, data = _gameDir };
                 }
                 if (!Paths.IsLarpRoot(root)) throw new IOException("未检测到安装好的运行时");
                 if (!Directory.Exists(Paths.ReadConfig(SaveDirectory.Key))) throw new IOException("共用存档目录不可用，请重新选择。");

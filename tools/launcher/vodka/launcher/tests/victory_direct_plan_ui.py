@@ -27,6 +27,7 @@ def main():
         (victory / "scripts" / "PLAY_AMD.ps1").write_text("# test\n", encoding="utf-8")
         (victory / ".gbt-victory-version").write_text("v2.4.0", encoding="utf-8")
         (victory / ".gbt-track").write_text("victory", encoding="utf-8")
+        (root / "Gamefile" / "bindings.ini").write_text("Enabled = 1\n", encoding="utf-8")
         exe = root / "launcher.exe"
         shutil.copyfile(EXE, exe)
         fakebin = root / "fakebin"
@@ -68,6 +69,7 @@ def main():
         args = plan["args"]
         assert args[:5] == ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(victory / "scripts" / "PLAY_AMD.ps1")], args
         assert "-Executable" in args and "-GameDirectory" in args and "-Console" in args and "series-s" in args and "-NoConsole" in args, args
+        assert plan["env"].get("BOGDY_MNK_BINDINGS") == str(root / "Gamefile" / "bindings.ini"), plan["env"]
         print("PASS victory engine is installed/launched directly (state, catalogue offer, pwsh PLAY_AMD plan)")
 
 
