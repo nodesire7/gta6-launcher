@@ -19,4 +19,4 @@
 - 旧仓库 `nodesire7/larp` 不再使用；其 Release 资产（含 WorldSmith 数据热修）已迁移/重新发布到新仓库。
 - 新仓库只包含启动器源码（`tools/launcher/`、`zh-cn/`），不含游戏兼容层源码。
 
-验证：TypeScript 类型检查、Rust 测试 135 项通过；成品界面实测新线路与每线路独立设置切换正常；用旧版 exe 检查更新可从新仓库查到 v2.27.0。
+验证：TypeScript 类型检查、Rust 测试 135 项通过；成品界面实测新线路与每线路独立设置切换正常；用旧版 exe 检查更新可从新仓库查到 v2.27.0；新版 exe 自检为最新（不再受 GitHub API 限流影响，改用 releases.atom + 发行页校验 SHA-256）。

@@ -724,46 +724,38 @@ namespace LarpZhLauncher
 
         static LauncherPackage CheckReleaseList()
         {
+            // The atom feed and the release page are available without the GitHub API,
+            // which is rate-limited for unauthenticated clients.
+            const string repo = "nodesire7/gta6-launcher";
             Version latest = new Version(CurrentVersion());
-            string url = null;
-            string digest = null;
-            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
-            serializer.MaxJsonLength = int.MaxValue;
+            List<UpstreamRelease> releases;
+            try
             {
-                for (int page = 1; ; page++)
+                releases = Updater.FetchReleases(repo, new Endpoint { Name = "GitHub", Prefix = "" }, 20000);
+            }
+            catch (Exception) { return null; }
+            string baseUrl = "https://github.com/" + repo + "/releases/";
+            foreach (UpstreamRelease release in releases)
+            {
+                string tag = release.Tag;
+                Version candidate;
+                if (tag == null || !Regex.IsMatch(tag, @"^v[0-9]+\.[0-9]+\.[0-9]+$") ||
+                    !Version.TryParse(tag.Substring(1), out candidate) || candidate.CompareTo(latest) <= 0) continue;
+                string html;
+                try { html = Updater.GetText(baseUrl + "expanded_assets/" + tag, 20000); }
+                catch (Exception) { continue; }
+                foreach (Match row in Regex.Matches(html, @"<li\b[^>]*>.*?</li>", RegexOptions.Singleline))
                 {
-                    string json = Updater.ReleaseJson("nodesire7/gta6-launcher", "?per_page=100&page=" + page);
-                    var releases = serializer.DeserializeObject(json) as object[];
-                    if (releases == null) throw new IOException("无法解析启动器发行列表");
-                    foreach (object item in releases)
-                    {
-                        var release = item as Dictionary<string, object>;
-                        if (release == null || (bool)release["draft"] || (bool)release["prerelease"]) continue;
-                        string tag = release["tag_name"] as string;
-                        Version candidate;
-                        if (tag == null || !Regex.IsMatch(tag, @"^v[0-9]+\.[0-9]+\.[0-9]+$") ||
-                            !Version.TryParse(tag.Substring(1), out candidate) || candidate.CompareTo(latest) <= 0) continue;
-                        var assets = release["assets"] as object[];
-                        if (assets == null) continue;
-                        string name = "GTA6-Launcher-" + tag + ".exe";
-                        foreach (object entry in assets)
-                        {
-                            var asset = entry as Dictionary<string, object>;
-                            if (asset == null || !object.Equals(asset["name"], name)) continue;
-                            string expectedUrl = "https://github.com/nodesire7/gta6-launcher/releases/download/" + tag + "/" + name;
-                            if (!object.Equals(asset["browser_download_url"], expectedUrl)) continue;
-                            latest = candidate;
-                            url = expectedUrl;
-                            digest = asset.ContainsKey("digest") ? asset["digest"] as string : null;
-                            break;
-                        }
-                    }
-                    if (releases.Length < 100) break;
+                    Match href = Regex.Match(row.Value, "href=\"/" + Regex.Escape(repo + "/releases/download/" + tag + "/") + "([A-Za-z0-9._-]+)\"");
+                    if (!href.Success || !Regex.IsMatch(href.Groups[1].Value, @"^GTA6-Launcher-.*\.exe$", RegexOptions.IgnoreCase)) continue;
+                    Match hash = Regex.Match(row.Value, @"\bsha256:([a-fA-F0-9]{64})\b");
+                    if (!hash.Success) throw new IOException("最新版启动器缺少可信 SHA256");
+                    return new LauncherPackage { Tag = tag,
+                        Url = baseUrl + "download/" + tag + "/" + href.Groups[1].Value,
+                        Digest = hash.Groups[1].Value };
                 }
             }
-            if (url == null) return null;
-            if (digest == null || !Regex.IsMatch(digest, @"^sha256:[a-fA-F0-9]{64}$")) throw new IOException("最新版启动器缺少可信 SHA256");
-            return new LauncherPackage { Tag = "v" + latest, Url = url, Digest = digest.Substring(7) };
+            return null;
         }
 
         public static string Prepare(LauncherPackage package)
