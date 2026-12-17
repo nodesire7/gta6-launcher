@@ -138,6 +138,7 @@ $cscArgs = @(
     (Join-Path $here "NativeTools.cs"),
     (Join-Path $here 'LauncherPackages.cs'),
     (Join-Path $here 'input/InputProfile.cs'),
+    (Join-Path $here 'input/InputProfileManager.cs'),
     (Join-Path $here 'input/PadDevice.cs'),
     (Join-Path $here 'input/InputDiagram.cs'),
     (Join-Path $here 'input/BindingEditor.cs'),

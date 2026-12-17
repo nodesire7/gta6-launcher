@@ -33,6 +33,7 @@ import {
   icons,
   isBinarySwitchDef,
   keybindGroups,
+  unifiedBindGroups,
   launchFields,
   pathFields,
   postfxFields,
@@ -448,6 +449,7 @@ function toolCard(title: string, items: [string,string][]): string {
 }
 async function trackAction(name: string, id = ''): Promise<void> {
   if (modsBusy || trackBusy || isBusyProcess() || runtimeBusy || updateInstalling) return
+  capturingUnified = null
   trackBusy = true
   updateChrome()
   try {
@@ -553,7 +555,17 @@ let bindingsFailure: { error: unknown } | undefined
 let cacheEdit: { value: string; done: Promise<boolean> } | undefined
 let bindingsSaveTimer: number | undefined
 let capturingBind: { action: string; index: number | null } | null = null
+let capturingUnified: { id: string; index: number | null } | null = null
 let lookKeysOpen = false
+type UnifiedTrack = { id:string; name:string; installed:boolean; status:string; file:string; message:string; unsupported:string[]; notes:string[] }
+type UnifiedRow = { id:string; label:string; value:string; kind?:string }
+type UnifiedStatus = { enabled:boolean; profile:string; directory:string; version:string; error:string; tracks:UnifiedTrack[]; rows:UnifiedRow[] }
+let unifiedInput: UnifiedStatus | undefined
+let unifiedInputLoading = false
+let unifiedInputError = ''
+let unifiedPendingChanges: Record<string, string> = {}
+let unifiedSaveTimer: number | undefined
+let unifiedSaveQueue: Promise<void> = Promise.resolve()
 
 let telemetry: LiveTelemetry = { startedAt: null, fps: null, frameMs: null }
 let shaderStats = new ShaderStats()
@@ -2390,6 +2402,25 @@ function scheduleBindingsSave(label = t('Saved'), delay = 180): void {
 }
 
 function commitCapturedKey(token: string): void {
+  if (capturingUnified && unifiedInput) {
+    const { id, index } = capturingUnified
+    capturingUnified = null
+    const row = unifiedInput.rows?.find(r => r.id === id)
+    if (!row) return
+    const current = parseUnifiedKeys(row.value)
+    const existingIdx = current.findIndex(k => k.toLowerCase() === token.toLowerCase())
+    if (index === null) {
+      if (existingIdx === -1) current.push(token)
+    } else if (existingIdx !== -1 && existingIdx !== index) {
+      current.splice(index, 1)
+    } else {
+      current[index] = token
+    }
+    row.value = current.length ? current.join(', ') : 'none'
+    drawSettingsTabContent()
+    scheduleUnifiedSave(id, row.value)
+    return
+  }
   if (!capturingBind || !bindingsState) return
   const { action, index } = capturingBind
   capturingBind = null
@@ -2899,6 +2930,249 @@ function renderKeybindsTab(): string {
     ${groupsHtml}`
 }
 
+async function refreshUnifiedInput(showError = false): Promise<void> {
+  if (unifiedInputLoading) return
+  if (!config.paths.gameDir) {
+    unifiedInput = undefined
+    unifiedInputError = '请先设置游戏目录'
+    if (tab === 'Settings' && settingsTab === 'keybinds') drawSettingsTabContent()
+    return
+  }
+  unifiedInputLoading = true
+  try {
+    // Non-locking inspect command: merely opening the keybinds tab must not occupy the
+    // exclusive workspace lock and race a track switch/install.
+    unifiedInput = await invoke<UnifiedStatus>('unified_input_status', {
+      arg: JSON.stringify({op: 'unified-input-inspect', track: trackState.track}),
+      game: config.paths.gameDir,
+    })
+    unifiedInputError = ''
+  } catch (error) {
+    unifiedInputError = error instanceof Error ? error.message : String(error)
+    if (showError) setNotice(error, true)
+  } finally {
+    unifiedInputLoading = false
+  }
+  if (tab === 'Settings' && settingsTab === 'keybinds') drawSettingsTabContent()
+}
+
+function unifiedLabelParts(label: string): [string, string] {
+  const m = label.match(/^([^（]+)（(.+)）$/)
+  return m ? [m[1].trim(), m[2].trim()] : [label, '']
+}
+
+function parseUnifiedKeys(value: string): string[] {
+  const v = (value || '').trim()
+  if (!v || v.toLowerCase() === 'none' || v.toLowerCase() === 'unbound') return []
+  return v.split(',').map(part => part.trim()).filter(Boolean)
+}
+
+function updateUnifiedRow(id: string, value: string): void {
+  const row = unifiedInput?.rows?.find(r => r.id === id)
+  if (row) row.value = value
+  drawSettingsTabContent()
+  scheduleUnifiedSave(id, value)
+}
+
+function scheduleUnifiedSave(id: string, value: string): void {
+  unifiedPendingChanges[id] = value
+  window.clearTimeout(unifiedSaveTimer)
+  unifiedSaveTimer = window.setTimeout(() => { void persistUnifiedChanges() }, 180)
+}
+
+function persistUnifiedChanges(): Promise<void> {
+  window.clearTimeout(unifiedSaveTimer)
+  unifiedSaveTimer = undefined
+  const changes = unifiedPendingChanges
+  unifiedPendingChanges = {}
+  if (!Object.keys(changes).length) return unifiedSaveQueue
+  unifiedSaveQueue = unifiedSaveQueue.then(async () => {
+    try {
+      const request = workRequest(trackCall, trackState.track)
+      const status = await request<UnifiedStatus>('unified-input-save', { changes })
+      unifiedInput = status
+      if (unifiedInput.rows) {
+        for (const row of unifiedInput.rows) {
+          const pending = unifiedPendingChanges[row.id]
+          if (pending !== undefined) row.value = pending
+        }
+      }
+      unifiedInputError = ''
+    } catch (error) {
+      unifiedInputError = error instanceof Error ? error.message : String(error)
+      setNotice(error, true)
+    }
+    if (tab === 'Settings' && settingsTab === 'keybinds') drawSettingsTabContent()
+  })
+  return unifiedSaveQueue
+}
+
+async function flushUnifiedSaves(): Promise<void> {
+  if (unifiedSaveTimer !== undefined) {
+    window.clearTimeout(unifiedSaveTimer)
+    unifiedSaveTimer = undefined
+  }
+  if (Object.keys(unifiedPendingChanges).length) await persistUnifiedChanges()
+  await unifiedSaveQueue
+}
+
+async function unifiedAction(op: 'unified-input-toggle' | 'unified-input-reset' | 'unified-input-apply', value?: string): Promise<void> {
+  capturingBind = null
+  capturingUnified = null
+  await flushUnifiedSaves()
+  unifiedInputLoading = true
+  try {
+    const request = workRequest(trackCall, trackState.track)
+    unifiedInput = await request<UnifiedStatus>(op, value === undefined ? {} : { value })
+    unifiedInputError = ''
+  } catch (error) {
+    unifiedInputError = error instanceof Error ? error.message : String(error)
+    setNotice(error, true)
+  } finally {
+    unifiedInputLoading = false
+  }
+  if (unifiedInput && !unifiedInput.enabled) {
+    const official = trackState.tracks.find(t => t.id === trackState.track)?.officialKeys === true
+    if (!official) void refreshBindings(true)
+  }
+  if (tab === 'Settings' && settingsTab === 'keybinds') drawSettingsTabContent()
+}
+
+function renderUnifiedBindRow(action: { id: string; pad: string }, row: UnifiedRow | undefined): string {
+  const [label, hint] = unifiedLabelParts(row?.label ?? action.id)
+  const bound = parseUnifiedKeys(row?.value ?? 'none')
+  const isCapturingHere = capturingUnified?.id === action.id
+  const pillsHtml = bound.map((token, idx) => {
+    if (isCapturingHere && capturingUnified?.index === idx) {
+      return `<span class="kb-capture-box">
+        <span class="kb-capture-prompt">请按键盘或鼠标键…</span>
+        <button type="button" class="btn sm ghost" data-kb-bind-esc="1" title="绑定 Esc 键">Esc</button>
+        <button type="button" class="btn sm ghost" data-kb-cancel="1">取消</button>
+      </span>`
+    }
+    return `<span class="kb-pill">
+      <button type="button" class="kb-pill-key" data-kb-capture="${esc(action.id)}" data-kb-index="${idx}" data-kb-unified="1" title="点击重新绑定（${esc(token)}）">${esc(formatKeyLabel(token))}</button>
+      <button type="button" class="kb-pill-remove" data-kb-remove="${esc(action.id)}" data-kb-index="${idx}" data-kb-unified="1" aria-label="移除 ${esc(token)}">${icons.close}</button>
+    </span>`
+  }).join('')
+  const addHtml = isCapturingHere && capturingUnified?.index === null
+    ? `<span class="kb-capture-box">
+        <span class="kb-capture-prompt">请按键盘或鼠标键…</span>
+        <button type="button" class="btn sm ghost" data-kb-bind-esc="1" title="绑定 Esc 键">Esc</button>
+        <button type="button" class="btn sm ghost" data-kb-cancel="1">取消</button>
+      </span>`
+    : `<button type="button" class="kb-add-btn" data-kb-capture="${esc(action.id)}" data-kb-unified="1">${bound.length ? '+ 添加' : '+ 绑定'}</button>`
+  return `<div class="setting-row">
+    <div class="setting-info">
+      <div class="setting-label-row">
+        <span class="setting-label">${esc(label)}</span>
+        <span class="kb-pad-tag">${esc(action.pad)}</span>
+      </div>
+      <p class="setting-desc">${esc(hint || '统一语义键；各线路按自身引擎接口映射。')}</p>
+    </div>
+    <div class="setting-control-cell"><div class="kb-pills">${pillsHtml}${addHtml}</div></div>
+  </div>`
+}
+
+function renderUnifiedSection(): string {
+  const st = unifiedInput
+  if (!st) {
+    if (unifiedInputLoading) return '<div class="empty-state">正在读取统一键位…</div>'
+    const message = unifiedInputError || '无法读取统一键位状态。'
+    return `<div class="empty-state">${esc(message)}
+      <div style="margin-top:10px"><button type="button" class="btn sm" data-action="unified-reload">${icons.refresh}<span>重试</span></button></div>
+    </div>`
+  }
+  const enabled = st.enabled
+  const busy = unifiedInputLoading
+  const current = st.tracks.find(t => t.id === trackState.track)
+  const installed = st.tracks.filter(t => t.installed)
+  const others = installed.filter(t => t.id !== trackState.track)
+  const flag = st.rows?.find(r => r.id === 'Vehicle.keyboard_driving')
+  const [drivingLabel, drivingHint] = unifiedLabelParts(flag?.label ?? '键盘驾驶（载具）')
+  let html = '<div id="unified-input-section">'
+  html += `<div class="kb-toolbar">
+    <div class="kb-toolbar-meta">
+      <span class="kb-toolbar-path" title="${esc(st.profile)}">${esc(st.profile)}</span>
+      <span class="kb-toolbar-hint">点击任意键位即可用键盘、鼠标键（LMB–MB5）或滚轮重新绑定；Esc 取消录入。</span>
+    </div>
+    <div class="gbt-tools">
+      <button type="button" class="btn sm ghost" data-action="unified-reload"${busy ? ' disabled' : ''}>${icons.refresh}<span>重新加载</span></button>
+      <button type="button" class="btn sm ghost" data-action="unified-reset"${busy ? ' disabled' : ''}>恢复默认</button>
+      <button type="button" class="btn sm ghost" data-action="unified-apply"${busy || !enabled ? ' disabled' : ''}>重新生成</button>
+    </div>
+  </div>`
+  html += `<div class="callout"><div class="callout-body"><span class="callout-icon">${icons.info}</span><span class="callout-text"><strong>统一键位</strong>以游戏动作命名，各线路按自身真实接口生成原生文件。保存后自动写入；关闭时恢复原文件。备份位于 <code>seting\\backups</code>。</span></div></div>`
+  if (unifiedInputError) html += `<p class="setting-desc" role="alert">${esc(unifiedInputError)}</p>`
+  if (st.error) html += `<p class="setting-desc" role="alert">${esc(st.error)}</p>`
+  html += '<div class="adv-section"><h3 class="adv-section-title">统一键位</h3><div class="flat-rows">'
+  html += `<div class="setting-row">
+    <div class="setting-info">
+      <div class="setting-label-row"><span class="setting-label">启用统一键位</span></div>
+      <p class="setting-desc">默认开启。关闭后恢复各线路原有键位文件，并在下方显示原生键位编辑器。</p>
+    </div>
+    <div class="setting-control-cell">
+      <label class="switch"><input id="unified-input-enabled" type="checkbox" data-unified-enabled="1"${enabled ? ' checked' : ''}${busy ? ' disabled' : ''}><span class="switch-track"></span></label>
+    </div>
+  </div>`
+  if (enabled) {
+    if (flag) {
+      html += `<div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-label-row"><span class="setting-label">${esc(drivingLabel)}</span></div>
+          <p class="setting-desc">启用后 W/S 为载具油门刹车、A/D 为转向；各线路支持情况见适配状态。</p>
+        </div>
+        <div class="setting-control-cell">
+          <label class="switch"><input id="unified-keyboard-driving" type="checkbox" data-unified-bool="Vehicle.keyboard_driving"${flag.value === '1' ? ' checked' : ''}${busy ? ' disabled' : ''}><span class="switch-track"></span></label>
+        </div>
+      </div>`
+    }
+    if (current) {
+      html += `<div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-label-row"><span class="setting-label">当前线路适配 · ${esc(current.name)}</span></div>
+          <p class="setting-desc">${current.status === 'ok' ? '已生成' : esc(current.message || current.status)}${current.file ? ' · ' + esc(current.file) : ''}</p>
+          ${current.unsupported.length ? `<p class="setting-desc">不支持 / 未适配：${esc(current.unsupported.join('；'))}</p>` : ''}
+        </div>
+      </div>`
+    } else {
+      html += '<p class="setting-desc">当前线路未安装；生成时会写入所有已安装线路。</p>'
+    }
+  }
+  html += '</div></div>'
+  if (enabled) {
+    if (!installed.length) {
+      html += '<p class="setting-desc">未安装任何线路；安装后首次生成时会迁移现有键位。</p>'
+    } else {
+      const rowsById = new Map((st.rows ?? []).map(r => [r.id, r]))
+      html += unifiedBindGroups.map(group => {
+        const groupRows = group.actions.map(action => renderUnifiedBindRow(action, rowsById.get(action.id))).join('')
+        if (group.collapsible) {
+          return `<details class="card adv-disclosure" id="unified-look-disclosure"${lookKeysOpen ? ' open' : ''}>
+            <summary><span class="card-head-left"><span class="card-title">${esc(group.title)}</span><span class="card-subtitle">右摇杆、鼠标拖动与视角键</span></span><span class="chevron">${icons.chevron}</span></summary>
+            <div class="flat-rows inset">${groupRows}</div>
+          </details>`
+        }
+        return `<div class="adv-section"><h3 class="adv-section-title">${esc(group.title)}</h3><div class="flat-rows">${groupRows}</div></div>`
+      }).join('')
+    }
+    if (current && current.notes?.length) {
+      html += `<details class="card adv-disclosure" id="unified-current-notes"><summary><span class="card-head-left"><span class="card-title">当前线路说明</span><span class="card-subtitle">映射限制与实现备注</span></span><span class="chevron">${icons.chevron}</span></summary><div class="flat-rows inset"><div class="setting-row"><div class="setting-info"><p class="setting-desc">${esc(current.notes.join('；'))}</p></div></div></div></details>`
+    }
+    if (others.length) {
+      html += `<details class="card adv-disclosure" id="unified-other-status"><summary><span class="card-head-left"><span class="card-title">其他已安装线路</span><span class="card-subtitle">${others.length} 条 · 适配状态与限制</span></span><span class="chevron">${icons.chevron}</span></summary><div class="flat-rows inset">`
+      for (const t of others) {
+        html += `<div class="setting-row"><div class="setting-info"><div class="setting-label-row"><span class="setting-label">${esc(t.name)}</span><span class="kb-pad-tag">${esc(t.status)}</span></div><p class="setting-desc">${esc(t.file || '')}${t.unsupported.length ? ' · 限制：' + esc(t.unsupported.join('；')) : ''}</p></div></div>`
+      }
+      html += '</div></details>'
+    }
+  } else {
+    html += '<p class="setting-desc">统一键位已关闭。当前线路的原生键位编辑器在下方可用；重新开启后会重新生成并备份原文件。</p>'
+  }
+  html += '</div>'
+  return html
+}
+
 function drawSettingsTabContent(): void {
   const host = el('settings-content')
   if (!host) return
@@ -2921,8 +3195,10 @@ function drawSettingsTabContent(): void {
       host.innerHTML = notice
       return
     }
-    if (!bindingsState && !bindingsLoading && !bindingsError) void refreshBindings()
-    host.innerHTML = notice + renderNativeHotkeys() + toolCard('当前线路输入设置', [['input', '键盘、鼠标与手柄映射']]) + renderKeybindsTab() + renderVictoryHotkeys()
+    if (!unifiedInput && !unifiedInputLoading) void refreshUnifiedInput()
+    const unifiedOn = unifiedInput?.enabled !== false
+    if (!unifiedOn && !bindingsState && !bindingsLoading && !bindingsError) void refreshBindings()
+    host.innerHTML = notice + renderNativeHotkeys() + renderUnifiedSection() + (unifiedOn ? '' : toolCard('当前线路输入设置', [['input', '键盘、鼠标与手柄映射']]) + renderKeybindsTab()) + renderVictoryHotkeys()
     void fillVictoryHotkeys()
     return
   }
@@ -3002,11 +3278,13 @@ function drawSettingsTabContent(): void {
   }
 
   if (settingsTab === 'keybinds') {
-    if (!bindingsState && !bindingsLoading && !bindingsError) {
+    if (!unifiedInput && !unifiedInputLoading) void refreshUnifiedInput()
+    const unifiedOn = unifiedInput?.enabled !== false
+    if (!unifiedOn && !bindingsState && !bindingsLoading && !bindingsError) {
       void refreshBindings()
     }
     const official = trackState.tracks.find(track => track.id === trackState.track)?.officialKeys === true
-    host.innerHTML = renderNativeHotkeys() + toolCard('当前线路输入设置', [['input', '键盘、鼠标与手柄映射']]) + (official ? '' : renderKeybindsTab())
+    host.innerHTML = renderNativeHotkeys() + renderUnifiedSection() + (unifiedOn ? '' : toolCard('当前线路输入设置', [['input', '键盘、鼠标与手柄映射']]) + (official ? '' : renderKeybindsTab()))
     return
   }
 
@@ -3963,6 +4241,7 @@ async function launchProcess(kind: ProcessKind): Promise<void> {
     if (bindingsSaveTimer !== undefined) void persistBindings()
     await Promise.all([configQueue, settingsQueue, bindingsQueue])
     if (bindingsFailure && bindingsFailure !== previousFailure) throw bindingsFailure.error
+    let launchConfig = config
     if (kind === 'play') {
       await readTracks()
       if (trackState.track !== 'victory' && !trackState.saveAvailable) await chooseSharedSave()
@@ -3988,8 +4267,14 @@ async function launchProcess(kind: ProcessKind): Promise<void> {
         }
       }
       setNotice()
+      const applied = await trackCall<UnifiedStatus>('workspace', JSON.stringify({op:'unified-input-apply', track: trackState.track}))
+      unifiedInput = applied
+      unifiedInputError = ''
+      if (applied.enabled && trackState.track === 'vodka' && config.paths.gameDir) {
+        launchConfig = { ...config, paths: { ...config.paths, bindings: config.paths.gameDir.replace(/[\\/]+$/, '') + '\\bindings.ini' } }
+      }
     }
-    await invoke<void>('start_process', { config, kind, changes: {}, track: kind === 'profile' ? 'vodka' : trackState.track })
+    await invoke<void>('start_process', { config: launchConfig, kind, changes: {}, track: kind === 'profile' ? 'vodka' : trackState.track })
   } catch (error) {
     telemetry.startedAt = null
     setNotice(error, true)
@@ -4692,7 +4977,19 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     case 'reload-bindings':
       capturingBind = null
+      capturingUnified = null
       await refreshBindings(true)
+      break
+    case 'unified-reload':
+      capturingUnified = null
+      await flushUnifiedSaves()
+      await refreshUnifiedInput(true)
+      break
+    case 'unified-reset':
+      await unifiedAction('unified-input-reset')
+      break
+    case 'unified-apply':
+      await unifiedAction('unified-input-apply')
       break
     case 'reset-tab':
       await resetActiveSettingsTab()
@@ -4974,6 +5271,7 @@ function wireEvents(): void {
         return
       } else if (button.dataset.kbCancel) {
         capturingBind = null
+        capturingUnified = null
         drawSettingsTabContent()
         return
       } else if (button.dataset.kbBindEsc) {
@@ -4982,12 +5280,30 @@ function wireEvents(): void {
       } else if (button.dataset.kbCapture) {
         const action = button.dataset.kbCapture
         const index = button.dataset.kbIndex !== undefined ? Number.parseInt(button.dataset.kbIndex, 10) : null
-        capturingBind = { action, index: Number.isNaN(index as number) ? null : index }
+        if (button.dataset.kbUnified && unifiedInput) {
+          capturingUnified = { id: action, index: Number.isNaN(index as number) ? null : index }
+          capturingBind = null
+        } else {
+          capturingBind = { action, index: Number.isNaN(index as number) ? null : index }
+          capturingUnified = null
+        }
         drawSettingsTabContent()
         return
-      } else if (button.dataset.kbRemove && button.dataset.kbIndex !== undefined && bindingsState) {
+      } else if (button.dataset.kbRemove && button.dataset.kbIndex !== undefined) {
         const action = button.dataset.kbRemove
         const idx = Number.parseInt(button.dataset.kbIndex, 10)
+        if (button.dataset.kbUnified && unifiedInput) {
+          const row = unifiedInput.rows?.find(r => r.id === action)
+          if (row) {
+            const list = parseUnifiedKeys(row.value)
+            if (idx >= 0 && idx < list.length) {
+              list.splice(idx, 1)
+              updateUnifiedRow(action, list.length ? list.join(', ') : 'none')
+            }
+          }
+          return
+        }
+        if (!bindingsState) return
         const list = [...(bindingsState.keys[action] ?? [])]
         if (idx >= 0 && idx < list.length) {
           list.splice(idx, 1)
@@ -5013,13 +5329,16 @@ function wireEvents(): void {
         return
       } else if (button.dataset.jumpSettings) {
         capturingBind = null
+        capturingUnified = null
         settingsTab = button.dataset.jumpSettings as SettingsTab
         selectTab('Settings')
       } else if (button.dataset.tab) {
         capturingBind = null
+        capturingUnified = null
         selectTab(button.dataset.tab as Tab)
       } else if (button.dataset.settingsTab) {
         capturingBind = null
+        capturingUnified = null
         settingsTab = button.dataset.settingsTab as SettingsTab
         drawSettingsTabContent()
         const canvas = el('canvas')
@@ -5079,6 +5398,14 @@ function wireEvents(): void {
 
   app.addEventListener('change', event => {
     const target = event.target as HTMLInputElement | HTMLSelectElement
+    if (target instanceof HTMLInputElement && target.dataset.unifiedEnabled !== undefined) {
+      void unifiedAction('unified-input-toggle', target.checked ? '1' : '0')
+      return
+    }
+    if (target instanceof HTMLInputElement && target.dataset.unifiedBool && unifiedInput) {
+      updateUnifiedRow(target.dataset.unifiedBool, target.checked ? '1' : '0')
+      return
+    }
     if (target.id === 'gbt-track') {
       void trackAction('gbt-select', target.value)
     } else if (target instanceof HTMLInputElement && target.dataset.mod) {
@@ -5235,7 +5562,7 @@ function wireEvents(): void {
         tokensOpen = (target as HTMLDetailsElement).open
       } else if (target.id === 'advanced-disclosure') {
         untestedOpen = (target as HTMLDetailsElement).open
-      } else if (target.id === 'kb-look-disclosure') {
+      } else if (target.id === 'kb-look-disclosure' || target.id === 'unified-look-disclosure') {
         lookKeysOpen = (target as HTMLDetailsElement).open
       }
     },
@@ -5245,11 +5572,12 @@ function wireEvents(): void {
   document.addEventListener(
     'keydown',
     event => {
-      if (capturingBind) {
+      if (capturingBind || capturingUnified) {
         event.preventDefault()
         event.stopPropagation()
         if (event.key === 'Escape') {
           capturingBind = null
+          capturingUnified = null
           drawSettingsTabContent()
           return
         }
@@ -5299,7 +5627,7 @@ function wireEvents(): void {
   document.addEventListener(
     'mousedown',
     event => {
-      if (!capturingBind) return
+      if (!capturingBind && !capturingUnified) return
       const target = event.target as HTMLElement | null
       if (target?.closest('[data-kb-cancel], [data-kb-bind-esc]')) return
       event.preventDefault()
@@ -5313,7 +5641,7 @@ function wireEvents(): void {
   document.addEventListener(
     'contextmenu',
     event => {
-      if (capturingBind) {
+      if (capturingBind || capturingUnified) {
         event.preventDefault()
       }
     },
@@ -5323,7 +5651,7 @@ function wireEvents(): void {
   document.addEventListener(
     'wheel',
     event => {
-      if (!capturingBind || event.deltaY === 0) return
+      if ((!capturingBind && !capturingUnified) || event.deltaY === 0) return
       event.preventDefault()
       event.stopPropagation()
       commitCapturedKey(event.deltaY < 0 ? 'WheelUp' : 'WheelDown')

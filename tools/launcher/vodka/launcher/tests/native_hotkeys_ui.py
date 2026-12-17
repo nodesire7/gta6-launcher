@@ -2,6 +2,7 @@
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -55,8 +56,36 @@ def main():
             content = page.locator("#settings-content").inner_text()
             for text in ("F10", "F9", "Ctrl+F12", "快速侧栏"):
                 assert text in content, text
-            # Every bindings.ini track now shows the same keybind editor as VODKA.
-            assert page.locator(".kb-pad-tag").count() > 20
+            # Unified keybindings are inline and use the VODKA keybind row/pill style.
+            page.wait_for_selector('#unified-input-section', timeout=20000)
+            page.wait_for_selector('[data-kb-capture="Movement.move_forward"][data-kb-unified="1"]', timeout=20000)
+            content = page.locator("#settings-content").inner_text()
+            for text in ('统一键位', '启用统一键位', '移动与载具', '鼠标与战斗', '飞行器', '恢复默认', '重新生成'):
+                assert text in content, text
+            assert page.locator('dialog.gbt-sheet').count() == 0
+            # Click a key pill and capture a new key, like the VODKA editor.
+            page.locator('[data-kb-capture="Movement.move_forward"][data-kb-unified="1"]').first.click()
+            page.keyboard.press("t")
+            deadline = time.monotonic() + 20
+            profile_path = root / "seting" / "input-profile.ini"
+            while time.monotonic() < deadline:
+                if "move_forward = T" in profile_path.read_text(encoding="utf-8"):
+                    break
+                time.sleep(0.2)
+            else:
+                raise AssertionError("unified key capture did not persist move_forward = T")
+            page.wait_for_timeout(1500)
+            # Toggling unified input off brings back the track's own VODKA-style editor;
+            # toggling it back on hides that editor and restores the unified groups.
+            switch = page.locator('#unified-input-enabled')
+            expect(switch).to_be_checked(timeout=20000)
+            switch.evaluate('(el) => el.click()')
+            expect(page.locator('[data-kb-capture="Horn"]').first).to_be_visible(timeout=20000)
+            page.wait_for_selector('#unified-input-enabled', timeout=20000)
+            page.locator('#unified-input-enabled').evaluate('(el) => el.click()')
+            expect(page.locator('#unified-input-enabled')).to_be_checked(timeout=20000)
+            expect(page.locator('[data-kb-capture="Movement.move_forward"][data-kb-unified="1"]').first).to_be_visible(timeout=20000)
+            assert page.locator('[data-kb-capture="Horn"]').count() == 0
             # More Better's settings follow the launcher's Chinese language.
             page.locator('[data-settings-tab="graphics"]').click()
             page.wait_for_timeout(900)

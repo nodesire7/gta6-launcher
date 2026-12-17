@@ -132,8 +132,11 @@ namespace LarpZhLauncher
                 {
                     string result = UpdateOne(track, NativeDownloadProgress);
                     RememberTag(track.Repo,CurrentUpstreamTag);
+                    UnifiedInput.ApplyIfEnabled(_gameDir, TrackRoot);
                     if (action == "install") return result;
                 }
+                // Generate every installed track's native key file before building env/plan.
+                if (!string.IsNullOrEmpty(_gameDir)) UnifiedInput.ApplyIfEnabled(_gameDir, TrackRoot);
                 if (track.Id == "victory")
                 {
                     string engineExe = Path.Combine(root, "victory-amd.exe");

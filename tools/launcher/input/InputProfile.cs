@@ -29,6 +29,9 @@ internal static class InputProfile
     }
     internal static string GameKeyFile(string root, string gameDir)
     {
+        // AMD's documented and file-UI location is its own root bindings.ini; its engine
+        // also honors LARP_MNK_BINDINGS, so point the env at the same file the editor edits.
+        if (Paths.TrackIdentity(root) == "amd") return KeyFile(root);
         if (!string.IsNullOrEmpty(gameDir) && !OfficialKeys(root))
             return Path.Combine(gameDir, "bindings.ini");
         return KeyFile(root);

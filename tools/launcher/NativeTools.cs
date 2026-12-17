@@ -95,6 +95,25 @@ namespace LarpZhLauncher
                         return SeenTag(track.Repo) == stamp ? (object)"" : new { tag=release.Tag, stamp, title=release.Title, notes=release.Notes };
                     } catch { return ""; }
                 case "skip": RememberTag(track.Repo,q.value); return "";
+                case "unified-input": {
+                    if (string.IsNullOrEmpty(_gameDir)) throw new IOException("请先设置游戏目录");
+                    return new { rows = UnifiedInput.Rows(_gameDir, TrackRoot), file = UnifiedInput.ProfilePath(_gameDir) };
+                }
+                case "unified-input-save":
+                    if (string.IsNullOrEmpty(_gameDir)) throw new IOException("请先设置游戏目录");
+                    return UnifiedInput.Save(_gameDir, q.changes, TrackRoot);
+                case "unified-input-reset":
+                    if (string.IsNullOrEmpty(_gameDir)) throw new IOException("请先设置游戏目录");
+                    return UnifiedInput.Reset(_gameDir, TrackRoot);
+                case "unified-input-toggle":
+                    if (string.IsNullOrEmpty(_gameDir)) throw new IOException("请先设置游戏目录");
+                    return UnifiedInput.SetEnabled(_gameDir, q.value == "1", TrackRoot);
+                case "unified-input-status": case "unified-input-apply":
+                    if (string.IsNullOrEmpty(_gameDir)) throw new IOException("请先设置游戏目录");
+                    return UnifiedInput.ApplyIfEnabled(_gameDir, TrackRoot);
+                case "unified-input-inspect":
+                    if (string.IsNullOrEmpty(_gameDir)) throw new IOException("请先设置游戏目录");
+                    return UnifiedInput.Inspect(_gameDir, TrackRoot);
                 case "trainer-info": return ReadTrainerTag(_larpRoot);
                 case "trainer-install": return UpdateOne(Tracks.ById("trainer"), NativeDownloadProgress);
                 case "hotfix": case "hotfix-install": case "hotfix-remove":
