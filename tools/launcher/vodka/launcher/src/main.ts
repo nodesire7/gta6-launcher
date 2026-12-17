@@ -2522,6 +2522,41 @@ function renderAppearanceSection(): string {
     </div>`
 }
 
+function renderNativeHotkeys(): string {
+  const track = trackState.track
+  const f10 = track === 'morebetter'
+    ? '打开 F10 快速侧栏与设置面板（含性能 HUD，默认 Compact）'
+    : track === 'nvidia'
+      ? '打开游戏内设置菜单（F10 → 控制 可切换 Classic / Modern / Custom 键位方案）'
+      : '打开游戏内设置菜单（图形、质量、控制等全部标签页）'
+  const rows: [string, string][] = [
+    ['F10', f10],
+    ['F9', '性能面板：帧率、帧时间、低帧、显存、管线数等；重复按切换显示档位/隐藏'],
+  ]
+  if (track === 'nvidia') {
+    rows.push(
+      ['F5', '强制步行模式（调试）'],
+      ['F6', '切换鼠标捕获'],
+      ['F7', '第一人称 / 帧捕获（诊断）'],
+      ['F8', '切换车辆镜头自动回中'],
+      ['F11', '切换模拟扳机键'],
+      ['[ / ]', '降低 / 提高鼠标灵敏度'],
+    )
+  } else if (track === 'morebetter') {
+    rows.push(['Ctrl+F12', '生成隐私清理后的 Bug 报告包（截图、位置、存档、配置、日志）'])
+  } else if (track === 'vodka') {
+    rows.push(
+      ['F5', '切换键盘驾驶（Per-Seat Keyboard Driving）'],
+      ['F8', '切换车辆镜头自动回中'],
+    )
+  }
+  return `<section class="quick-card gbt-section">
+    <div class="section-head"><h2 class="section-title">${esc(t('In-game native hotkeys'))}</h2></div>
+    <p class="setting-desc">${esc(t('These shortcuts are built into the selected engine and fixed by the upstream project; they cannot be rebound in the launcher. Editable game keys are in the binding section below.'))}</p>
+    ${rows.map(([key, desc]) => `<div class="setting-row"><div class="setting-info"><div class="setting-label-row"><kbd class="kb-key">${esc(key)}</kbd><span class="setting-label">${esc(desc)}</span></div></div></div>`).join('')}
+  </section>`
+}
+
 function renderKeybindsTab(): string {
   if (bindingsLoading && !bindingsState) {
     return `<div class="empty-state">Loading bindings.ini…</div>`
@@ -2888,7 +2923,7 @@ function drawSettingsTabContent(): void {
     if (!bindingsState && !bindingsLoading && !bindingsError) {
       void refreshBindings()
     }
-    host.innerHTML = toolCard('当前线路输入设置', [['input', '键盘、鼠标与手柄映射']]) + (trackState.track === 'vodka' ? renderKeybindsTab() : '')
+    host.innerHTML = renderNativeHotkeys() + toolCard('当前线路输入设置', [['input', '键盘、鼠标与手柄映射']]) + (trackState.track === 'vodka' ? renderKeybindsTab() : '')
     return
   }
 

@@ -186,4 +186,6 @@ export const launcherZh: Record<string,string> = {
   'Check for upstream updates automatically': '启动时自动检查上游（VODKA／线路）更新',
   'Check VODKA and the selected route for newer versions at startup and before launching. Turn off to update only when you press the update button.': '启动时、启动游戏前自动检查 VODKA 和所选线路是否有新版本。关闭后，只有手动点击更新按钮才会检查更新。',
   'Upstream updates': '上游更新',
+  'In-game native hotkeys': '游戏内原生快捷键',
+  'These shortcuts are built into the selected engine and fixed by the upstream project; they cannot be rebound in the launcher. Editable game keys are in the binding section below.': '以下快捷键由所选线路的引擎自带、由上游固定，无法在启动器中改键；可修改的游戏键位在下方「按键绑定」中。',
 }
