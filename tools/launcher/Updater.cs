@@ -746,6 +746,11 @@ namespace LarpZhLauncher
         {
             channel = "";
             if (string.IsNullOrEmpty(larpRoot)) return "";
+            string victoryMarker = Path.Combine(larpRoot, ".gbt-victory-version");
+            if (File.Exists(victoryMarker))
+            {
+                try { return File.ReadAllText(victoryMarker, Encoding.UTF8).Trim(); } catch { }
+            }
             if (VodkaRuntime.Installed(larpRoot)) { channel = "VODKA"; return VodkaRuntime.Version(larpRoot); }
             string file = Path.Combine(larpRoot, "BUILD.txt");
             if (!File.Exists(file)) return "";

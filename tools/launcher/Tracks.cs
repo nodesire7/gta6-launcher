@@ -253,6 +253,11 @@ namespace LarpZhLauncher
             },
             new TrackInfo
             {
+                Id = "victory", Project = "VIctory Bogdy", Name = "VIctory Bogdy（AMD）", Repo = "git.victorybogdy.com/victory-bogdy/victory-bogdy",
+                Folder = "Larp-Victory", Targets = GpuVendor.Amd, Blurb = "git.victorybogdy.com/victory-bogdy/victory-bogdy"
+            },
+            new TrackInfo
+            {
                 Id = "lowvram", Project = "DelusionFix", Name = "低配显存", Repo = "DelusionalWizard/DelusionFix", Folder = "Larp-Delusion",
                 Targets = GpuVendor.Nvidia, Blurb = "DelusionalWizard/DelusionFix"
             },
@@ -282,7 +287,7 @@ namespace LarpZhLauncher
         /// <summary>按显卡品牌给默认线路：AMD → AMD 线，其它 → 官方线。</summary>
         public static TrackInfo Recommended(GpuInfo gpu)
         {
-            if (gpu != null && gpu.Vendor == GpuVendor.Amd) return ById("amd");
+            if (gpu != null && gpu.Vendor == GpuVendor.Amd) return ById("victory");
             return ById("nvidia");
         }
 
@@ -336,6 +341,9 @@ namespace LarpZhLauncher
         public static string PickFor(TrackInfo track, List<string> names, int vramMb, bool updateOnly)
         {
             if (track == null || names == null || names.Count == 0) return null;
+            if (track.Id == "victory")
+                return names.FirstOrDefault(n => n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                    && n.IndexOf("launcher", StringComparison.OrdinalIgnoreCase) >= 0);
             var lower = new List<string>();
             foreach (string name in names) lower.Add(name.ToLowerInvariant());
 

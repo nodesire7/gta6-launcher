@@ -59,7 +59,7 @@ pub struct Prepared {
 }
 
 pub fn prepare(track: &str, config: &crate::Config, kind: crate::process::Kind) -> Result<Prepared> {
-    ensure!(matches!(track, "vodka"|"nvidia"|"amd"|"lowvram"|"morebetter"), "未知线路");
+    ensure!(matches!(track, "vodka"|"nvidia"|"amd"|"lowvram"|"morebetter"|"victory"), "未知线路");
     let action = match kind {
         crate::process::Kind::Play => "prepare",
         crate::process::Kind::Shaders => "shader-target",

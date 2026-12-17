@@ -133,6 +133,14 @@ namespace LarpZhLauncher
                     RememberTag(track.Repo,CurrentUpstreamTag);
                     if (action == "install") return result;
                 }
+                if (track.Id == "victory")
+                {
+                    if (!File.Exists(Path.Combine(root, "VIctory-Bogdy-Launcher.exe"))) throw new IOException("VIctory Bogdy 启动器尚未安装");
+                    if (!Paths.HasGame(_gameDir)) throw new IOException("请先选择游戏目录");
+                    Paths.WriteConfig("track", arg);
+                    Paths.SaveLarpRoot(root);
+                    return new { root, exe = Path.Combine(root, "VIctory-Bogdy-Launcher.exe"), args = new List<string>(), env = new Dictionary<string, string>(), game = _gameDir, data = _gameDir };
+                }
                 if (!Paths.IsLarpRoot(root)) throw new IOException("未检测到安装好的运行时");
                 if (!Directory.Exists(Paths.ReadConfig(SaveDirectory.Key))) throw new IOException("共用存档目录不可用，请重新选择。");
                 bool seriesS = model == "series-s";

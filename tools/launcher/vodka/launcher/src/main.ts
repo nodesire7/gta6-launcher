@@ -1324,8 +1324,8 @@ function updateChrome(): void {
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-process]')) {
     if (btn.dataset.process === 'shaders') {
       const selected = trackState.tracks.find(track => track.id === trackState.track)
-      btn.disabled = trackBusy || isBusyProcess() || runtimeBusy || updateInstalling || !selected?.installed || !config.paths.gameDir
-      btn.title = !selected?.installed ? '请先安装所选线路' : !config.paths.gameDir ? '请先设置游戏目录' : '使用 ' + selected.name + ' 准备着色器'
+      btn.disabled = trackBusy || isBusyProcess() || runtimeBusy || updateInstalling || !selected?.installed || !config.paths.gameDir || trackState.track === 'victory'
+      btn.title = trackState.track === 'victory' ? 'VIctory Bogdy 在其启动器或游戏内自行准备着色器' : !selected?.installed ? '请先安装所选线路' : !config.paths.gameDir ? '请先设置游戏目录' : '使用 ' + selected.name + ' 准备着色器'
     } else {
       btn.disabled = isBusyProcess() || runtimeBusy || updateInstalling || !config.paths.larpExe
     }
@@ -2802,7 +2802,12 @@ function drawSettingsTabContent(): void {
   // Update Reset Tab button label/visibility
   const resetBtn = el<HTMLButtonElement>('reset-tab-btn')
   if (resetBtn) {
-    resetBtn.hidden = settingsTab === 'game'
+    resetBtn.hidden = settingsTab === 'game' || trackState.track === 'victory'
+  }
+
+  if (trackState.track === 'victory') {
+    host.innerHTML = `<div class="callout" role="note"><div class="callout-body"><span class="callout-icon">${icons.info}</span><p class="callout-text">VIctory Bogdy 的图形与引擎设置由它自己的启动器和游戏内 F9/F10 管理，本页不提供该线路的设置。点击「开始游戏」会打开 VIctory Bogdy 启动器：在启动器中安装/选择引擎版本、选择游戏目录后开始游戏。</p></div></div>`
+    return
   }
 
   const globalQuery = globalSearch.trim().toLowerCase()
@@ -3586,6 +3591,7 @@ function renderPane(): void {
   switch (tab) {
     case 'Play':
       pane.innerHTML = renderPlay()
+      if (trackState.track === 'victory') pane.querySelector('[aria-label="Quick graphics settings"]')?.remove()
       break
     case 'Setup':
       pane.innerHTML = renderSetup() + toolCard('线路维护', [['heap','NVIDIA 着色器堆'],['defender','Defender 缓存白名单'],['relocate','重新定位兼容层'],['auto-path','恢复自动识别']]) + toolCard('中文启动器', [['docs','中文说明'],['about','关于与二维码']])
@@ -3826,7 +3832,7 @@ async function launchProcess(kind: ProcessKind): Promise<void> {
     if (bindingsFailure && bindingsFailure !== previousFailure) throw bindingsFailure.error
     if (kind === 'play') {
       await readTracks()
-      if (!trackState.saveAvailable) await chooseSharedSave()
+      if (trackState.track !== 'victory' && !trackState.saveAvailable) await chooseSharedSave()
       if (config.autoCheckUpstream !== false) {
         const vodka = selectedVodka()
         if (vodka?.installed) {
@@ -4080,6 +4086,7 @@ function applyBestPreset(): void {
 }
 
 async function resetActiveSettingsTab(): Promise<void> {
+  if (trackState.track === 'victory') return
   if (settingsTab === 'keybinds') {
     capturingBind = null
     await persistBindings(t('Keybinds reset'), true)

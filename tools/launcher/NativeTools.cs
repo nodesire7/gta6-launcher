@@ -77,7 +77,11 @@ namespace LarpZhLauncher
                     if (!TrackInstalled(track)) return "";
                     try {
                         var route = Updater.BestRoute();
-                        var release = Updater.Newest(Updater.FetchReleases(track.Repo, route, 15000));
+                        List<UpstreamRelease> all = Updater.FetchReleases(track.Repo, route, 15000);
+                        var release = Updater.Newest(all);
+                        if (track.Id == "victory")
+                            release = all.FirstOrDefault(r => r.AllAssets.Any(a => a.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                                && a.IndexOf("launcher", StringComparison.OrdinalIgnoreCase) >= 0)) ?? release;
                         if (release == null) return "";
                         string stamp = release.Tag;
                         if (track.Id != "vodka") {

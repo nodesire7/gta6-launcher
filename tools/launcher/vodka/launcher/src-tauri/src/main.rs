@@ -377,7 +377,7 @@ impl GameSession {
     }
 }
 
-fn gbt_track(track: &str) -> bool { matches!(track, "vodka" | "nvidia" | "amd" | "lowvram" | "morebetter") }
+fn gbt_track(track: &str) -> bool { matches!(track, "vodka" | "nvidia" | "amd" | "lowvram" | "morebetter" | "victory") }
 
 fn verify_online_component(track: &str, game: &Path) -> Result<OnlineComponent> {
     ensure!(gbt_track(track), "请选择有效的运行线路");

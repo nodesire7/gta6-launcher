@@ -971,7 +971,7 @@ impl Runner {
             let cmd = prepare_command(&config,&root,kind)?;
             (root,cmd)
         };
-        if kind == Kind::Play {
+        if kind == Kind::Play && track != "victory" {
             settings::reconcile(base, &config.paths.data_dir, track)?;
             settings::save_for(track, &config.paths.data_dir, &changes)?;
         }

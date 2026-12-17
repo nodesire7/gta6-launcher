@@ -44,8 +44,8 @@ using System.Threading.Tasks;
 [assembly: AssemblyProduct("larp 简体中文整合包")]
 [assembly: AssemblyCompany("A-FEI-")]
 [assembly: AssemblyCopyright("GPL-3.0-or-later | 上游 github.com/larpcity/larp | 网盘 pan.gbtgame.me")]
-[assembly: AssemblyVersion("2.28.3.0")]
-[assembly: AssemblyFileVersion("2.28.3.0")]
+[assembly: AssemblyVersion("2.28.4.0")]
+[assembly: AssemblyFileVersion("2.28.4.0")]
 
 namespace LarpZhLauncher
 {
@@ -57,7 +57,7 @@ namespace LarpZhLauncher
         public const string NetDiskText = "pan.gbtgame.me";
         public const string Upstream = "https://github.com/larpcity/larp";
         public const string DocsUrl = "https://github.com/nodesire7/gta6-launcher/blob/main/zh-cn/README.md";
-        public const string Version = "2.28.3";
+        public const string Version = "2.28.4";
 
         /// <summary>这份汉化对齐的上游版本；运行时更新后文档可能滞后，界面上会提示。</summary>
         public const string LocalizedBaseline = "v1.1.11";
@@ -562,7 +562,10 @@ namespace LarpZhLauncher
 
         public static string RuntimeExe(string dir)
         {
-            return VodkaRuntime.Installed(dir) ? Path.Combine(dir, "vodka.exe") : Path.Combine(dir, "bin", AppInfo.LarpExe);
+            if (VodkaRuntime.Installed(dir)) return Path.Combine(dir, "vodka.exe");
+            string victory = Path.Combine(dir, "VIctory-Bogdy-Launcher.exe");
+            if (File.Exists(victory)) return victory;
+            return Path.Combine(dir, "bin", AppInfo.LarpExe);
         }
 
         public static bool IsLarpRoot(string dir)
@@ -2227,6 +2230,9 @@ namespace LarpZhLauncher
 
             List<UpstreamRelease> releases = Updater.FetchReleases(track.Repo, best, 20000);
             UpstreamRelease newest = Updater.Newest(releases);
+            if (track.Id == "victory")
+                newest = releases.FirstOrDefault(r => r.AllAssets.Any(a => a.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                    && a.IndexOf("launcher", StringComparison.OrdinalIgnoreCase) >= 0)) ?? newest;
             if (newest == null) throw new InvalidOperationException("没有拿到发行版");
             CurrentUpstreamTag = newest.Tag;
             CurrentUpstreamCommit = Updater.ReleaseCommit(best, track.Repo, newest.Tag, 20000);
@@ -2240,6 +2246,19 @@ namespace LarpZhLauncher
             newest.AssetName = asset;
             string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + "-" + Path.GetFileName(asset));
             Updater.Download(best, newest.UpdateUrl, file, 600000, progress);
+
+            if (track.Id == "victory")
+            {
+                string vroot = TrackRoot(track);
+                if (vroot == null) throw new InvalidOperationException("找不到安装位置");
+                Directory.CreateDirectory(vroot);
+                File.Copy(file, Path.Combine(vroot, "VIctory-Bogdy-Launcher.exe"), true);
+                File.WriteAllText(Path.Combine(vroot, ".gbt-victory-version"), newest.Tag, new UTF8Encoding(false));
+                File.WriteAllText(Path.Combine(vroot, ".gbt-track"), track.Id);
+                Paths.SaveGameDir(vroot, _gameDir);
+                try { File.Delete(file); } catch { }
+                return "VIctory Bogdy 启动器 " + newest.Tag + " 已安装（用它安装/选择引擎并开始游戏）";
+            }
 
             if (track.Id == "trainer")
             {
@@ -3367,6 +3386,9 @@ namespace LarpZhLauncher
             if (root == null || !Paths.IsLarpRoot(root)) return false;
             try
             {
+                string victoryMarker = Path.Combine(root, ".gbt-victory-version");
+                if (File.Exists(victoryMarker))
+                    return string.Equals(File.ReadAllText(victoryMarker, Encoding.UTF8).Trim(), commit, StringComparison.OrdinalIgnoreCase);
                 string build = Path.Combine(root, "BUILD.txt");
                 if (!File.Exists(build)) return false;
                 return File.ReadAllText(build, Encoding.UTF8).IndexOf(commit, StringComparison.OrdinalIgnoreCase) >= 0;
@@ -3385,6 +3407,9 @@ namespace LarpZhLauncher
             if (track.Id == "vodka") return string.Equals(VodkaRuntime.Version(root), tag, StringComparison.OrdinalIgnoreCase);
             try
             {
+                string victoryMarker = Path.Combine(root, ".gbt-victory-version");
+                if (File.Exists(victoryMarker))
+                    return string.Equals(File.ReadAllText(victoryMarker, Encoding.UTF8).Trim(), tag, StringComparison.OrdinalIgnoreCase);
                 string build = Path.Combine(root, "BUILD.txt");
                 if (!File.Exists(build)) return false;
                 return Regex.IsMatch(File.ReadAllText(build, Encoding.UTF8),
