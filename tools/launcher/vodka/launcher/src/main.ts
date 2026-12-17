@@ -278,6 +278,44 @@ async function readTracks(): Promise<void> {
     await refreshBindings()
   }
 }
+let trackSyncBusy = false
+let trackSyncAt = 0
+
+/**
+ * Re-read the installed runtimes and their versions. Called when the window
+ * regains focus, when a tab is opened and on a slow timer, so runtimes
+ * installed outside the launcher (or by another launcher instance) are
+ * recognised without restarting the exe.
+ */
+async function syncTrackState(): Promise<void> {
+  if (trackSyncBusy || trackBusy || modsBusy || runtimeBusy || updateInstalling || starting || stopping) return
+  const now = Date.now()
+  if (now - trackSyncAt < 1500) return
+  trackSyncAt = now
+  trackSyncBusy = true
+  try {
+    const previous = JSON.stringify(trackState)
+    const previousTrack = trackState.track
+    await readTracks()
+    if (JSON.stringify(trackState) === previous && trackState.track === previousTrack) return
+    if (trackState.track !== previousTrack) {
+      if (config.paths.dataDir) {
+        await invoke<void>('activate_track_settings', { dataDir: config.paths.dataDir, track: trackState.track }).catch(() => undefined)
+      }
+      await loadSettingsSchema(trackState.track)
+      void refreshSettings()
+    }
+    await saveConfig()
+    updateChrome()
+    void refreshReady()
+    if (tab === 'Play' || tab === 'Setup') renderPane()
+  } catch {
+    // A runtime being extracted can vanish for a moment; try again next time.
+  } finally {
+    trackSyncBusy = false
+  }
+}
+
 async function chooseSharedSave(): Promise<void> {
   await flushSettingWrites()
   const path = await sharedSave(trackCall,trackState.save)
@@ -4308,6 +4346,7 @@ function selectTab(next: Tab, focus = false): void {
     const canvas = el('canvas')
     if (canvas) canvas.scrollTop = 0
     if (tab === 'Settings' || tab === 'Play') void refreshSettings()
+    if (tab === 'Play' || tab === 'Settings' || tab === 'Setup') void syncTrackState()
     if (tab === 'Runtimes' && !runtimeBusy) void refreshRuntimes()
     if (tab === 'Mods') void refreshMods()
     if (tab === 'Trainers') void refreshTrainers()
@@ -5148,6 +5187,13 @@ function wireEvents(): void {
 
   window.addEventListener('focus', () => {
     void refreshSettings()
+    void syncTrackState()
+  })
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return
+    void refreshSettings()
+    void syncTrackState()
   })
 
   window.setInterval(() => {
@@ -5155,6 +5201,12 @@ function wireEvents(): void {
       void refreshSettings()
     }
   }, 2500)
+
+  window.setInterval(() => {
+    if (!document.hidden && (tab === 'Play' || tab === 'Settings' || tab === 'Setup')) {
+      void syncTrackState()
+    }
+  }, 5000)
 
   window.setInterval(() => {
     if (!process?.active || !telemetry.startedAt) return

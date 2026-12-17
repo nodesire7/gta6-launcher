@@ -1,18 +1,13 @@
-**公开测试版 · 修复「所有下载源都不可达」（v2.28.1）**
-
-### 原因
-
-下载源测速用的是 `https://github.com/larpcity/larp/releases.atom`，该 GitHub 地址已经不存在（404），所以所有源都被判定失败，More Better 等 GitHub 线路在安装/更新时就报「所有下载源都不可达」。
+**公开测试版 · 自动识别手动安装的线路（v2.28.2）**
 
 ### 修复
 
-- 测速改用长期存在的固定地址（`github.com/cli/cli/releases.atom`），并校验返回的确实是 atom（过滤代理错误页）。
-- 下载源列表加入 **gh-proxy.org**（本次实测可用），顺序改为：GitHub 官方直连、gh-proxy.com、gh-proxy.org、ghproxy.net、ghfast.top、github.moeyy.xyz、hub.gitmirror.com，另外仍可使用「更新代理」里的自定义代理。
-- 实测（本机网络）：GitHub 直连、gh-proxy.com、gh-proxy.org 可访问；ghproxy.net、ghfast.top、github.moeyy.xyz、hub.gitmirror.com 本次不可用/被拒。修好后 More Better 的更新检查已能读到 v0.6.3。
+- 以前在线路目录里手动放入/更新运行库（例如自己解压 Larp、AMD、More Better 或 VODKA），启动器不会立刻识别，需要重开 exe。
+- 现在启动器会在以下时机自动重新读取线路状态与版本，无需重启：
+  - 窗口重新获得焦点、或从后台切回前台时；
+  - 切换到「开始游戏 / 设置 / 电脑检查」页时；
+  - 在这些页面停留期间每 5 秒检查一次。
+- 识别到变化后会刷新线路列表（已安装 / 版本号）、刷新就绪状态；如果当前线路被外部改变，也会切换对应的设置页和每线路设置。
+- 同时修复了后台状态轮询与线路切换/安装并发时的「请等待当前操作完成」误报（只读的 state 查询不再占用互斥锁）。
 
-### 关于 CDN
-
-- GitHub Release 资产本身走 GitHub 的 CDN（`release-assets.githubusercontent.com`），没有可替代的公共 CDN（jsDelivr 等不提供 release 资产）；在国内加速只能靠上面的公开代理或自己的反向代理。
-- 本仓库的启动器更新同样经由这些线路；Larp 官方线路已直接走 `git.larpcity.xyz`，不依赖 GitHub 代理。
-
-验证：用 2.28.1 的 GbtTools 对 More Better 做真实 offer 测试，返回 `v0.6.3`；启动器自检已切到 v2.28.1。
+验证：界面测试在启动器不关闭的情况下把 Larp 运行库复制到线路目录，约 5 秒内线路列表即显示 `v1.3.1`；再复制 AMD 运行库后发送窗口焦点事件，也立即识别。原有 136 项 Rust 测试与线路设置切换测试全部通过。

@@ -198,7 +198,12 @@ async fn gbt_action(app: AppHandle, state: State<'_, Launcher>, action: String, 
             return gbt::call("vodka-latest", "", Path::new(""), "");
         }
         ensure!(matches!(action.as_str(), "state" | "select" | "install" | "sources" | "check-save" | "set-save" | "set-game" | "set-core" | "workspace"), "未知操作");
-        let _lock = state.operations.try_lock().map_err(|_| anyhow::anyhow!("请等待当前操作完成"))?;
+        // The background runtime detector polls "state" (read-only) while the
+        // user may be installing or switching a track; never let that read
+        // block the mutation. Mutating actions still take the exclusive lock.
+        let _lock = if action == "state" { None } else {
+            Some(state.operations.try_lock().map_err(|_| anyhow::anyhow!("请等待当前操作完成"))?)
+        };
         ensure!(!state.runner.busy() || action == "state", "请先关闭游戏");
         gbt::call_ui(&app, &action, &arg, &game)
     })())).await.map_err(|err| err.to_string())?
