@@ -45,9 +45,21 @@ def main():
         assert entry["installed"] and entry["version"] == "v2.4.0", entry
         assert entry["root"] == str(victory), entry["root"]
 
-        rc, out, err = call("workspace", json.dumps({"op": "offer", "track": "victory"}))
-        offer = json.loads(out) if out.strip() else ""
-        assert offer and offer["tag"] == "v2.5.0", out
+        # A "skip" choice from another run may be remembered in the real %APPDATA%;
+        # hide it for the offer check and restore it afterwards.
+        versions = Path(os.environ["APPDATA"]) / "larp-launcher" / "upstream-versions.txt"
+        saved = versions.read_bytes() if versions.is_file() else None
+        try:
+            if saved is not None:
+                lines = saved.decode("utf-8", "replace").splitlines()
+                kept = [l for l in lines if "victory-bogdy" not in l]
+                versions.write_text("\n".join(kept) + "\n", encoding="utf-8")
+            rc, out, err = call("workspace", json.dumps({"op": "offer", "track": "victory"}))
+            offer = json.loads(out) if out.strip() else ""
+            assert offer and offer["tag"] == "v2.5.0", out
+        finally:
+            if saved is not None:
+                versions.write_bytes(saved)
 
         rc, out, err = call("prepare", "victory")
         assert rc == 0, err

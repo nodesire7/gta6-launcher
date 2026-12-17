@@ -41,7 +41,7 @@ def main():
         with isolated_page(pw, root, exe) as (page, context):
             open_keybinds(page)
             content = page.locator("#settings-content").inner_text()
-            for text in ("F10", "F9", "游戏内原生快捷键", "切换键盘驾驶"):
+            for text in ("F10", "F9", "游戏内原生快捷键", "强制步行模式", "鼠标光标锁定", "第一人称视角"):
                 assert text in content, text
             # switch to More Better: its own native hotkeys
             page.locator("#tab-Play").click()

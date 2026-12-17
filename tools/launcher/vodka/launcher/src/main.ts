@@ -2527,27 +2527,31 @@ function renderNativeHotkeys(): string {
   const f10 = track === 'morebetter'
     ? '打开 F10 快速侧栏与设置面板（含性能 HUD，默认 Compact）'
     : track === 'nvidia'
-      ? '打开游戏内设置菜单（F10 → 控制 可切换 Classic / Modern / Custom 键位方案）'
-      : '打开游戏内设置菜单（图形、质量、控制等全部标签页）'
+      ? '打开游戏内设置菜单（语言、画面与实时控制编辑器，F10 → 控制 可切换 Classic / Modern / Custom 键位方案）'
+      : '打开游戏内设置菜单与实时控制编辑器（图形、质量、控制等全部标签页）'
   const rows: [string, string][] = [
     ['F10', f10],
     ['F9', '性能面板：帧率、帧时间、低帧、显存、管线数等；重复按切换显示档位/隐藏'],
   ]
   if (track === 'nvidia') {
     rows.push(
-      ['F5', '强制步行模式（调试）'],
-      ['F6', '切换鼠标捕获'],
-      ['F7', '第一人称 / 帧捕获（诊断）'],
-      ['F8', '切换车辆镜头自动回中'],
-      ['F11', '切换模拟扳机键'],
-      ['[ / ]', '降低 / 提高鼠标灵敏度'],
+      ['F7', '第一人称视角'],
+      ['F11', '切换模拟扳机键（controls.ini 文档）'],
+      ['Backspace', '打开 MFG Unlocker 倍率菜单（启用 LARP_MFG_UNLOCKER=1 时）'],
     )
   } else if (track === 'morebetter') {
-    rows.push(['Ctrl+F12', '生成隐私清理后的 Bug 报告包（截图、位置、存档、配置、日志）'])
+    rows.push(
+      ['Ctrl+F12', '生成隐私清理后的 Bug 报告包（截图、位置、存档、配置、日志）'],
+      ['Start+Select', '手柄打开菜单的组合键（默认关闭，可在 F10 → Controls 打开）'],
+    )
   } else if (track === 'vodka') {
     rows.push(
-      ['F5', '切换键盘驾驶（Per-Seat Keyboard Driving）'],
-      ['F8', '切换车辆镜头自动回中'],
+      ['F5', '强制步行模式（Force On-Foot）开关'],
+      ['F6', '鼠标光标锁定 / 解锁'],
+      ['F7', '第一人称视角'],
+      ['F8', '切换车辆镜头自动回中（auto / off / on）'],
+      ['[ / ]', '降低 / 提高鼠标瞄准灵敏度（AimSensitivity）'],
+      ['Alt+Enter', '无边框全屏切换'],
     )
   }
   return `<section class="quick-card gbt-section">
