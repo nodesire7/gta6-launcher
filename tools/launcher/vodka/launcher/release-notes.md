@@ -1,21 +1,7 @@
-**公开测试版 · Larp-MoreBetter 中文化 + 按键配置统一（v2.28.12）**
+**公开测试版 · More Better 游戏内 F10 菜单中文化（v2.28.13）**
 
-### Larp-MoreBetter 中文适配（v2.28.11 起）
-
-- 补全 More Better 设置的中文：32 个设置标题、39 段说明（语言、射线重建、HUD 位置/缩放、曝光、HDR/RenoDX 全组、第一人称、时间抗锯齿等）。
-- 选项名称也中文：无限制、居中、屏幕边缘、无、超高质量（实验性）、原生 / DLAA（实验性）、语言选项（英语/德语/…/简体中文/繁体中文），以及 ACES / DICE / OKLab / ICtCp / RenoDRT / RenoDX / DittoSR / DLSS-RR 等规范写法。
-
-### 统一按键配置（以 VODKA 为准）
-
-- 「设置 → 按键绑定」对 VODKA、Larp-MoreBetter、VIctory Bogdy、AMD、以及没有 controls.ini 的 lowvram 显示**同一套 VODKA 按键编辑器**（同样的动作/默认值/分组/说明）。
-- 这些线路共用**同一份 `bindings.ini`**（默认在游戏目录，由启动器传给引擎）：
-  - VODKA / More Better / AMD 通过 `LARP_MNK_BINDINGS` 读取；
-  - **VIctory Bogdy 通过 `BOGDY_MNK_BINDINGS` 读取**（本版补上；之前 Victory 引擎只读自己目录的 bindings.ini，统一编辑器对 Victory 不生效）。
-  - 共享文件不存在时会自动用 VODKA 默认键位创建，保证编辑器显示与实际生效的一致。
-- 官方 Larp（larpcity）引擎用另一套 `controls.ini`（动作名不同），仍用「键盘、鼠标与手柄映射」编辑 controls.ini，不强行套用 bindings.ini。
-- More Better 原生快捷键卡片更新：F10 快速侧栏、Shift+F10 经典菜单、F9 性能面板、Alt+Enter 无边框全屏、Ctrl+F12 Bug 报告包、手柄 Start+Select 菜单组合键。
-
-### 验证
-
-- 界面测试：More Better 设置页中文（HUD 位置、无限制、语言选项）；More Better/VODKA/VIctory 按键绑定页均为同一编辑器（39 组动作、73 个可改键位）；VIctory 启动计划包含 `BOGDY_MNK_BINDINGS=<共享 bindings.ini>`。
-- Rust 测试 136 项通过；TypeScript 检查通过。
+- 原因：More Better 引擎的 F10 内置菜单语言由它自己的 `language` 设置决定；该设置原为 `default`/auto，引擎会跟随 **Windows 显示语言**（你机器上是英文），所以启动器界面是中文、游戏内菜单仍是英文。
+- 修复：当 `language` 还是 auto/default 时，启动器现在会按**启动器界面语言**写入引擎的 `language`（中文启动器 → `zh-CN`）。对 More Better 与官方 Larp（larpcity）的 `language` 设置都生效；手动在设置里选了别的语言时不再覆盖。
+- 该值会写入 More Better 的每线路设置并同步到 `settings.ini`；之后 **重启游戏**，F10 菜单/性能面板/顾问即为中文（More Better 自带 `bin/lang/zh-CN.json`，527 条菜单翻译）。
+- 更新后先在启动器里选一次 Larp-MoreBetter（让启动器写入语言设置），再点开始游戏即可；也可以手动在「设置 → 语言」里选「简体中文」。
+- 验证：界面测试切到 More Better 后，语言选项自动变为「简体中文」；原有线路设置/按键/胜利引擎测试通过。

@@ -83,6 +83,8 @@ def main():
             switch_track(page, "morebetter", "Larp-MoreBetter")
             wait_settings_tab(page, "hud_scale")
             expect(page.locator('[data-row-key="hud_scale"]')).to_be_visible()
+            # The in-game menu language follows the Chinese launcher when it is still auto/default.
+            page.wait_for_function("() => document.querySelector('[data-row-key=\"language\"] select')?.value === 'zh-CN'", timeout=15000)
             assert page.locator('[data-row-key="first_person_fov"]').count() == 0
             page.wait_for_selector('[data-row-key="frame_rate"] select', timeout=10000)
             page.locator('[data-row-key="frame_rate"] select').select_option("40")

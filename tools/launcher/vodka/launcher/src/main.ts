@@ -3809,6 +3809,20 @@ async function refreshReady(): Promise<void> {
   }
 }
 
+// The engine's in-game menu uses its own `language` setting. When the player has
+// not chosen a specific language (still auto/default) follow the launcher language,
+// so a Chinese launcher gets the Chinese F10 menu instead of the OS UI language.
+function ensureGameMenuLanguage(): void {
+  const launcherLanguage = config.language
+  const def = definitions.get('language')
+  if (!launcherLanguage || !def) return
+  const current = values['language'] ?? 'default'
+  if (current !== 'default' && current !== 'auto' && current !== 'system' && current !== '') return
+  if (!def.choices.includes(launcherLanguage)) return
+  pendingSettingWrites['language'] = launcherLanguage
+  void flushSettingWrites()
+}
+
 async function refreshSettings(report = false): Promise<void> {
   if (savingCount > 0 || Object.keys(pendingSettingWrites).length > 0 || !config.paths.dataDir) return
   const request = ++settingsRequest
@@ -3822,6 +3836,7 @@ async function refreshSettings(report = false): Promise<void> {
       else if (tab === 'Settings') refreshSettingsViewPreservingFocus()
     }
     if (report) setNotice('Reloaded settings.ini from disk.')
+    ensureGameMenuLanguage()
   } catch (error) {
     if (report && request === settingsRequest) setNotice(error, true)
   }
