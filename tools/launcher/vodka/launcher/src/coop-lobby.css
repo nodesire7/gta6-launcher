@@ -1,0 +1,128 @@
+.canvas.is-multiplayer .canvas-inner { padding-top: 14px; padding-bottom: 18px; }
+.canvas.is-multiplayer .page-head { margin-bottom: 12px; }
+.canvas.is-multiplayer .netdisk-link img { width: 52px; height: 52px; }
+.coop-lobby,
+.coop-live {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 12px;
+}
+.coop-lobby [hidden] { display: none !important; }
+.coop-directories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--line);
+}
+.coop-directories .btn { background: transparent; }
+.coop-directories .btn[aria-pressed="true"] { background: var(--raise); color: var(--accent); }
+#coop-steam .coop-list-row > .coop-info { flex: 1 1 180px; }
+#coop-steam .coop-browser > .coop-row > .coop-info { flex: 1 1 180px; }
+#coop-steam-error { margin-top: 8px; }
+.coop-bar .switch-track { pointer-events: none; }
+.coop-row,
+.coop-bar,
+.coop-toolbar,
+.coop-actions,
+.coop-switch-group,
+.coop-inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.coop-row,
+.coop-bar,
+.coop-toolbar { justify-content: space-between; }
+.coop-bar { padding: 8px 12px; background: var(--raise); border-radius: var(--radius-md); }
+.coop-row > :first-child { flex: 1 1 150px; min-width: 0; }
+.coop-nick { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 650; }
+.coop-lobby .coop-bar .setting-desc { margin: 0; }
+.coop-lobby .card-title,
+.coop-lobby .runtime-title { margin: 0; overflow-wrap: anywhere; }
+.coop-lobby .setting-desc { margin: 5px 0 0; overflow-wrap: anywhere; }
+.coop-current {
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--raise);
+  border-radius: var(--radius-md);
+}
+.coop-current { display: grid; gap: 7px; }
+.coop-current[hidden] { display: none; }
+.coop-current details { font-size: 13px; color: var(--fg-muted); }
+.coop-current details .coop-inline { margin-top: 6px; }
+.coop-game-status { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 650; }
+.coop-current .section-label { margin: 0 0 6px; color: var(--fg-muted); font-size: 12px; }
+.coop-label {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 6px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.coop-members { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0; list-style: none; }
+.coop-member {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 9px;
+  border-radius: var(--r);
+  background: var(--well);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.coop-member small { color: var(--fg-muted); white-space: nowrap; }
+.coop-browser > .coop-row { padding: 4px 0 8px; border-bottom: 1px solid var(--line); }
+.coop-list-row { padding: 9px 0; border-bottom: 1px solid var(--line); }
+.coop-list-row details { margin-top: 6px; font-size: 12px; color: var(--fg-muted); }
+.coop-lobby summary { cursor: pointer; }
+.coop-empty { padding: 6px 0; }
+.coop-inline .gbt-field { flex: 1 1 170px; }
+.coop-lobby .gbt-field { max-width: 100%; box-sizing: border-box; }
+#coop-nickname { width: clamp(100px, 15vw, 205px); }
+.coop-host { display: grid; gap: 10px; }
+.coop-host-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(64px, 95px); gap: 14px; }
+.coop-check { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.coop-check input { accent-color: var(--accent); }
+.coop-address { color: var(--fg-muted); font-size: 13px; }
+.coop-address :is(.coop-check, .coop-label) { margin-top: 10px; }
+.coop-address .gbt-field { width: 100%; }
+.coop-feedback,
+.coop-lobby .coop-note {
+  margin: 0;
+  padding: 9px 12px;
+  background: var(--raise);
+  border-radius: var(--r);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.coop-feedback.error { color: var(--danger); }
+#coop-retry { justify-self: start; }
+.coop-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(440px, calc(100vw - 36px));
+  max-height: calc(100dvh - 44px);
+  padding: 0;
+  overflow: hidden;
+}
+.coop-dialog-head,
+.coop-dialog-foot { display: flex; align-items: center; gap: 8px; padding: 12px 16px; }
+.coop-dialog-head { justify-content: space-between; border-bottom: 1px solid var(--line); }
+.coop-dialog-foot { justify-content: flex-end; border-top: 1px solid var(--line); }
+.coop-dialog-body { display: grid; min-height: 0; gap: 12px; overflow: auto; padding: 14px 16px; }
+.coop-dialog-body > .coop-label,
+.coop-host-fields .coop-label { margin: 0; }
+.coop-dialog-body .gbt-field { width: 100%; }
+.coop-dialog .coop-feedback { padding: 0; background: transparent; }
+@media (max-height: 600px) {
+  .canvas.is-multiplayer .canvas-inner { padding-top: 10px; }
+  .canvas.is-multiplayer .page-head { margin-bottom: 8px; }
+  .coop-live,
+  .coop-lobby { gap: 8px; }
+}

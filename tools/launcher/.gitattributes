@@ -1,0 +1,10 @@
+# 启动器源码的编码/换行约定。
+# Launcher.cs 与 Font5x9.cs 必须是 UTF-8 with BOM：Windows PowerShell 那套 csc.exe
+# 没有 BOM 会按系统代码页读源码，界面里的中文会全部变成乱码。build.ps1 每次会强制修一遍。
+*.cs   text eol=crlf
+*.ps1  text eol=crlf
+*.py   text eol=lf
+*.md   text eol=lf
+*.ico  binary
+*.exe  binary
+*.png  binary

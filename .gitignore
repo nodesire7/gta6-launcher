@@ -1,0 +1,10 @@
+/tools/launcher/bin/
+/tools/launcher/obj/
+/tools/launcher/vodka/launcher/node_modules/
+/tools/launcher/vodka/launcher/dist/
+/tools/launcher/vodka/launcher/src-tauri/target/
+/tools/launcher/vodka/launcher/src-tauri/gen/
+/tools/launcher/vodka/launcher/.pnpm-store/
+__pycache__/
+*.pyc
+.pytest_cache/

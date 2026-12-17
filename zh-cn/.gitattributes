@@ -1,0 +1,14 @@
+# 汉化目录的换行约定。加属性是为了让任何克隆方式（Windows / Linux / CI）拿到的文件都一样，
+# 不受 core.autocrlf 影响。编码约定见 MAINTAINING.md 第四节。
+#
+#   文本  -> LF（Markdown / ini / py / json / svg）
+#   图片  -> binary
+#
+# 注意：这里只放文档与工具脚本；启动器源码在 tools/launcher/，那边有自己的 .gitattributes。
+*.md   text eol=lf
+*.ini  text eol=lf
+*.py   text eol=lf
+*.json text eol=lf
+*.ps1  text eol=crlf
+*.svg  text eol=lf
+*.png  binary
