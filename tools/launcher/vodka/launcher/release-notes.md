@@ -1,8 +1,10 @@
-**公开测试版 · 修正「游戏内原生快捷键」的默认值（v2.28.9）**
+**公开测试版 · VIctory Bogdy 的原生快捷键现在可以在启动器里修改（v2.28.10）**
 
-- 之前列出的原生快捷键部分默认值是错的：
-  - **VODKA**：F5 是「强制步行模式（Force On-Foot）」，不是键盘驾驶；补上 F6 光标锁定/解锁、F7 第一人称、`[` / `]` 瞄准灵敏度、Alt+Enter 无边框全屏、F9 性能 HUD、F10 设置与实时控制编辑器（按 VODKA v0.7.5 README）。
-  - **官方 Larp（larpcity）**：改为文档列出的 F10 设置/语言/实时控制、F7 第一人称、F11 模拟扳机、Backspace 的 MFG Unlocker 菜单（启用 `LARP_MFG_UNLOCKER=1` 时），去掉不确定的调试键。
-  - **More Better**：保留 F10 快速侧栏/设置面板（含性能 HUD）、F9、Ctrl+F12 Bug 报告包，补充手柄 Start+Select 菜单组合键（默认关闭，F10 → Controls 开启）。
-- 这些功能键在 VODKA v0.7.5、官方 Larp、More Better 的引擎源码里是写死的常量（例如 `perf_key` 固定 F9、F10 菜单键固定 0x79、VODKA 的 F5–F8 实时键写死在输入模块里），没有任何设置项、环境变量或 bindings.ini 字段可以改绑，所以启动器只能如实列出，不能提供改键；可改的是游戏操作键（设置 → 按键绑定 / 键盘、鼠标与手柄映射）。
-- 界面测试同步更新并通过；启动计划/状态测试通过。
+- 「设置 → 按键绑定」对 **VIctory Bogdy** 线路新增 **Bogdy Menu 原生热键** 编辑区，直接读写引擎目录的 `mods\BogdyMenu\settings.ini`，可修改：
+  - `menu_key` 打开/关闭菜单（VIctory 自动键：F7）
+  - `clean_key` 干净录制模式（F8）、`ghost_key` Ghost Observer（F9）、`noclip_key` Noclip（F11）、`first_person_key` 第一人称（F5）、`spooner_key` Spooner（F6）
+  - `waypoint_key`、`undo_teleport_key`、`auto_drive_key`、`vehicle_jump_key`、`restore_character_key`、`reload_plugins_key`（默认无）
+  - 留空或填 `auto` = 自动键位，填 `none` = 不绑定；修改后重启游戏生效。
+- 这些值是 Bogdy Menu 自己支持的设置（Bogdy Menu 的 Settings → Hotkeys 页使用同一个 settings.ini），所以这次是真正可改的；引擎自身的 F10 设置菜单 / F1 画面菜单 / F3 统计面板等仍是引擎写死的键。
+- 上一版 v2.28.9 已修正 VODKA / 官方 Larp / More Better 原生快捷键列表里写错的默认值（例如 VODKA 的 F5 是强制步行模式，不是键盘驾驶；补上 F6/F7/[ ]/Alt+Enter 等）。这些引擎的 F 键在源码里是编译常量，没有可改配置，启动器只能如实列出；可改的仍是游戏操作键（按键绑定 / 键盘、鼠标与手柄映射）。
+- 验证：界面测试在 VIctory 线路的按键绑定页把 `menu_key` 从 F10 改为 F8，确认 `mods\BogdyMenu\settings.ini` 中 `menu_key=F8` 且其它行保留；启动计划与状态测试通过。

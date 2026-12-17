@@ -188,4 +188,6 @@ export const launcherZh: Record<string,string> = {
   'Upstream updates': '上游更新',
   'In-game native hotkeys': '游戏内原生快捷键',
   'These shortcuts are built into the selected engine and fixed by the upstream project; they cannot be rebound in the launcher. Editable game keys are in the binding section below.': '以下快捷键由所选线路的引擎自带、由上游固定，无法在启动器中改键；可修改的游戏键位在下方「按键绑定」中。',
+  'Bogdy Menu native hotkeys': 'Bogdy Menu 原生热键',
+  'These are VIctory Bogdy\'s own Bogdy Menu hotkeys, saved in mods\\BogdyMenu\\settings.ini. Leave empty or auto for the automatic key, none for no key; changes apply after restarting the game.': '这是 VIctory Bogdy 自带 Bogdy Menu 的原生热键，保存在 mods\\BogdyMenu\\settings.ini。留空或 auto = 使用自动键位，none = 不绑定；修改后重启游戏生效。',
 }

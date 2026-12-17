@@ -446,6 +446,69 @@ fn stop_process(state: State<'_, Launcher>) -> Reply<()> {
     reply(state.runner.stop())
 }
 
+const VICTORY_HOTKEY_KEYS: [&str; 12] = [
+    "menu_key", "clean_key", "ghost_key", "noclip_key", "first_person_key", "waypoint_key",
+    "undo_teleport_key", "auto_drive_key", "vehicle_jump_key", "restore_character_key",
+    "spooner_key", "reload_plugins_key",
+];
+
+fn victory_hotkey_file(root: &Path) -> PathBuf {
+    root.join("mods").join("BogdyMenu").join("settings.ini")
+}
+
+#[tauri::command]
+fn victory_hotkeys(root: PathBuf) -> Reply<std::collections::BTreeMap<String, String>> {
+    reply((|| -> anyhow::Result<std::collections::BTreeMap<String, String>> {
+        let mut values = std::collections::BTreeMap::new();
+        if let Ok(text) = fs::read_to_string(victory_hotkey_file(&root)) {
+            for line in text.lines() {
+                if let Some((key, value)) = line.split_once('=') {
+                    let key = key.trim();
+                    if VICTORY_HOTKEY_KEYS.contains(&key) {
+                        values.insert(key.to_string(), value.trim().to_string());
+                    }
+                }
+            }
+        }
+        Ok(values)
+    })())
+}
+
+#[tauri::command]
+fn set_victory_hotkey(root: PathBuf, key: String, value: String) -> Reply<()> {
+    reply((|| -> anyhow::Result<()> {
+        ensure!(VICTORY_HOTKEY_KEYS.contains(&key.as_str()), "未知快捷键");
+        let value = value.trim();
+        ensure!(value.len() <= 40 && !value.chars().any(char::is_control), "快捷键无效");
+        ensure!(
+            value.is_empty()
+                || value.eq_ignore_ascii_case("auto")
+                || value.eq_ignore_ascii_case("none")
+                || value.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ' || "+;',./[]=-*".contains(c)),
+            "快捷键包含不支持的字符"
+        );
+        let path = victory_hotkey_file(&root);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| anyhow::anyhow!(e.to_string()))?;
+        }
+        let text = fs::read_to_string(&path).unwrap_or_default();
+        let mut lines: Vec<String> = text
+            .lines()
+            .filter(|line| line.split_once('=').map(|(k, _)| !k.trim().eq_ignore_ascii_case(&key)).unwrap_or(true))
+            .map(str::to_string)
+            .collect();
+        if !value.is_empty() {
+            lines.push(format!("{}={}", key, value));
+        }
+        let mut body = lines.join("\r\n");
+        if !body.is_empty() {
+            body.push_str("\r\n");
+        }
+        fs::write(&path, body.as_bytes()).map_err(|e| anyhow::anyhow!(e.to_string()))?;
+        Ok(())
+    })())
+}
+
 #[tauri::command]
 async fn runtime_status(larp_exe: PathBuf) -> Reply<Vec<runtimes::Status>> {
     async_runtime::spawn_blocking(move || {
@@ -899,6 +962,8 @@ fn main() {
             reset_bindings,
             start_process,
             stop_process,
+    victory_hotkeys,
+    set_victory_hotkey,
             runtime_status,
             install_runtimes,
             import_runtime,

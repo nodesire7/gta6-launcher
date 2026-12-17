@@ -29,6 +29,9 @@ def main():
         (victory / "scripts" / "PLAY_AMD.ps1").write_text("# test\n", encoding="utf-8")
         (victory / ".gbt-victory-version").write_text("v2.5.0", encoding="utf-8")
         (victory / ".gbt-track").write_text("victory", encoding="utf-8")
+        menu_settings = victory / "mods" / "BogdyMenu"
+        menu_settings.mkdir(parents=True)
+        (menu_settings / "settings.ini").write_text("menu_key=F10\nclean_key=auto\n", encoding="utf-8")
         exe = Path(shutil.copyfile(exe_src, root / "launcher-test.exe"))
         with isolated_page(pw, root, exe) as (page, context):
             page.locator("#tab-Play").click()
@@ -49,7 +52,22 @@ def main():
                 timeout=20000,
             )
             expect(page.locator("#settings-content")).to_contain_text("VIctory Bogdy 由本启动器直接下载并启动引擎")
-            print("PASS victory track listed/recognised and its settings page explains the direct engine launch")
+            # Bogdy Menu's own hotkeys are editable from Settings -> Keybinds and saved to settings.ini.
+            page.locator('[data-settings-tab="keybinds"]').click()
+            page.wait_for_selector('[data-victory-hotkey="menu_key"]', timeout=20000)
+            menu_input = page.locator('[data-victory-hotkey="menu_key"]')
+            page.wait_for_function("() => document.querySelector('[data-victory-hotkey=\"menu_key\"]')?.value === 'F10'", timeout=20000)
+            menu_input.fill("F8")
+            menu_input.dispatch_event("change")
+            page.wait_for_function(
+                f"() => true",
+                timeout=1000,
+            )
+            page.wait_for_timeout(800)
+            saved = (menu_settings / "settings.ini").read_text(encoding="utf-8")
+            assert "menu_key=F8" in saved, saved
+            assert "clean_key=auto" in saved, saved
+            print("PASS victory track listed/recognised, its settings page explains the engine, and Bogdy Menu hotkeys edit settings.ini")
 
 
 if __name__ == "__main__":

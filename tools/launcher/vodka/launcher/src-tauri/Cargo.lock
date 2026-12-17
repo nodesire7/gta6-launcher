@@ -1862,7 +1862,7 @@ dependencies = [
 
 [[package]]
 name = "larp-launcher"
-version = "2.28.9"
+version = "2.28.10"
 dependencies = [
  "anyhow",
  "if-addrs",

@@ -2522,6 +2522,62 @@ function renderAppearanceSection(): string {
     </div>`
 }
 
+const VICTORY_HOTKEY_FIELDS: [string, string, string][] = [
+  ['menu_key', '打开 / 关闭 Bogdy Menu', 'auto → F7'],
+  ['clean_key', '干净录制模式（隐藏全部绘制）', 'auto → F8'],
+  ['ghost_key', 'Ghost Observer（冻结 + 隐身 + 自由视角）', 'auto → F9'],
+  ['noclip_key', 'Noclip 穿墙', 'auto → F11'],
+  ['first_person_key', '第一人称视角', 'auto → F5'],
+  ['spooner_key', 'Spooner 模式', 'auto → F6'],
+  ['waypoint_key', 'Auto Drive 到航点', '默认无'],
+  ['undo_teleport_key', '撤销传送', '默认无'],
+  ['auto_drive_key', 'Auto Drive', '默认无'],
+  ['vehicle_jump_key', '载具跳跃', '默认无'],
+  ['restore_character_key', '恢复原角色', '默认无'],
+  ['reload_plugins_key', '重新加载插件', '默认无'],
+]
+
+function renderVictoryHotkeys(): string {
+  const rows = VICTORY_HOTKEY_FIELDS.map(([key, label, hint]) => `<div class="setting-row">
+    <div class="setting-info">
+      <div class="setting-label-row"><span class="setting-label">${esc(label)}</span></div>
+      <p class="setting-desc"><code>${esc(key)}</code> · ${esc(hint)}</p>
+    </div>
+    <div class="setting-control-cell">
+      <input class="select-native" style="min-width:150px" data-victory-hotkey="${esc(key)}" placeholder="${esc(hint)}" spellcheck="false" autocomplete="off" />
+    </div>
+  </div>`).join('')
+  return `<section class="quick-card gbt-section" id="victory-hotkeys">
+    <div class="section-head"><h2 class="section-title">${esc(t('Bogdy Menu native hotkeys'))}</h2></div>
+    <p class="setting-desc">${esc(t('These are VIctory Bogdy\'s own Bogdy Menu hotkeys, saved in mods\\BogdyMenu\\settings.ini. Leave empty or auto for the automatic key, none for no key; changes apply after restarting the game.'))}</p>
+    <div class="flat-rows">${rows}</div>
+  </section>`
+}
+
+async function fillVictoryHotkeys(): Promise<void> {
+  const root = trackState.tracks.find(track => track.id === 'victory')?.root ?? ''
+  if (!root) return
+  try {
+    const values = await invoke<Record<string, string>>('victory_hotkeys', { root })
+    for (const input of document.querySelectorAll<HTMLInputElement>('[data-victory-hotkey]')) {
+      const key = input.dataset.victoryHotkey!
+      input.value = values[key] ?? ''
+      input.onchange = async () => {
+        const value = input.value.trim()
+        try {
+          await invoke('set_victory_hotkey', { root, key, value })
+          input.value = value
+          setNotice('已保存 Bogdy Menu 热键（重启游戏后生效）')
+        } catch (error) {
+          setNotice(error, true)
+        }
+      }
+    }
+  } catch (error) {
+    setNotice(error, true)
+  }
+}
+
 function renderNativeHotkeys(): string {
   const track = trackState.track
   const f10 = track === 'morebetter'
@@ -2845,7 +2901,9 @@ function drawSettingsTabContent(): void {
   }
 
   if (trackState.track === 'victory' && settingsTab !== 'game') {
-    host.innerHTML = `<div class="callout" role="note"><div class="callout-body"><span class="callout-icon">${icons.info}</span><p class="callout-text">VIctory Bogdy 由本启动器直接下载并启动引擎，不再需要它的启动器。图形与引擎设置由游戏内菜单管理：<kbd>F10</kbd> 设置菜单、<kbd>F9</kbd> 性能面板（V2.5 的 <kbd>F1</kbd> 为画面选项，具体以引擎版本为准）。本页不提供该线路的设置。</p></div></div>`
+    host.innerHTML = `<div class="callout" role="note"><div class="callout-body"><span class="callout-icon">${icons.info}</span><p class="callout-text">VIctory Bogdy 由本启动器直接下载并启动引擎。图形与引擎设置由游戏内菜单管理（<kbd>F10</kbd> 设置菜单、<kbd>F1</kbd> 画面选项、<kbd>F3</kbd> 统计面板）；Bogdy Menu 的原生热键可在「按键绑定」页修改。</p></div></div>` +
+      (settingsTab === 'keybinds' ? renderVictoryHotkeys() : '')
+    if (settingsTab === 'keybinds') void fillVictoryHotkeys()
     return
   }
 
