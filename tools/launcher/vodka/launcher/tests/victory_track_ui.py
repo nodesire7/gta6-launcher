@@ -24,9 +24,10 @@ def main():
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source / "VODKA" / name, target)
         victory = root / "Larp-Victory"
-        victory.mkdir()
-        shutil.copyfile(tools_src, victory / "VIctory-Bogdy-Launcher.exe")
-        (victory / ".gbt-victory-version").write_text("launcher-v2.0.0", encoding="utf-8")
+        (victory / "scripts").mkdir(parents=True)
+        shutil.copyfile(tools_src, victory / "victory-amd.exe")
+        (victory / "scripts" / "PLAY_AMD.ps1").write_text("# test\n", encoding="utf-8")
+        (victory / ".gbt-victory-version").write_text("v2.5.0", encoding="utf-8")
         (victory / ".gbt-track").write_text("victory", encoding="utf-8")
         exe = Path(shutil.copyfile(exe_src, root / "launcher-test.exe"))
         with isolated_page(pw, root, exe) as (page, context):
@@ -34,7 +35,7 @@ def main():
             page.wait_for_selector("#gbt-track", timeout=20000)
             option = page.locator('#gbt-track option[value="victory"]')
             assert option.count() == 1
-            assert "launcher-v2.0.0" in (option.inner_text() or ""), option.inner_text()
+            assert "v2.5.0" in (option.inner_text() or ""), option.inner_text()
             page.select_option("#gbt-track", "victory")
             page.wait_for_function(
                 "() => document.querySelector('#gbt-track-root')?.textContent?.includes('Larp-Victory')",
@@ -47,7 +48,7 @@ def main():
                 "() => document.querySelector('#settings-content')?.textContent?.includes('VIctory Bogdy')",
                 timeout=20000,
             )
-            expect(page.locator("#settings-content")).to_contain_text("VIctory Bogdy 的图形与引擎设置")
+            expect(page.locator("#settings-content")).to_contain_text("VIctory Bogdy 由本启动器直接下载并启动引擎")
             print("PASS victory track listed/recognised and its settings page points at the upstream launcher")
 
 

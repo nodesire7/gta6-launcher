@@ -1325,7 +1325,7 @@ function updateChrome(): void {
     if (btn.dataset.process === 'shaders') {
       const selected = trackState.tracks.find(track => track.id === trackState.track)
       btn.disabled = trackBusy || isBusyProcess() || runtimeBusy || updateInstalling || !selected?.installed || !config.paths.gameDir || trackState.track === 'victory'
-      btn.title = trackState.track === 'victory' ? 'VIctory Bogdy 在其启动器或游戏内自行准备着色器' : !selected?.installed ? '请先安装所选线路' : !config.paths.gameDir ? '请先设置游戏目录' : '使用 ' + selected.name + ' 准备着色器'
+      btn.title = trackState.track === 'victory' ? 'VIctory Bogdy 在游戏内按需准备着色器，本启动器不单独准备' : !selected?.installed ? '请先安装所选线路' : !config.paths.gameDir ? '请先设置游戏目录' : '使用 ' + selected.name + ' 准备着色器'
     } else {
       btn.disabled = isBusyProcess() || runtimeBusy || updateInstalling || !config.paths.larpExe
     }
@@ -2840,8 +2840,8 @@ function drawSettingsTabContent(): void {
     resetBtn.hidden = settingsTab === 'game' || trackState.track === 'victory'
   }
 
-  if (trackState.track === 'victory') {
-    host.innerHTML = `<div class="callout" role="note"><div class="callout-body"><span class="callout-icon">${icons.info}</span><p class="callout-text">VIctory Bogdy 的图形与引擎设置由它自己的启动器和游戏内 F9/F10 管理，本页不提供该线路的设置。点击「开始游戏」会打开 VIctory Bogdy 启动器：在启动器中安装/选择引擎版本、选择游戏目录后开始游戏。</p></div></div>`
+  if (trackState.track === 'victory' && settingsTab !== 'game') {
+    host.innerHTML = `<div class="callout" role="note"><div class="callout-body"><span class="callout-icon">${icons.info}</span><p class="callout-text">VIctory Bogdy 由本启动器直接下载并启动引擎，不再需要它的启动器。图形与引擎设置由游戏内菜单管理：<kbd>F10</kbd> 设置菜单、<kbd>F9</kbd> 性能面板（V2.5 的 <kbd>F1</kbd> 为画面选项，具体以引擎版本为准）。本页不提供该线路的设置。</p></div></div>`
     return
   }
 

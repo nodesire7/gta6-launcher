@@ -341,9 +341,6 @@ namespace LarpZhLauncher
         public static string PickFor(TrackInfo track, List<string> names, int vramMb, bool updateOnly)
         {
             if (track == null || names == null || names.Count == 0) return null;
-            if (track.Id == "victory")
-                return names.FirstOrDefault(n => n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-                    && n.IndexOf("launcher", StringComparison.OrdinalIgnoreCase) >= 0);
             var lower = new List<string>();
             foreach (string name in names) lower.Add(name.ToLowerInvariant());
 

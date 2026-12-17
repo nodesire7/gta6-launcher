@@ -434,7 +434,7 @@ async fn start_process(app: AppHandle, state: State<'_, Launcher>, config: Confi
         }
         let game = config.paths.game_dir.clone();
         state.runner.start(app, &state.base, config, kind, changes, prepared, track == "vodka", game_session, &track)?;
-        if kind == process::Kind::Play && track != "vodka" {
+        if kind == process::Kind::Play && track != "vodka" && track != "victory" {
             std::thread::spawn(move || { let _ = gbt::call("sync-components", &track, &game, ""); });
         }
         Ok(())

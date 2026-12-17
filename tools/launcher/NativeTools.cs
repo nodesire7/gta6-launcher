@@ -76,12 +76,13 @@ namespace LarpZhLauncher
                 case "offer":
                     if (!TrackInstalled(track)) return "";
                     try {
+                        if (track.Id == "victory") {
+                            var engine = VictoryRuntime.LatestEngine();
+                            if (engine == null || HasTag(track, engine.Tag)) return "";
+                            return SeenTag(track.Repo) == engine.Tag ? (object)"" : new { tag = engine.Tag, stamp = engine.Tag, title = engine.Name, notes = engine.Notes };
+                        }
                         var route = Updater.BestRoute();
-                        List<UpstreamRelease> all = Updater.FetchReleases(track.Repo, route, 15000);
-                        var release = Updater.Newest(all);
-                        if (track.Id == "victory")
-                            release = all.FirstOrDefault(r => r.AllAssets.Any(a => a.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-                                && a.IndexOf("launcher", StringComparison.OrdinalIgnoreCase) >= 0)) ?? release;
+                        var release = Updater.Newest(Updater.FetchReleases(track.Repo, route, 15000));
                         if (release == null) return "";
                         string stamp = release.Tag;
                         if (track.Id != "vodka") {

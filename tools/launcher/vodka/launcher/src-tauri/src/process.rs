@@ -914,7 +914,19 @@ impl Runner {
             if let Some(child) = active.child.as_mut()
                 && child.try_wait()?.is_none()
             {
-                child.kill().context("Stopping vodka.exe")?;
+                // Kill the whole process tree: the launcher runs some tracks through
+                // PowerShell/wrapper processes whose game child must stop as well.
+                #[cfg(windows)]
+                {
+                    let pid = child.id().to_string();
+                    let _ = std::process::Command::new("taskkill")
+                        .args(["/PID", &pid, "/T", "/F"])
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .status();
+                }
+                let _ = child.kill();
             }
         }
         Ok(())

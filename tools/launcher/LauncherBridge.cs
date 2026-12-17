@@ -135,11 +135,18 @@ namespace LarpZhLauncher
                 }
                 if (track.Id == "victory")
                 {
-                    if (!File.Exists(Path.Combine(root, "VIctory-Bogdy-Launcher.exe"))) throw new IOException("VIctory Bogdy 启动器尚未安装");
+                    string engineExe = Path.Combine(root, "victory-amd.exe");
+                    string playScript = Path.Combine(root, "scripts", "PLAY_AMD.ps1");
+                    if (!File.Exists(engineExe) || !File.Exists(playScript)) throw new IOException("VIctory Bogdy 引擎未安装完整，请重新安装该线路");
                     if (!Paths.HasGame(_gameDir)) throw new IOException("请先选择游戏目录");
+                    string pwsh = VictoryRuntime.EnsurePwsh(NativeDownloadProgress);
                     Paths.WriteConfig("track", arg);
                     Paths.SaveLarpRoot(root);
-                    return new { root, exe = Path.Combine(root, "VIctory-Bogdy-Launcher.exe"), args = new List<string>(), env = new Dictionary<string, string>(), game = _gameDir, data = _gameDir };
+                    var vargs = new List<string> {
+                        "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", playScript,
+                        "-Executable", engineExe, "-GameDirectory", _gameDir, "-Console", model, "-NoConsole"
+                    };
+                    return new { root, exe = pwsh, args = vargs, env = new Dictionary<string, string>(), game = _gameDir, data = _gameDir };
                 }
                 if (!Paths.IsLarpRoot(root)) throw new IOException("未检测到安装好的运行时");
                 if (!Directory.Exists(Paths.ReadConfig(SaveDirectory.Key))) throw new IOException("共用存档目录不可用，请重新选择。");
@@ -232,7 +239,7 @@ namespace LarpZhLauncher
                 }
                 Console.Write(new JavaScriptSerializer().Serialize(result));
             }
-            catch (Exception ex) { Console.Error.Write(ex.Message); Environment.ExitCode=1; }
+            catch (Exception ex) { Console.Error.Write(Environment.GetEnvironmentVariable("GBT_STACK") == "1" ? ex.ToString() : ex.Message); Environment.ExitCode=1; }
         }
     }
 }
