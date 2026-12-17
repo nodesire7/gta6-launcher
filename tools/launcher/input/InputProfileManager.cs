@@ -773,7 +773,7 @@ namespace LarpZhLauncher
                 amdReport.file = path;
                 amdReport.status = "ok";
                 amdReport.notes.Add("写入线路根目录 bindings.ini（Darner 20 键）；options.ini 设为 darner_mouse=on；LARP_MNK_BINDINGS 指向该文件");
-                amdReport.notes.Add("物理按键按游戏默认控制器方案映射（A=跳跃/确认、X=近战、B=装弹/蹲下/返回、LS=奔跑）；AMD 4.5.1 未暴露控制器方案切换");
+                amdReport.notes.Add("物理按键按当前游戏手柄方案映射（A=奔跑/确认、X=跳跃、B=装弹/取消/近战、LS=蹲下）；AMD 4.5.1 未暴露控制器方案切换");
             }
             else
             {
@@ -890,8 +890,8 @@ namespace LarpZhLauncher
             changes["MoveLeft"] = mvL;
             changes["MoveRight"] = mvR;
             changes["A"] = Combine(view.V("Movement", "sprint"), view.V("Actions", "confirm"));
-            changes["B"] = Combine(view.V("Actions", "reload"), view.V("Actions", "cancel"));
-            changes["X"] = Combine(view.V("Movement", "jump"), view.V("Actions", "melee"));
+            changes["B"] = Combine(view.V("Actions", "reload"), view.V("Actions", "cancel"), view.V("Actions", "melee"));
+            changes["X"] = view.V("Movement", "jump");
             changes["Y"] = view.V("Actions", "enter_vehicle");
             changes["LB"] = view.V("Actions", "weapon_wheel");
             changes["RB"] = view.V("Actions", "cover");
@@ -955,13 +955,13 @@ namespace LarpZhLauncher
             changes["move_down"] = view.V("Movement", "move_backward");
             changes["move_left"] = view.V("Movement", "move_left");
             changes["move_right"] = view.V("Movement", "move_right");
-            // The title's Default controller layout: A jumps/confirms, X is melee,
-            // B reloads/crouches/backs, LS sprints. lmb names its fields after the pads.
-            changes["sprint"] = view.V("Movement", "jump");
-            changes["crouch"] = view.V("Movement", "sprint");
-            changes["jump"] = view.V("Actions", "melee");
+            // Current game scheme: A = sprint/confirm, X = jump, B = reload/cancel/melee,
+            // LS = crouch. lmb names its fields after the pads (Modern PC labels).
+            changes["sprint"] = Combine(view.V("Movement", "sprint"), view.V("Actions", "confirm"));
+            changes["crouch"] = view.V("Actions", "crouch");
+            changes["jump"] = view.V("Movement", "jump");
             changes["melee"] = "none";
-            changes["reload"] = Combine(view.V("Actions", "reload"), view.V("Actions", "crouch"));
+            changes["reload"] = Combine(view.V("Actions", "reload"), view.V("Actions", "cancel"), view.V("Actions", "melee"));
             changes["cancel"] = view.V("Actions", "cancel");
             changes["confirm"] = view.V("Actions", "confirm");
             changes["enter_vehicle"] = view.V("Actions", "enter_vehicle");
@@ -1012,7 +1012,7 @@ namespace LarpZhLauncher
                 rep.notes.Add("当前统一配置的载具转向键与步行方向键不同，ReBetter 使用步行方向键");
             if (!SameKeys(view.V("Vehicle", "lean_forward"), "Shift") || !SameKeys(view.V("Vehicle", "lean_backward"), "Ctrl"))
                 rep.notes.Add("当前统一配置的前倾/后倾不是 Shift/Ctrl，ReBetter 无法应用");
-            rep.notes.Add("inherit_bindings=0、profile=custom；按游戏默认控制器方案映射（sprint 字段=手柄 A=跳跃/确认、jump 字段=X=近战、crouch 字段=LS=奔跑、reload 字段=B=装弹/蹲下）；该引擎的 profile 不自动识别控制器方案");
+            rep.notes.Add("inherit_bindings=0、profile=custom；按键按当前游戏手柄方案映射（sprint 字段=手柄 A=奔跑/确认、jump 字段=X=跳跃、crouch 字段=LS=蹲下、reload 字段=B=装弹/取消/近战）；近战键并入 B 字段，不再加入 X 跳跃键");
             rep.notes.Add("统一 Mouse.aim/shoot 为默认 Mouse2/Mouse1 时，清除键盘 fallback 并保留引擎 LMB/RMB 硬绑定，避免与近战等键冲突");
         }
 
@@ -1020,18 +1020,19 @@ namespace LarpZhLauncher
         static void LarpCityMapping(View view, Dictionary<string, string> existing, Dictionary<string, string> changes, Dictionary<string, string> defaults, UnifiedReport rep)
         {
             changes["profile"] = "custom";
-            changes["pad_layout"] = "default";
+            changes["pad_layout"] = "classic";
             changes["keyboard_driving"] = FlagOn(view.V("Vehicle", "keyboard_driving")) ? "1" : "0";
             changes["move_up"] = view.V("Movement", "move_forward");
             changes["move_down"] = view.V("Movement", "move_backward");
             changes["move_left"] = view.V("Movement", "move_left");
             changes["move_right"] = view.V("Movement", "move_right");
-            // In the title's Default controller layout the pads are: A jump/confirm, X melee,
-            // B reload/crouch/back, LS sprint. larpcity names its controls fields after pads.
-            changes["sprint"] = view.V("Movement", "jump");
-            changes["crouch"] = view.V("Movement", "sprint");
-            changes["reload"] = Combine(view.V("Actions", "reload"), view.V("Actions", "crouch"));
-            changes["jump"] = view.V("Actions", "melee");
+            // Current game scheme: A = sprint/confirm, X = jump, B = reload/cancel/melee,
+            // LS = crouch. larpcity names its controls fields after the pads.
+            changes["sprint"] = Combine(view.V("Movement", "sprint"), view.V("Actions", "confirm"));
+            changes["crouch"] = view.V("Actions", "crouch");
+            changes["reload"] = Combine(view.V("Actions", "reload"), view.V("Actions", "cancel"), view.V("Actions", "melee"));
+            changes["jump"] = view.V("Movement", "jump");
+            changes["melee"] = "none";
             changes["confirm"] = view.V("Actions", "confirm");
             changes["cancel"] = view.V("Actions", "cancel");
             changes["enter_vehicle"] = view.V("Actions", "enter_vehicle");
@@ -1085,7 +1086,7 @@ namespace LarpZhLauncher
                 rep.notes.Add("当前统一配置的载具方向键与步行方向键不同，LARP 将使用步行方向键");
             if (!SameKeys(view.V("Vehicle", "lean_forward"), "Shift") || !SameKeys(view.V("Vehicle", "lean_backward"), "Ctrl"))
                 rep.notes.Add("当前统一配置的前倾/后倾不是 Shift/Ctrl，LARP 无法应用");
-            rep.notes.Add("profile=custom、pad_layout=default；sprint(字段=手柄 A)=跳跃键，crouch(字段=手柄 LS)=奔跑键，reload(字段=手柄 B)=装弹+蹲下，jump(字段=手柄 X)=近战");
+            rep.notes.Add("profile=custom、pad_layout=classic；sprint(A)=奔跑+确认，jump(X)=跳跃，crouch(LS)=蹲下，reload(B)=装弹+取消+近战；近战并入 B 字段，X 仅跳跃");
             rep.notes.Add("统一 Mouse.aim/shoot 为默认 Mouse2/Mouse1 时，清除键盘 fallback 并保留引擎 LMB/RMB 硬绑定，避免与近战等键冲突");
         }
 
@@ -1096,12 +1097,12 @@ namespace LarpZhLauncher
             changes["MoveDown"] = view.V("Movement", "move_backward");
             changes["MoveLeft"] = view.V("Movement", "move_left");
             changes["MoveRight"] = view.V("Movement", "move_right");
-            // Title default controller layout: A = jump/confirm, X = melee, B = reload/crouch/back, LS = sprint.
-            changes["A"] = Combine(view.V("Movement", "jump"), view.V("Actions", "confirm"));
-            changes["B"] = Combine(view.V("Actions", "reload"), view.V("Actions", "crouch"), view.V("Actions", "cancel"));
-            changes["X"] = view.V("Actions", "melee");
+            // Current game scheme: A = sprint/confirm, X = jump, B = reload/cancel/melee, LS = crouch.
+            changes["A"] = Combine(view.V("Movement", "sprint"), view.V("Actions", "confirm"));
+            changes["B"] = Combine(view.V("Actions", "reload"), view.V("Actions", "cancel"), view.V("Actions", "melee"));
+            changes["X"] = view.V("Movement", "jump");
             changes["Y"] = view.V("Actions", "enter_vehicle");
-            changes["LS"] = view.V("Movement", "sprint");
+            changes["LS"] = view.V("Actions", "crouch");
             changes["LB"] = view.V("Actions", "weapon_wheel");
             changes["RB"] = view.V("Actions", "cover");
             changes["RS"] = view.V("Actions", "look_behind");
@@ -1118,7 +1119,7 @@ namespace LarpZhLauncher
             rep.unsupported.Add("独立的载具油门/刹车/转向键（Darner 20 键无对应字段）");
             rep.unsupported.Add("确认/取消/暂停/地图独立键（A/B 按钮与 Menu/View 已合并）");
             rep.unsupported.Add("focus、右摇杆/视角、慢走、喇叭、电台、车灯、半按扳机、摇杆拖动、飞机与 Extras（AMD 4.5.1 仅暴露 Darner 20 键）");
-            rep.notes.Add("按游戏默认控制器方案映射；AMD 4.5.1 的物理按键语义取自其文档/启动脚本/二进制字符串，无法从完整源码核对（UNVERIFIED）");
+            rep.notes.Add("按当前游戏手柄方案映射；AMD 4.5.1 的物理按键语义取自其文档/启动脚本/二进制字符串，无法从完整源码核对（UNVERIFIED）");
             rep.notes.Add("AMD 4.5.1 没有 keyboard_driving 字符串，因此本适配器不声称已修复其载具鼠标问题");
         }
 
@@ -1129,12 +1130,12 @@ namespace LarpZhLauncher
             changes["move_down"] = view.V("Movement", "move_backward");
             changes["move_left"] = view.V("Movement", "move_left");
             changes["move_right"] = view.V("Movement", "move_right");
-            // DF 1.5.2 uses the older larpcity field names; target actions are mapped for the
-            // title's default controller layout (A = jump, X = melee, B = reload/crouch, LS = sprint).
-            changes["sprint"] = view.V("Movement", "jump");
-            changes["crouch"] = view.V("Movement", "sprint");
-            changes["reload"] = Combine(view.V("Actions", "reload"), view.V("Actions", "crouch"));
-            changes["jump"] = view.V("Actions", "melee");
+            // DF 1.5.2 uses the older larpcity field names; current game scheme:
+            // A = sprint, X = jump, B = reload/cancel/melee, LS = crouch.
+            changes["sprint"] = Combine(view.V("Movement", "sprint"), view.V("Actions", "confirm"));
+            changes["crouch"] = view.V("Actions", "crouch");
+            changes["reload"] = Combine(view.V("Actions", "reload"), view.V("Actions", "cancel"), view.V("Actions", "melee"));
+            changes["jump"] = view.V("Movement", "jump");
             changes["enter_vehicle"] = view.V("Actions", "enter_vehicle");
             changes["interact"] = view.V("Actions", "interact");
             changes["weapon_wheel"] = view.V("Actions", "weapon_wheel");
@@ -1158,7 +1159,7 @@ namespace LarpZhLauncher
             rep.unsupported.Add("慢走、喇叭、电台、车灯、半按扳机、右摇杆视角、摇杆拖动、飞机与 Extras（DF 1.5.2 controls.ini 未暴露）");
             rep.notes.Add("DelusionFix 1.5.2 的 controls.ini 读取、字段子集与 keyboard_driving 来自其启动脚本/二进制字符串；精确合并与倾斜行为 UNVERIFIED");
             rep.notes.Add("写入 controls.ini 后启动器按 official 路径传 LARP_CONTROLS_INI；原先的 bindings.ini 模式会在关闭统一键位时恢复");
-            rep.notes.Add("按游戏默认控制器方案映射（sprint 字段=手柄 A=跳跃、crouch 字段=LS=奔跑、reload 字段=B=装弹/蹲下、jump 字段=X=近战）");
+            rep.notes.Add("按当前游戏手柄方案映射（sprint 字段=A=奔跑/确认、crouch 字段=LS=蹲下、reload 字段=B=装弹/取消/近战、jump 字段=X=跳跃）");
             rep.notes.Add("统一 Mouse.aim/shoot 为默认 Mouse2/Mouse1 时，清除键盘 fallback 并保留引擎 LMB/RMB 硬绑定，避免与近战等键冲突");
         }
 
@@ -1378,12 +1379,30 @@ namespace LarpZhLauncher
             v.TryGetValue("move_down", out x); Fill(values, filled, "Movement", "move_backward", x);
             v.TryGetValue("move_left", out x); Fill(values, filled, "Movement", "move_left", x);
             v.TryGetValue("move_right", out x); Fill(values, filled, "Movement", "move_right", x);
-            v.TryGetValue("sprint", out x); SplitKeys(x, Default("Actions", "confirm"), out p, out s); FillPart(values, filled, "Movement", "jump", p); FillPart(values, filled, "Actions", "confirm", s);
-            v.TryGetValue("crouch", out x); Fill(values, filled, "Movement", "sprint", x);
-            v.TryGetValue("reload", out x); SplitKeys(x, Default("Actions", "crouch"), out p, out s); FillPart(values, filled, "Actions", "reload", p); FillPart(values, filled, "Actions", "crouch", s);
-            v.TryGetValue("jump", out x); Fill(values, filled, "Actions", "melee", x);
+            string sprintRaw; string crouchRaw;
+            v.TryGetValue("sprint", out sprintRaw); v.TryGetValue("crouch", out crouchRaw);
+            bool modernScheme = HasKeyToken(sprintRaw, "Shift") && HasKeyToken(crouchRaw, "Ctrl");
+            if (modernScheme)
+            {
+                // Actual game scheme fields: A=sprint/confirm, X=jump, LS=crouch, B=reload/cancel/melee.
+                SplitKeys(sprintRaw, Default("Actions", "confirm"), out p, out s);
+                FillPart(values, filled, "Movement", "sprint", p); FillPart(values, filled, "Actions", "confirm", s);
+                Fill(values, filled, "Actions", "crouch", crouchRaw);
+                v.TryGetValue("reload", out x); Fill(values, filled, "Actions", "reload", x);
+                v.TryGetValue("jump", out x); Fill(values, filled, "Movement", "jump", x);
+            }
+            else
+            {
+                // Legacy Default-scheme fields: A=jump/confirm, X=melee, LS=sprint, B=reload/crouch.
+                SplitKeys(sprintRaw, Default("Actions", "confirm"), out p, out s);
+                FillPart(values, filled, "Movement", "jump", p); FillPart(values, filled, "Actions", "confirm", s);
+                Fill(values, filled, "Movement", "sprint", crouchRaw);
+                v.TryGetValue("reload", out x); SplitKeys(x, Default("Actions", "crouch"), out p, out s);
+                FillPart(values, filled, "Actions", "reload", p); FillPart(values, filled, "Actions", "crouch", s);
+                v.TryGetValue("jump", out x); Fill(values, filled, "Actions", "melee", x);
+            }
             string[,] map = {
-                { "confirm", "Actions", "confirm" }, { "cancel", "Actions", "cancel" }, { "enter_vehicle", "Actions", "enter_vehicle" },
+                { "confirm", "Actions", "confirm" }, { "cancel", "Actions", "cancel" }, { "melee", "Actions", "melee" }, { "enter_vehicle", "Actions", "enter_vehicle" },
                 { "interact", "Actions", "interact" }, { "cover", "Actions", "cover" }, { "weapon_wheel", "Actions", "weapon_wheel" },
                 { "look_behind", "Actions", "look_behind" }, { "focus", "Actions", "focus" }, { "walk", "Actions", "walk" },
                 { "pause", "Actions", "pause" }, { "map", "Actions", "map" }, { "view", "Actions", "view" }, { "menu", "Actions", "menu" },

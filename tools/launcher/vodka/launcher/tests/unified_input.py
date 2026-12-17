@@ -216,8 +216,8 @@ def main():
         assert shared["autopadlayout"] == "1"
         assert shared["moveup"] == "W" and shared["movedown"] == "S"
         assert shared["moveleft"] == "A" and shared["moveright"] == "D"
-        assert shared["a"] == "Shift, Enter" and shared["b"] == "R, Backspace"
-        assert shared["x"] == "Space, X" and shared["ls"] == "Ctrl"
+        assert shared["a"] == "Shift, Enter" and shared["b"] == "R, Backspace, X"
+        assert shared["x"] == "Space" and shared["ls"] == "Ctrl"
         assert shared["rt"] == "Mouse1" and shared["lt"] == "Mouse2"
         assert shared["sprint"] == "0xDE"  # VODKA-only unmanaged field preserved
         assert shared["customvodkakey"] == "keep-me"
@@ -234,8 +234,8 @@ def main():
         assert mb["keyboard_driving"] == "1"
         assert (mb["move_up"], mb["move_down"], mb["move_left"], mb["move_right"]) == ("W", "S", "A", "D")
         assert mb["vehicle_throttle"] == "W" and mb["vehicle_brake"] == "S", mb
-        assert mb["handbrake"] == "Space" and mb["sprint"] == "Space" and mb["crouch"] == "Shift"
-        assert mb["jump"] == "X" and mb["reload"] == "R, Ctrl"
+        assert mb["handbrake"] == "Space" and mb["sprint"] == "Shift, Enter" and mb["crouch"] == "Ctrl"
+        assert mb["jump"] == "Space" and mb["reload"] == "R, Backspace, X"
         assert mb["confirm"] == "Enter" and mb["cancel"] == "Backspace"
         assert mb["aim_key"] == "none" and mb["shoot_key"] == "none"
         mb_report = by_id["morebetter"]
@@ -250,18 +250,18 @@ def main():
 
         # NVIDIA: larpcity pad-named controls mapped for the title default layout.
         nv = read_flat(root / "Larp" / "controls.ini")
-        assert nv["profile"] == "custom" and nv["pad_layout"] == "default"
+        assert nv["profile"] == "custom" and nv["pad_layout"] == "classic"
         assert nv["keyboard_driving"] == "1"
-        assert nv["sprint"] == "Space" and nv["crouch"] == "Shift"
-        assert nv["jump"] == "X" and nv["reload"] == "R, Ctrl"
+        assert nv["sprint"] == "Shift, Enter" and nv["crouch"] == "Ctrl"
+        assert nv["jump"] == "Space" and nv["reload"] == "R, Backspace, X"
         assert nv["aim_key"] == "none" and nv["shoot_key"] == "none"
         assert nv["flight_throttle_up"] == "W" and nv["flight_fire"] == "Space"
-        assert "sprint(字段=手柄 A)=跳跃键" in "".join(by_id["nvidia"]["notes"])
+        assert "sprint(A)=奔跑+确认" in "".join(by_id["nvidia"]["notes"])
 
         # AMD: documented Darner 20-button root file, options.ini switches Darner mouse on.
         amd = read_flat(root / "Larp-AMD" / "bindings.ini")
-        assert amd["a"] == "Space, Enter" and amd["x"] == "X" and amd["ls"] == "Shift", amd
-        assert amd["b"] == "R, Ctrl, Backspace"
+        assert amd["a"] == "Shift, Enter" and amd["x"] == "Space" and amd["ls"] == "Ctrl", amd
+        assert amd["b"] == "R, Backspace, X"
         assert amd["rt"] == "Mouse1" and amd["lt"] == "Mouse2"
         assert "keyboarddriving" not in amd, amd
         assert len(amd) == 20, amd
@@ -274,8 +274,8 @@ def main():
         # Low-vram: DelusionFix controls.ini subset (it supports keyboard_driving there).
         lv = read_flat(root / "Larp-Delusion" / "controls.ini")
         assert lv["keyboard_driving"] == "1"
-        assert lv["sprint"] == "Space" and lv["crouch"] == "Shift"
-        assert lv["jump"] == "X" and lv["reload"] == "R, Ctrl"
+        assert lv["sprint"] == "Shift, Enter" and lv["crouch"] == "Ctrl"
+        assert lv["jump"] == "Space" and lv["reload"] == "R, Backspace, X"
         assert lv["aim_key"] == "none" and lv["shoot_key"] == "none"
         assert "profile" not in lv and "pad_layout" not in lv
         assert "controls.ini" in by_id["lowvram"]["notes"][0]
@@ -433,7 +433,7 @@ def main():
             mb4 = read_flat(root4 / "Larp-MoreBetter" / "controls.ini")
             assert mb4["move_up"] == "I" and mb4["vehicle_throttle"] == "W"
             assert mb4["keyboard_driving"] == "1"
-            assert mb4["sprint"] == "Space" and mb4["crouch"] == "Shift" and mb4["jump"] == "X"
+            assert mb4["sprint"] == "Shift, Enter" and mb4["crouch"] == "Ctrl" and mb4["jump"] == "Space"
             assert (root4 / "Larp-MoreBetter" / "controls.ini").read_text(encoding="utf-8").count("UnknownLmbKey = keep-me") == 1
             assert status4["tracks"][0]["id"] == "vodka" and status4["tracks"][3]["installed"] is True
 
@@ -476,9 +476,9 @@ def main():
             assert profile5["Actions"]["melee"] == "Mouse3, B", profile5["Actions"]
             assert profile5["Actions"]["crouch"] == "Ctrl"
             mb5 = read_flat(mb5 / "controls.ini")
-            assert mb5["sprint"] == "Space" and mb5["crouch"] == "Shift"
-            assert mb5["jump"] == "Mouse3, B", mb5
-            assert mb5["reload"] == "R, Ctrl"
+            assert mb5["sprint"] == "Shift, Enter" and mb5["crouch"] == "Ctrl"
+            assert mb5["jump"] == "Space", mb5
+            assert mb5["reload"] == "R, Backspace, Mouse3, B"
 
         print("PASS unified input: profile migration (VODKA, More Better-only Modern and Classic), six native "
               "adapters, More Better/VODKA vehicle mapping, mouse mapping, gamepad preservation, "
