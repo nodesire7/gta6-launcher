@@ -1,33 +1,31 @@
-**公开测试版 · Larp-MoreBetter 游戏内 F10「Dusk Settings」中文（v2.28.14）**
+**公开测试版 · 六线路统一键位配置（v2.28.15）**
 
-### 本版重点：Dusk Settings 真正中文化
+### 本版重点：一份配置管理六条线路的键位
 
-上一版（v2.28.13）只让引擎的「经典菜单」跟随中文；你按 F10 看到的 **DUSK SETTINGS** 新界面在官方 v0.6.3 里是硬编码英文（官方中文只覆盖桌面启动器的 `bin/lang` 与经典菜单的 `locales`），所以 Dusk 界面仍然是英文。本版直接修改并重新编译 More Better 引擎，把 Dusk 界面汉化：
+- 设置 → 按键绑定新增默认开启的**统一键位**。配置文件为游戏目录父目录下的 `seting\input-profile.ini`；首次检查、保存或启动时自动创建，并优先从现有 `Gamefile\bindings.ini` 迁移，保留未知字段和备份。
+- 统一键位页面改为**内联 VODKA 按键编辑器风格**：工具栏、提示条、设置行、键位分组、键位胶囊、`+ 添加/绑定`、录入提示和折叠分组；没有新增独立弹窗或额外样式。点击键位胶囊即可用键盘、鼠标键或滚轮录入，`Esc` 取消；修改后自动串行保存。
+- 六条线路共用同一份语义键位：VODKA、More Better、官方 NVIDIA LARP、VIctory Bogdy、AMD、低配显存 DelusionFix。关闭统一键位会恢复各线路原有文件，备份位于 `seting\backups`。
 
-- 汉化 **131 条** Dusk 界面文字：标题、简单/高级、四个标签页、21 项设置的名称与说明、选项值、状态徽章（即时生效/重置帧/需要重启）、冲突提示、重启横幅、提示消息、页脚按钮与按键提示；术语沿用官方中文（超分辨率/帧生成/光线重建/超分质量/帧率上限/锐化/纹理细节/按键提示等）。
-- 补充系统中文回退字体（微软雅黑等），Dusk 界面能正常显示中文；英文界面保持原字体。
-- 启动器会自动为 Larp-MoreBetter 安装这份中文引擎（v0.6.3）：
-  - 安装/更新 More Better 后，以及每次准备启动 More Better 时检查 `bin/larp.exe`；
-  - 仅替换**官方 v0.6.3 原版引擎**（按 SHA-256 识别），替换前保留 `bin/larp.exe.v0.6.3-official.bak`；
-  - 下载失败/离线时保留官方英文引擎，不阻塞游戏启动，下次启动/安装自动重试。
-- 中文引擎通过引擎自带测试（`larp-ingame-ui` 146 项 + 集成测试、`larp-ui` 93 项 + golden 测试），并用引擎自身 UI 渲染器检查过 zh-CN 画面。
-- 仅简体中文（zh-CN）；繁体（zh-TW）Dusk 界面暂仍为英文。品牌/单位/按键名（DLSS、HDR、nits、VRR、Enter、Esc、Tab 等）保留英文。
+### 键位落地修正
 
-### 官方源码与 GPL
+按当前游戏手柄方案映射：**A=奔跑/确认、X=跳跃、B=装弹/取消/近战、LS=蹲下**。
 
-- 本版中文引擎基于官方 **larp-more-better v0.6.3**（https://git.gtahub.st/larp-more-better/larp-more-better ，main af6892cd7f / tag v0.6.3）源码修改，许可为 **GPL-3.0-or-later**。
-- 修改后的源码与补丁随本 release 提供：`larp-more-better-v0.6.3-zh-source.zip`、`larp-more-better-v0.6.3-zh.patch`。
-- 官方 README 指向 GitHub Release 下载；本启动器原本即安装官方 v0.6.3 发行包。官方中文覆盖范围见上。
+- More Better `controls.ini`：`sprint = Shift, Enter`、`jump = Space`、`crouch = Ctrl`、`reload = R, Backspace, X`；近战并入 B 字段，不再加入 X 跳跃字段。修复 X 仍跳跃、Space 变成冲刺、Shift 不生效的问题。
+- VODKA / VIctory 共用 `bindings.ini`：`A = Shift, Enter`、`X = Space`、`B = R, Backspace, X`、`LS = Ctrl`。
+- 官方 NVIDIA：`profile = custom`、`pad_layout = classic`，字段同步为 A=奔跑/确认、X=跳跃、B=装弹/取消/近战、LS=蹲下。
+- AMD 与低配显存：同样写入当前方案；AMD 4.5.1 仍没有 `keyboard_driving`/手刹/倾斜字段。
+- More Better 继续使用 `keyboard_driving = 1`、`vehicle_throttle = W`、`vehicle_brake = S`、`move_left/right = A/D`，修复车辆仍由 LMB/RMB 控制的问题；`aim_key/shoot_key` 在默认鼠标方案下写 `none`。
+
+### 适配与限制
+
+- VODKA / VIctory 写完整 39 个动作及设置，`KeyboardDriving=1`、`AutoPadLayout=1`。
+- More Better 写 `Larp-MoreBetter\controls.ini`；NVIDIA 写 `Larp\controls.ini`；AMD 写线路根目录 `bindings.ini` 和 `options.ini`；低配显存写 DF 支持的 `controls.ini` 字段子集。
+- AMD 无 `keyboard_driving`/手刹/倾斜字段，不能声称修复其键盘驾驶；AMD、DelusionFix 的精确字段语义为 UNVERIFIED。NVIDIA/AMD/低配显存没有独立载具字段或完整 Extras。
+- 当前映射按 A=奔跑、X=跳跃、B=装弹/取消/近战、LS=蹲下的游戏内控制器布局；若改用 A=跳跃、X=近战的 Default 布局，需要重新映射。NVIDIA 可把 `pad_layout` 改为 `default` 并调整字段。
+- 真实游戏内按键仍需人工验证；自动化覆盖了配置迁移、六线路生成、开关恢复、VODKA 风格编辑器交互与构建。
 
 ### 文件 / 校验
 
-- `GTA6-Launcher-v2.28.14.exe` — SHA-256 `d2d67958c01ea37c777d33b3c5115e0aaea5f682e7ebf5db0fc5206139f9671a`
-- `larp-more-better-v0.6.3-zh.exe` — SHA-256 `f14377e2cfd97f7a04314791a93f7e3b16258d6518d80707bc42c5fd5c1eb664`
-- `larp-more-better-v0.6.3-zh-source.zip` — SHA-256 `4085b1ce01f37e8314455bf81e40e27656a7d3697d2ae4b8c3dfb9d80f41048f`
-- `larp-more-better-v0.6.3-zh.patch` — SHA-256 `9e26ef70057af6eceb238fcd4eff0130d40ad5e50a2b261d73b313c2be20b00b`
-- 全部见 `SHA256SUMS.txt`。
-
-### 使用提示
-
-- 中文启动器会把引擎语言设为 `zh-CN`（已在 v2.28.13 起生效）；如果之前手动设过其他语言，请在「设置 → 语言」选「简体中文」。
-- 本版启动器更新后，第一次启动 More Better 时会自动下载一次中文引擎（约 28 MB），之后走本地缓存。
+- `GTA6-Launcher-v2.28.15.exe` — SHA-256 见 `SHA256SUMS.txt`。
+- More Better 中文引擎资源保持 v2.28.14：`larp-more-better-v0.6.3-zh.exe`、源码 zip 与补丁仍在 v2.28.14 release；新版启动器继续按固定地址自动安装这份中文引擎。
+- More Better 中文引擎下载失败/离线时保留官方英文引擎，不阻塞游戏启动。
