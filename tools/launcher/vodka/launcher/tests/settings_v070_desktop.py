@@ -66,8 +66,16 @@ def exercise(page, install):
             expect(strength).to_be_disabled()
         else:
             expect(strength).to_be_enabled()
-    expect(page.locator('[data-kb-capture="Horn"]').first).to_have_text("H")
-    expect(page.locator('[data-kb-capture="AircraftGear"]').first).to_have_text("G")
+    page.wait_for_selector('#unified-input-card', timeout=20000)
+    expect(page.locator('[data-action="gbt-unified-toggle"]')).to_be_enabled(timeout=20000)
+    # Turning unified input off restores the per-track VODKA bindings editor; turning it on
+    # brings the unified card back and regenerates the native files.
+    page.locator('[data-action="gbt-unified-toggle"]').click()
+    expect(page.locator('[data-kb-capture="Horn"]').first).to_have_text("H", timeout=20000)
+    expect(page.locator('[data-kb-capture="AircraftGear"]').first).to_have_text("G", timeout=20000)
+    page.locator('[data-action="gbt-unified-toggle"]').click()
+    expect(page.locator('#unified-input-card')).to_be_visible(timeout=20000)
+    expect(page.locator('[data-kb-capture="Horn"]')).to_have_count(0)
     setting_tab("advanced")
     page.locator("#option-prepareMode").select_option("balanced")
     wait_for(lambda: launch_option("prepareMode"), "balanced")

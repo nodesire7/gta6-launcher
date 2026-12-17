@@ -152,6 +152,7 @@ export async function openTool(name:string,call:Call,track:string,title:string,r
   if(name==='docs') { await request('docs'); return }
   if(name==='auto-path') { await request('reset-paths'); return }
   if(name==='input') { await inputPanel(request,title,keyToken,bindings);return }
+  if(name==='unified-input') { await inputPanel(request,'统一键位',keyToken,'',true);return }
   const titles:Record<string,string> = {menyoo:'Menyoo DX12',trainer:'WorldSmith', 'trainer-hotfix':'车辆及模型列表修复',heap:'NVIDIA 着色器堆',defender:'Defender 缓存白名单',relocate:'重新定位运行时',about:'关于中文启动器',proxy:'线路更新代理'}
   const sheet=new Sheet(name === 'coop' ? 'Menyoo 联机组件' : titles[name] || name,name==='about'||name==='proxy'?'':title)
   const complete = sheet.closed()
@@ -227,7 +228,7 @@ export async function openTool(name:string,call:Call,track:string,title:string,r
 }
 
 
-async function inputPanel(request: Request, title: string, keyToken: (e:KeyboardEvent)=>string|null, bindings:string) {
+async function inputPanel(request: Request, title: string, keyToken: (e:KeyboardEvent)=>string|null, bindings:string, unified=false) {
   const sheet=new Sheet('键盘与手柄',title)
   const complete=sheet.closed()
   const edits:Record<string,string>={}
@@ -323,11 +324,13 @@ async function inputPanel(request: Request, title: string, keyToken: (e:Keyboard
   const padTab=button('手柄映射',()=>show(true))
   tabs.append(keyTab,padTab)
   await sheet.run(async()=>{
-    const data=await request<{rows:Row[];file:string;prompt:string}>('input',{bindings})
+    const data=await request<{rows:Row[];file:string;prompt?:string}>(unified ? 'unified-input' : 'input', unified ? {} : {bindings})
     keyboardRows=data.rows
-    prompts.value=promptStart=data.prompt
+    promptStart = data.prompt ?? promptStart
+    prompts.value = promptStart
     prompts.onchange=dirty
-    sheet.body.append(row('游戏内提示',prompts),tabs,keyboard,controller)
+    if (unified) sheet.body.append(keyboard)
+    else sheet.body.append(row('游戏内提示',prompts),tabs,keyboard,controller)
     const alternate=element('input');alternate.type='checkbox';alternate.onchange=()=>appendKeys=alternate.checked
     keyboard.append(row('录入时追加备用键',alternate),element('p','setting-desc',data.file))
     const board=element('div','gbt-keyboard')
@@ -354,6 +357,10 @@ async function inputPanel(request: Request, title: string, keyToken: (e:Keyboard
     document.addEventListener('keydown',key,true)
     document.addEventListener('mousedown',mouse,true)
     sheet.foot.append(button('保存设置',()=>void sheet.run(async()=>{
+      if (unified) {
+        await request('unified-input-save',{changes:edits})
+        sheet.dirty=false;sheet.dialog.close();return
+      }
       await savePad()
       await request('input-save',{value:prompts.value,changes:edits,bindings})
       sheet.dirty=false;sheet.dialog.close()

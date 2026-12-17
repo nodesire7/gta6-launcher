@@ -476,6 +476,27 @@ async function trackAction(name: string, id = ''): Promise<void> {
     else if (name === 'gbt-refresh-tracks') {
       setNotice('正在刷新线路…')
     }
+    else if (name === 'gbt-unified-toggle') {
+      const request = workRequest(trackCall, trackState.track)
+      const next = unifiedInput ? (unifiedInput.enabled ? '0' : '1') : '1'
+      unifiedInput = await request<UnifiedStatus>('unified-input-toggle', { value: next })
+      unifiedInputError = ''
+    }
+    else if (name === 'gbt-unified-reset') {
+      const resetRequest = workRequest(trackCall, trackState.track)
+      unifiedInput = await resetRequest<UnifiedStatus>('unified-input-reset')
+      unifiedInputError = ''
+    }
+    else if (name === 'gbt-unified-apply') {
+      const applyRequest = workRequest(trackCall, trackState.track)
+      unifiedInput = await applyRequest<UnifiedStatus>('unified-input-apply')
+      unifiedInputError = ''
+    }
+    else if (name === 'gbt-tool-unified-input') {
+      const selected = trackState.tracks.find(t => t.id === trackState.track)!
+      await openTool('unified-input', trackCall, selected.id, selected.name, selected.root, domKeyToToken, selected.id === 'vodka' ? config.paths.bindings : '')
+      await refreshUnifiedInput()
+    }
     else if (name === 'gbt-install') {
       const vodka = selectedVodka()
       if (vodka?.installed) {
@@ -510,6 +531,7 @@ async function trackAction(name: string, id = ''): Promise<void> {
     }
     await saveConfig()
     await refreshReady()
+    if (name.startsWith('gbt-unified-') && tab === 'Settings' && settingsTab === 'keybinds') drawSettingsTabContent()
   } catch (error) {
     setNotice(error, true)
   } finally {
@@ -554,6 +576,11 @@ let cacheEdit: { value: string; done: Promise<boolean> } | undefined
 let bindingsSaveTimer: number | undefined
 let capturingBind: { action: string; index: number | null } | null = null
 let lookKeysOpen = false
+type UnifiedTrack = { id:string; name:string; installed:boolean; status:string; file:string; message:string; unsupported:string[]; notes:string[] }
+type UnifiedStatus = { enabled:boolean; profile:string; directory:string; version:string; error:string; tracks:UnifiedTrack[] }
+let unifiedInput: UnifiedStatus | undefined
+let unifiedInputLoading = false
+let unifiedInputError = ''
 
 let telemetry: LiveTelemetry = { startedAt: null, fps: null, frameMs: null }
 let shaderStats = new ShaderStats()
@@ -2899,6 +2926,79 @@ function renderKeybindsTab(): string {
     ${groupsHtml}`
 }
 
+async function refreshUnifiedInput(showError = false): Promise<void> {
+  if (unifiedInputLoading) return
+  if (!config.paths.gameDir) {
+    unifiedInput = undefined
+    unifiedInputError = '请先设置游戏目录'
+    if (tab === 'Settings' && settingsTab === 'keybinds') drawSettingsTabContent()
+    return
+  }
+  unifiedInputLoading = true
+  try {
+    // Non-locking inspect command: merely opening the keybinds tab must not occupy the
+    // exclusive workspace lock and race a track switch/install.
+    unifiedInput = await invoke<UnifiedStatus>('unified_input_status', {
+      arg: JSON.stringify({op: 'unified-input-inspect', track: trackState.track}),
+      game: config.paths.gameDir,
+    })
+    unifiedInputError = ''
+  } catch (error) {
+    unifiedInputError = error instanceof Error ? error.message : String(error)
+    if (showError) setNotice(error, true)
+  } finally {
+    unifiedInputLoading = false
+  }
+  if (tab === 'Settings' && settingsTab === 'keybinds') drawSettingsTabContent()
+}
+
+function renderUnifiedInputCard(): string {
+  const st = unifiedInput
+  const enabled = st ? st.enabled : true
+  const busy = unifiedInputLoading
+  const current = st?.tracks.find(t => t.id === trackState.track)
+  const installed = st?.tracks.filter(t => t.installed) ?? []
+  const others = installed.filter(t => t.id !== trackState.track)
+  let html = '<section class="quick-card gbt-section" id="unified-input-card"><div class="section-head"><h2 class="section-title">统一键位（六条线路共用）</h2></div>'
+  html += '<p class="setting-desc">统一配置：<code>' + esc(st?.profile || '正在读取…') + '</code></p>'
+  html += '<p class="setting-desc">默认开启，编辑一次后 VODKA、More Better、官方 NVIDIA、VIctory、AMD 与低配显存共用；关闭后恢复各线路原有键位文件。</p>'
+  html += '<div class="gbt-tools">'
+  html += `<button type="button" class="btn sm" data-action="gbt-unified-toggle" ${busy ? 'disabled' : ''}>${enabled ? '已开启 · 点击关闭' : '已关闭 · 点击开启'}</button>`
+  html += `<button type="button" class="btn sm" data-action="gbt-tool-unified-input" ${busy ? 'disabled' : ''}>编辑统一键位</button>`
+  html += `<button type="button" class="btn sm" data-action="gbt-unified-reset" ${busy ? 'disabled' : ''}>恢复默认键位</button>`
+  html += `<button type="button" class="btn sm" data-action="gbt-unified-apply" ${busy ? 'disabled' : ''}>重新生成</button>`
+  html += '</div>'
+  if (unifiedInputError) html += `<p class="setting-desc" role="alert">${esc(unifiedInputError)}</p>`
+  if (!st) {
+    html += '<p class="setting-desc">正在读取统一键位状态…</p></section>'
+    return html
+  }
+  if (st.error) html += `<p class="setting-desc" role="alert">${esc(st.error)}</p>`
+  if (enabled) {
+    if (current) {
+      html += '<div class="setting-row"><div class="setting-info"><div class="setting-label">当前线路适配 · ' + esc(current.name) + '</div>'
+      html += `<p class="setting-desc">${current.status === 'ok' ? '已生成' : esc(current.message || current.status)}${current.file ? ' · ' + esc(current.file) : ''}</p>`
+      if (current.unsupported.length) html += `<p class="setting-desc">不支持 / 未适配：${esc(current.unsupported.join('；'))}</p>`
+      if (current.notes.length) html += `<p class="setting-desc">说明：${esc(current.notes.join('；'))}</p>`
+      html += '</div></div>'
+    } else {
+      html += '<p class="setting-desc">当前线路未安装；生成时会写入所有已安装线路。</p>'
+    }
+    if (others.length) {
+      html += `<details><summary>其他已安装线路（${others.length}）</summary>`
+      for (const t of others) {
+        html += `<div class="setting-row"><div class="setting-info"><div class="setting-label">${esc(t.name)}</div><p class="setting-desc">${esc(t.file || '')}${t.unsupported.length ? ' · 限制：' + esc(t.unsupported.join('；')) : ''}</p></div></div>`
+      }
+      html += '</details>'
+    }
+    if (!installed.length) html += '<p class="setting-desc">未安装任何线路；安装后首次生成时会迁移现有键位。</p>'
+  } else {
+    html += '<p class="setting-desc">统一键位已关闭。当前线路的原生键位编辑器在下方可用；重新开启后会重新生成并备份原文件。</p>'
+  }
+  html += '</section>'
+  return html
+}
+
 function drawSettingsTabContent(): void {
   const host = el('settings-content')
   if (!host) return
@@ -2921,8 +3021,10 @@ function drawSettingsTabContent(): void {
       host.innerHTML = notice
       return
     }
-    if (!bindingsState && !bindingsLoading && !bindingsError) void refreshBindings()
-    host.innerHTML = notice + renderNativeHotkeys() + toolCard('当前线路输入设置', [['input', '键盘、鼠标与手柄映射']]) + renderKeybindsTab() + renderVictoryHotkeys()
+    if (!unifiedInput && !unifiedInputLoading) void refreshUnifiedInput()
+    const unifiedOn = unifiedInput?.enabled !== false
+    if (!unifiedOn && !bindingsState && !bindingsLoading && !bindingsError) void refreshBindings()
+    host.innerHTML = notice + renderNativeHotkeys() + renderUnifiedInputCard() + (unifiedOn ? '' : toolCard('当前线路输入设置', [['input', '键盘、鼠标与手柄映射']]) + renderKeybindsTab()) + renderVictoryHotkeys()
     void fillVictoryHotkeys()
     return
   }
@@ -3002,11 +3104,13 @@ function drawSettingsTabContent(): void {
   }
 
   if (settingsTab === 'keybinds') {
-    if (!bindingsState && !bindingsLoading && !bindingsError) {
+    if (!unifiedInput && !unifiedInputLoading) void refreshUnifiedInput()
+    const unifiedOn = unifiedInput?.enabled !== false
+    if (!unifiedOn && !bindingsState && !bindingsLoading && !bindingsError) {
       void refreshBindings()
     }
     const official = trackState.tracks.find(track => track.id === trackState.track)?.officialKeys === true
-    host.innerHTML = renderNativeHotkeys() + toolCard('当前线路输入设置', [['input', '键盘、鼠标与手柄映射']]) + (official ? '' : renderKeybindsTab())
+    host.innerHTML = renderNativeHotkeys() + renderUnifiedInputCard() + (unifiedOn ? '' : toolCard('当前线路输入设置', [['input', '键盘、鼠标与手柄映射']]) + (official ? '' : renderKeybindsTab()))
     return
   }
 
@@ -3963,6 +4067,7 @@ async function launchProcess(kind: ProcessKind): Promise<void> {
     if (bindingsSaveTimer !== undefined) void persistBindings()
     await Promise.all([configQueue, settingsQueue, bindingsQueue])
     if (bindingsFailure && bindingsFailure !== previousFailure) throw bindingsFailure.error
+    let launchConfig = config
     if (kind === 'play') {
       await readTracks()
       if (trackState.track !== 'victory' && !trackState.saveAvailable) await chooseSharedSave()
@@ -3988,8 +4093,14 @@ async function launchProcess(kind: ProcessKind): Promise<void> {
         }
       }
       setNotice()
+      const applied = await trackCall<UnifiedStatus>('workspace', JSON.stringify({op:'unified-input-apply', track: trackState.track}))
+      unifiedInput = applied
+      unifiedInputError = ''
+      if (applied.enabled && trackState.track === 'vodka' && config.paths.gameDir) {
+        launchConfig = { ...config, paths: { ...config.paths, bindings: config.paths.gameDir.replace(/[\\/]+$/, '') + '\\bindings.ini' } }
+      }
     }
-    await invoke<void>('start_process', { config, kind, changes: {}, track: kind === 'profile' ? 'vodka' : trackState.track })
+    await invoke<void>('start_process', { config: launchConfig, kind, changes: {}, track: kind === 'profile' ? 'vodka' : trackState.track })
   } catch (error) {
     telemetry.startedAt = null
     setNotice(error, true)

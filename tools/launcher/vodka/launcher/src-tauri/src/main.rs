@@ -187,6 +187,16 @@ fn reset_bindings(
     reply(bindings::reset(&target))
 }
 
+// Read-only inspection of unified input status. It deliberately bypasses the
+// exclusive "operations" lock used by gbt_action: opening Settings -> Keybinds must
+// never block a track switch or install, and the helper's inspect op writes no native
+// config. Save/reset/toggle still go through gbt_action and its lock.
+#[tauri::command]
+async fn unified_input_status(arg: String, game: PathBuf) -> Reply<serde_json::Value> {
+    async_runtime::spawn_blocking(move || reply(gbt::call("workspace", &arg, &game, "")))
+        .await.map_err(|err| err.to_string())?
+}
+
 #[tauri::command]
 async fn gbt_action(app: AppHandle, state: State<'_, Launcher>, action: String, arg: String, game: PathBuf) -> Reply<serde_json::Value> {
     let state = state.inner().clone();
@@ -948,6 +958,7 @@ fn main() {
             restore_saves,
             lobby_action,
             gbt_action,
+            unified_input_status,
             hardware_info,
             check_path,
             save_config,
