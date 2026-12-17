@@ -176,6 +176,7 @@ interface LauncherTrack {
   version: string
   installed: boolean
   recommended: boolean
+  officialKeys?: boolean
 }
 interface TrackState {
   tracks: LauncherTrack[]
@@ -2580,39 +2581,53 @@ async function fillVictoryHotkeys(): Promise<void> {
 
 function renderNativeHotkeys(): string {
   const track = trackState.track
-  const f10 = track === 'morebetter'
-    ? '打开 F10 快速侧栏与设置面板（含性能 HUD，默认 Compact）'
-    : track === 'nvidia'
-      ? '打开游戏内设置菜单（语言、画面与实时控制编辑器，F10 → 控制 可切换 Classic / Modern / Custom 键位方案）'
-      : '打开游戏内设置菜单与实时控制编辑器（图形、质量、控制等全部标签页）'
-  const rows: [string, string][] = [
-    ['F10', f10],
-    ['F9', '性能面板：帧率、帧时间、低帧、显存、管线数等；重复按切换显示档位/隐藏'],
-  ]
-  if (track === 'nvidia') {
+  const rows: [string, string][] = []
+  if (track === 'victory') {
     rows.push(
-      ['F7', '第一人称视角'],
-      ['F11', '切换模拟扳机键（controls.ini 文档）'],
-      ['Backspace', '打开 MFG Unlocker 倍率菜单（启用 LARP_MFG_UNLOCKER=1 时）'],
+      ['F10', '打开游戏内设置菜单（settings.ini）'],
+      ['F1', '打开 AMD / 画面设置菜单'],
+      ['F3', '切换统计面板'],
     )
-  } else if (track === 'morebetter') {
+  } else {
+    const f10 = track === 'morebetter'
+      ? '打开 F10 快速侧栏（Quick Side Panel）'
+      : track === 'nvidia'
+        ? '打开游戏内设置菜单（语言、画面与实时控制编辑器，F10 → 控制 可切换 Classic / Modern / Custom 键位方案）'
+        : '打开游戏内设置菜单与实时控制编辑器（图形、质量、控制等全部标签页）'
     rows.push(
-      ['Ctrl+F12', '生成隐私清理后的 Bug 报告包（截图、位置、存档、配置、日志）'],
-      ['Start+Select', '手柄打开菜单的组合键（默认关闭，可在 F10 → Controls 打开）'],
+      ['F10', f10],
+      ['F9', '性能面板：帧率、帧时间、低帧、显存、管线数等；重复按切换显示档位/隐藏'],
     )
-  } else if (track === 'vodka') {
-    rows.push(
-      ['F5', '强制步行模式（Force On-Foot）开关'],
-      ['F6', '鼠标光标锁定 / 解锁'],
-      ['F7', '第一人称视角'],
-      ['F8', '切换车辆镜头自动回中（auto / off / on）'],
-      ['[ / ]', '降低 / 提高鼠标瞄准灵敏度（AimSensitivity）'],
-      ['Alt+Enter', '无边框全屏切换'],
-    )
+    if (track === 'nvidia') {
+      rows.push(
+        ['F7', '第一人称视角'],
+        ['F11', '切换模拟扳机键（controls.ini 文档）'],
+        ['Backspace', '打开 MFG Unlocker 倍率菜单（启用 LARP_MFG_UNLOCKER=1 时）'],
+      )
+    } else if (track === 'morebetter') {
+      rows.push(
+        ['Shift+F10', '打开经典设置菜单（Classic Menu）'],
+        ['Alt+Enter', '无边框全屏切换'],
+        ['Ctrl+F12', '生成隐私清理后的 Bug 报告包（截图、位置、存档、配置、日志）'],
+        ['Start+Select', '手柄打开菜单的组合键（默认关闭，可在 F10 → Controls 打开）'],
+      )
+    } else if (track === 'vodka') {
+      rows.push(
+        ['F5', '强制步行模式（Force On-Foot）开关'],
+        ['F6', '鼠标光标锁定 / 解锁'],
+        ['F7', '第一人称视角'],
+        ['F8', '切换车辆镜头自动回中（auto / off / on）'],
+        ['[ / ]', '降低 / 提高鼠标瞄准灵敏度（AimSensitivity）'],
+        ['Alt+Enter', '无边框全屏切换'],
+      )
+    }
   }
+  const note = track === 'victory'
+    ? 'F10 / F1 / F3 由 VIctory Bogdy 引擎固定；游戏操作键（bindings.ini）与 Bogdy Menu 热键可在下方修改。'
+    : t('These shortcuts are built into the selected engine and fixed by the upstream project; they cannot be rebound in the launcher. Editable game keys are in the binding section below.')
   return `<section class="quick-card gbt-section">
     <div class="section-head"><h2 class="section-title">${esc(t('In-game native hotkeys'))}</h2></div>
-    <p class="setting-desc">${esc(t('These shortcuts are built into the selected engine and fixed by the upstream project; they cannot be rebound in the launcher. Editable game keys are in the binding section below.'))}</p>
+    <p class="setting-desc">${esc(note)}</p>
     ${rows.map(([key, desc]) => `<div class="setting-row"><div class="setting-info"><div class="setting-label-row"><kbd class="kb-key">${esc(key)}</kbd><span class="setting-label">${esc(desc)}</span></div></div></div>`).join('')}
   </section>`
 }
@@ -2901,9 +2916,14 @@ function drawSettingsTabContent(): void {
   }
 
   if (trackState.track === 'victory' && settingsTab !== 'game') {
-    host.innerHTML = `<div class="callout" role="note"><div class="callout-body"><span class="callout-icon">${icons.info}</span><p class="callout-text">VIctory Bogdy 由本启动器直接下载并启动引擎。图形与引擎设置由游戏内菜单管理（<kbd>F10</kbd> 设置菜单、<kbd>F1</kbd> 画面选项、<kbd>F3</kbd> 统计面板）；Bogdy Menu 的原生热键可在「按键绑定」页修改。</p></div></div>` +
-      (settingsTab === 'keybinds' ? renderVictoryHotkeys() : '')
-    if (settingsTab === 'keybinds') void fillVictoryHotkeys()
+    const notice = `<div class="callout" role="note"><div class="callout-body"><span class="callout-icon">${icons.info}</span><p class="callout-text">VIctory Bogdy 由本启动器直接下载并启动引擎。图形与引擎设置由游戏内菜单管理（<kbd>F10</kbd> 设置菜单、<kbd>F1</kbd> 画面选项、<kbd>F3</kbd> 统计面板）；Bogdy Menu 的原生热键可在「按键绑定」页修改。</p></div></div>`
+    if (settingsTab !== 'keybinds') {
+      host.innerHTML = notice
+      return
+    }
+    if (!bindingsState && !bindingsLoading && !bindingsError) void refreshBindings()
+    host.innerHTML = notice + renderNativeHotkeys() + toolCard('当前线路输入设置', [['input', '键盘、鼠标与手柄映射']]) + renderKeybindsTab() + renderVictoryHotkeys()
+    void fillVictoryHotkeys()
     return
   }
 
@@ -2985,7 +3005,8 @@ function drawSettingsTabContent(): void {
     if (!bindingsState && !bindingsLoading && !bindingsError) {
       void refreshBindings()
     }
-    host.innerHTML = renderNativeHotkeys() + toolCard('当前线路输入设置', [['input', '键盘、鼠标与手柄映射']]) + (trackState.track === 'vodka' ? renderKeybindsTab() : '')
+    const official = trackState.tracks.find(track => track.id === trackState.track)?.officialKeys === true
+    host.innerHTML = renderNativeHotkeys() + toolCard('当前线路输入设置', [['input', '键盘、鼠标与手柄映射']]) + (official ? '' : renderKeybindsTab())
     return
   }
 

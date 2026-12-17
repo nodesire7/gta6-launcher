@@ -20,7 +20,8 @@ namespace LarpZhLauncher
             {
                 var tracks = Tracks.All.Where(t => t.Id != "trainer").Select(t => new {
                     id = t.Id, name = t.Project, repo = t.Repo, root = TrackRoot(t), version = TrackVersion(t),
-                    installed = TrackInstalled(t), title = TitleOf(t), recommended = t.Id == Tracks.Recommended(_gpu).Id
+                    installed = TrackInstalled(t), title = TitleOf(t), recommended = t.Id == Tracks.Recommended(_gpu).Id,
+            officialKeys = TrackRoot(t) != null && InputProfile.OfficialKeys(TrackRoot(t))
                 }).ToList();
                 return new { tracks, installDir = Paths.ExeDir, game = _gameDir, track = Paths.ReadConfig("track") ?? CurrentTrack.Id,
                     save = Paths.ReadConfig(SaveDirectory.Key), saveAvailable = Directory.Exists(Paths.ReadConfig(SaveDirectory.Key)), console = Paths.ConsoleName(_seriesS) };

@@ -55,7 +55,15 @@ def main():
             content = page.locator("#settings-content").inner_text()
             for text in ("F10", "F9", "Ctrl+F12", "快速侧栏"):
                 assert text in content, text
-            print("PASS native in-game hotkeys shown per track in Settings -> Keybinds")
+            # Every bindings.ini track now shows the same keybind editor as VODKA.
+            assert page.locator(".kb-pad-tag").count() > 20
+            # More Better's settings follow the launcher's Chinese language.
+            page.locator('[data-settings-tab="graphics"]').click()
+            page.wait_for_timeout(900)
+            graphics = page.locator("#settings-content").inner_text()
+            for text in ("HUD 位置", "无限制"):
+                assert text in graphics, text
+            print("PASS native hotkeys per track, unified bindings editor, and Chinese More Better settings")
 
 
 if __name__ == "__main__":
