@@ -37,6 +37,27 @@ namespace LarpZhLauncher
             return new Endpoint { Name = "VIctory Bogdy 官方直连", Prefix = "", ElapsedMs = 0 };
         }
 
+        /// <summary>上游 Releases 偶尔会在连接后停顿；分段重试，避免整次安装失败。</summary>
+        static void DownloadWithRetry(string url, string file, int timeoutMs, Action<long, long> progress)
+        {
+            Exception last = null;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                try
+                {
+                    Updater.Download(Direct(), url, file, timeoutMs, progress);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    last = ex;
+                    try { File.Delete(file); } catch { }
+                    if (attempt < 2) System.Threading.Thread.Sleep(1500);
+                }
+            }
+            throw new IOException("下载失败（已重试 3 次）：" + (last == null ? "" : last.Message), last);
+        }
+
         static string AssetUrl(string tag, string name)
         {
             return Releases + "download/" + tag + "/" + name;
@@ -47,7 +68,7 @@ namespace LarpZhLauncher
             string temp = Path.Combine(Path.GetTempPath(), "gbt-victory-" + Guid.NewGuid().ToString("N"));
             try
             {
-                Updater.Download(Direct(), url, temp, timeoutMs, null);
+                DownloadWithRetry(url, temp, timeoutMs, null);
                 return File.ReadAllText(temp, Encoding.UTF8);
             }
             finally { try { File.Delete(temp); } catch { } }
@@ -68,7 +89,7 @@ namespace LarpZhLauncher
             string catalogTemp = Path.Combine(Path.GetTempPath(), "gbt-victory-catalog-" + Guid.NewGuid().ToString("N") + ".json");
             try
             {
-                Updater.Download(Direct(), AssetUrl(CatalogTag, "catalog.json"), catalogTemp, 30000, null);
+                DownloadWithRetry(AssetUrl(CatalogTag, "catalog.json"), catalogTemp, 30000, null);
                 string actual = Updater.Hash(catalogTemp);
                 string shaText = FetchText(AssetUrl(CatalogTag, "catalog.json.sha256"), 30000);
                 string expected = (shaText.Trim().Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "").ToLowerInvariant();
@@ -142,6 +163,18 @@ namespace LarpZhLauncher
             }
         }
 
+        static void CopyDirectory(string source, string dest)
+        {
+            Directory.CreateDirectory(dest);
+            foreach (string file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+            {
+                string relative = file.Substring(source.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string target = Path.Combine(dest, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                File.Copy(file, target, true);
+            }
+        }
+
         /// <summary>下载并拼接分卷，校验每一卷与合并后的 ZIP，再解压替换到 root。</summary>
         public static Engine Install(string root, Action<long, long> progress)
         {
@@ -162,7 +195,7 @@ namespace LarpZhLauncher
                         long expectedSize = engine.PartSizes[i];
                         long offset = doneBase;
                         long expected = expectedSize;
-                        Updater.Download(Direct(), AssetUrl(engine.Tag, engine.PartNames[i]), partFile, 600000,
+                        DownloadWithRetry(AssetUrl(engine.Tag, engine.PartNames[i]), partFile, 180000,
                             delegate(long done, long partTotal) { if (progress != null) progress(offset + Math.Min(done, expected), total); });
                         long got = new FileInfo(partFile).Length;
                         if (got != expectedSize) throw new IOException("下载不完整：" + engine.PartNames[i] + "（" + got + "/" + expectedSize + "）");
@@ -187,6 +220,20 @@ namespace LarpZhLauncher
                     ExtractZip(zip, staging);
                     if (!File.Exists(Path.Combine(staging, EngineExe)) || !File.Exists(Path.Combine(staging, PlayScript)))
                         throw new IOException("引擎包里缺少 victory-amd.exe 或 scripts\\PLAY_AMD.ps1");
+                    // Keep runtimes/caches that are downloaded outside the engine ZIP (NVIDIA DLSS,
+                    // Streamline) and the shader cache, so replacing the engine does not throw them away.
+                    if (Directory.Exists(root))
+                    {
+                        foreach (string keep in new[] { "dlss", "streamline", "bogdy-cache" })
+                        {
+                            string old = Path.Combine(root, keep);
+                            string fresh = Path.Combine(staging, keep);
+                            if (Directory.Exists(old) && !Directory.Exists(fresh))
+                            {
+                                try { CopyDirectory(old, fresh); } catch { }
+                            }
+                        }
+                    }
                     if (Directory.Exists(root))
                     {
                         string backup = root + ".old-" + Guid.NewGuid().ToString("N");
@@ -283,7 +330,7 @@ namespace LarpZhLauncher
                         long offset = doneBase;
                         long expected = expectedSize;
                         string name = PwshFolder + ".zip." + (i + 1).ToString("D3");
-                        Updater.Download(Direct(), AssetUrl(PwshTag, name), partFile, 600000,
+                        DownloadWithRetry(AssetUrl(PwshTag, name), partFile, 180000,
                             delegate(long done, long partTotal) { if (progress != null) progress(offset + Math.Min(done, expected), total); });
                         long got = new FileInfo(partFile).Length;
                         if (got != expectedSize) throw new IOException("PowerShell 7 分卷不完整：" + name + "（" + got + "/" + expectedSize + "）");

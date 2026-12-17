@@ -49,7 +49,7 @@ def main():
                 timeout=20000,
             )
             expect(page.locator("#settings-content")).to_contain_text("VIctory Bogdy 由本启动器直接下载并启动引擎")
-            print("PASS victory track listed/recognised and its settings page points at the upstream launcher")
+            print("PASS victory track listed/recognised and its settings page explains the direct engine launch")
 
 
 if __name__ == "__main__":
