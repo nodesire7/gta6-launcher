@@ -12,6 +12,8 @@ use serde::Serialize;
 mod vodka;
 #[path = "morebetter_settings.rs"]
 mod morebetter;
+#[path = "larpcity_settings.rs"]
+mod larpcity;
 
 pub use vodka::SETTINGS;
 
@@ -70,6 +72,26 @@ fn vodka_catalog() -> Vec<RawSetting> {
         .collect()
 }
 
+fn larpcity_catalog() -> Vec<RawSetting> {
+    use larpcity::{Page, Target};
+    larpcity::SETTINGS
+        .iter()
+        .map(|def| RawSetting {
+            key: def.key,
+            label: def.label,
+            description: def.about,
+            choices: def
+                .choices
+                .iter()
+                .map(|choice| RawChoice { text: choice.text, value: choice.value })
+                .collect(),
+            default_detail: def.target.layer_default(),
+            advanced: def.page == Page::Untested,
+            launch_only: matches!(def.target, Target::OutputSize { .. }),
+        })
+        .collect()
+}
+
 fn morebetter_catalog() -> Vec<RawSetting> {
     use morebetter::{Page, Target};
     morebetter::SETTINGS
@@ -91,10 +113,10 @@ fn morebetter_catalog() -> Vec<RawSetting> {
 }
 
 fn catalog(track: &str) -> Vec<RawSetting> {
-    if track == MORE_BETTER {
-        morebetter_catalog()
-    } else {
-        vodka_catalog()
+    match track {
+        MORE_BETTER => morebetter_catalog(),
+        "nvidia" => larpcity_catalog(),
+        _ => vodka_catalog(),
     }
 }
 
@@ -123,7 +145,7 @@ pub fn definitions_for(track: &str) -> Vec<Definition> {
 /// Output sizes offered by any supported track schema.
 pub fn resolution_choices() -> Vec<&'static str> {
     let mut out = Vec::new();
-    for track in ["vodka", MORE_BETTER] {
+    for track in ["vodka", MORE_BETTER, "nvidia"] {
         for def in catalog(track).iter().filter(|def| def.key == "resolution") {
             for choice in &def.choices {
                 if !out.contains(&choice.text) {
@@ -579,6 +601,21 @@ mod tests {
             assert_eq!(loaded.get(key).map(String::as_str), Some("off"), "{key}");
         }
         assert!(rewrite("", &Values::from([("resolution".into(), "1920x1080".into())])).is_err());
+    }
+
+    #[test]
+    fn larpcity_schema_has_its_own_fields() {
+        let defs = definitions_for("nvidia");
+        let keys: HashSet<_> = defs.iter().map(|def| def.key).collect();
+        for key in ["antilag2", "weather_fix", "draw_scale", "hdr", "ray_reconstruction", "fov_third_on_foot"] {
+            assert!(keys.contains(key), "missing {key}");
+        }
+        assert!(!keys.contains("frame_warp"));
+        let text = "[picture]\r\nweather_fix = on\r\nantilag2 = on\r\n";
+        let values = parse_with(&larpcity_catalog(), text);
+        assert_eq!(values.get("weather_fix").map(String::as_str), Some("on"));
+        assert_eq!(values.get("antilag2").map(String::as_str), Some("on"));
+        assert!(rewrite_with(&larpcity_catalog(), "", &Values::from([("neural_rendering".into(), "on".into())])).is_err());
     }
 
     #[test]

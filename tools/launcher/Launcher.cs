@@ -44,8 +44,8 @@ using System.Threading.Tasks;
 [assembly: AssemblyProduct("larp 简体中文整合包")]
 [assembly: AssemblyCompany("A-FEI-")]
 [assembly: AssemblyCopyright("GPL-3.0-or-later | 上游 github.com/larpcity/larp | 网盘 pan.gbtgame.me")]
-[assembly: AssemblyVersion("2.27.0.0")]
-[assembly: AssemblyFileVersion("2.27.0.0")]
+[assembly: AssemblyVersion("2.28.0.0")]
+[assembly: AssemblyFileVersion("2.28.0.0")]
 
 namespace LarpZhLauncher
 {
@@ -57,7 +57,7 @@ namespace LarpZhLauncher
         public const string NetDiskText = "pan.gbtgame.me";
         public const string Upstream = "https://github.com/larpcity/larp";
         public const string DocsUrl = "https://github.com/nodesire7/gta6-launcher/blob/main/zh-cn/README.md";
-        public const string Version = "2.27.0";
+        public const string Version = "2.28.0";
 
         /// <summary>这份汉化对齐的上游版本；运行时更新后文档可能滞后，界面上会提示。</summary>
         public const string LocalizedBaseline = "v1.1.11";
@@ -872,7 +872,7 @@ namespace LarpZhLauncher
         {
             if (string.IsNullOrEmpty(root)) return;
 
-            string repo = ditto ? "Vancete/DittoSR" : "larpcity/larp";
+            string repo = ditto ? "Vancete/DittoSR" : Tracks.ById("nvidia").Repo;
             string leaf = ditto ? "amd_fidelityfx_dx12.dll" : "nvngx_dlssg.dll";
             string folder = Path.Combine(root, "bin", ditto ? "dittosr" : "dlss");
             string dest = Path.Combine(folder, leaf);
@@ -899,11 +899,12 @@ namespace LarpZhLauncher
             }
             else
             {
-                asset = Tracks.PickFor(Tracks.ById("nvidia"), names, 0, true);
+                asset = Tracks.PickFor(Tracks.ById("nvidia"), names, 0, false);
             }
             if (asset == null) throw new IOException("发行包里没有可用文件");
 
-            string url = "https://github.com/" + repo + "/releases/download/" + newest.Tag + "/" + asset;
+            newest.AssetName = asset;
+            string url = newest.UpdateUrl;
             string temp = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".zip");
             string staged = dest + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
@@ -1042,6 +1043,14 @@ namespace LarpZhLauncher
                 int numericRate;
                 if (options.ContainsKey("frame_rate") && int.TryParse(options["frame_rate"], out numericRate) && numericRate > 0)
                     plan.Env["LARP_FRAME_RATE"] = numericRate.ToString();
+                string dlssDir = Path.Combine(root, "bin\\dlss");
+                if (Directory.Exists(dlssDir)) plan.Env["LARP_DLSS_PATH"] = dlssDir;
+                string dittoDir = Path.Combine(root, "bin\\dittosr");
+                if (Directory.Exists(dittoDir)) plan.Env["LARP_DITTOSR_PATH"] = dittoDir;
+                string fsrDir = Path.Combine(root, "bin\\fsr");
+                if (Directory.Exists(fsrDir)) plan.Env["LARP_FSR_PATH"] = fsrDir;
+                string streamlineDir = Path.Combine(root, "bin\\streamline");
+                if (Directory.Exists(streamlineDir)) plan.Env["LARP_STREAMLINE_DIR"] = streamlineDir;
             }
             else
             {
@@ -2222,10 +2231,10 @@ namespace LarpZhLauncher
             CurrentUpstreamTag = newest.Tag;
             CurrentUpstreamCommit = Updater.ReleaseCommit(best, track.Repo, newest.Tag, 20000);
 
-            List<string> names = track.Id == "trainer" ? newest.AllAssets : Updater.FetchAssetNames(best, track.Repo, newest.Tag, 20000);
+            List<string> names = track.Id == "trainer" || newest.AllAssets.Count > 0 ? newest.AllAssets : Updater.FetchAssetNames(best, track.Repo, newest.Tag, 20000);
             if (track.Id != "trainer" && !TrackInstalled(track))
                 names.RemoveAll(n => n.IndexOf("update", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("patch", StringComparison.OrdinalIgnoreCase) >= 0);
-            string asset = Tracks.PickFor(track, names, _gpu == null ? 0 : _gpu.MemoryMb, false);
+            string asset = Tracks.PickFor(track, names, _gpu == null ? 0 : _gpu.MemoryMb, TrackInstalled(track));
             if (asset == null) throw new InvalidOperationException("这个 release 里没有可用的包");
 
             newest.AssetName = asset;
@@ -3378,7 +3387,8 @@ namespace LarpZhLauncher
             {
                 string build = Path.Combine(root, "BUILD.txt");
                 if (!File.Exists(build)) return false;
-                return File.ReadAllText(build, Encoding.UTF8).IndexOf(tag, StringComparison.OrdinalIgnoreCase) >= 0;
+                return Regex.IsMatch(File.ReadAllText(build, Encoding.UTF8),
+                    @"(?<![0-9A-Za-z._-])" + Regex.Escape(tag) + @"(?![0-9A-Za-z._-])", RegexOptions.IgnoreCase);
             }
             catch { return false; }
         }

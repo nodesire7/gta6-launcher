@@ -188,13 +188,15 @@ interface TrackState {
 }
 let trackState: TrackState
 
-const FOREIGN_SETTINGS_TRACK = 'morebetter'
+const FOREIGN_SETTINGS_TRACKS = ['morebetter', 'nvidia']
 const FOREIGN_UPSCALING_KEYS = [
   'upscaler',
   'upscaler_mode',
   'rr_mode',
   'rr_preset',
   'upscaler_sharpening',
+  'ray_reconstruction',
+  'antilag2',
   'frame_generation',
   'frame_generator',
   'reflex',
@@ -205,7 +207,7 @@ const FOREIGN_UPSCALING_KEYS = [
 ]
 
 function usingForeignSettings(): boolean {
-  return trackState.track === FOREIGN_SETTINGS_TRACK
+  return FOREIGN_SETTINGS_TRACKS.includes(trackState.track)
 }
 
 async function loadSettingsSchema(track: string): Promise<void> {

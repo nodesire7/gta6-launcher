@@ -46,6 +46,7 @@ namespace LarpZhLauncher
         public string Digest;
         public long AssetSize;
         public string DirectAssetUrl;
+        public string HostBase;       // Forgejo/Gitea: https://host/owner/name/releases/
         public string AssetName;      // 真实资产名（从 releases/expanded_assets 读到）
         public string CacheImpact;    // NONE / PARTIAL / FULL
 
@@ -68,6 +69,7 @@ namespace LarpZhLauncher
             {
                 if (!string.IsNullOrEmpty(DirectAssetUrl)) return DirectAssetUrl;
                 if (string.IsNullOrEmpty(AssetName)) return "";
+                if (!string.IsNullOrEmpty(HostBase)) return HostBase + "download/" + Tag + "/" + AssetName;
                 string repo = string.IsNullOrEmpty(Repo) ? Updater.Repo : Repo;
                 return "https://github.com/" + repo + "/releases/download/" + Tag + "/" + AssetName;
             }
@@ -101,6 +103,62 @@ namespace LarpZhLauncher
         {
             return string.Equals(repo, WorldSmithRepo, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(repo, "worldsmithh/WorldSmithTrainerVI", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Self-hosted Forgejo/Gitea repositories are written "host/owner/name".</summary>
+        public static bool IsHosted(string repo)
+        {
+            if (string.IsNullOrEmpty(repo)) return false;
+            string[] parts = repo.Split('/');
+            return parts.Length == 3 && parts[0].IndexOf('.') >= 0
+                && !string.Equals(parts[0], "github.com", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static string WebBase(string repo)
+        {
+            return IsHosted(repo) ? "https://" + repo + "/" : "https://github.com/" + repo + "/";
+        }
+
+        static List<UpstreamRelease> FetchHosted(string repo, int timeoutMs)
+        {
+            string[] parts = repo.Split('/');
+            string host = parts[0], owner = parts[1], name = parts[2];
+            string baseUrl = "https://" + host + "/" + owner + "/" + name + "/releases/";
+            string json = GetText("https://" + host + "/api/v1/repos/" + owner + "/" + name + "/releases?limit=50", timeoutMs);
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+            serializer.MaxJsonLength = int.MaxValue;
+            var rows = serializer.DeserializeObject(json) as object[];
+            if (rows == null) throw new IOException("发行版响应异常：" + host);
+            var result = new List<UpstreamRelease>();
+            foreach (object row in rows)
+            {
+                var item = row as Dictionary<string, object>;
+                if (item == null || !item.ContainsKey("tag_name")) continue;
+                if (item.ContainsKey("draft") && object.Equals(item["draft"], true)) continue;
+                var release = new UpstreamRelease();
+                release.Repo = repo;
+                release.HostBase = baseUrl;
+                release.Tag = Convert.ToString(item["tag_name"]);
+                release.Title = item.ContainsKey("name") ? Convert.ToString(item["name"]) : release.Tag;
+                release.Notes = item.ContainsKey("body") ? Convert.ToString(item["body"]) : "";
+                release.Version = NormalizeVersion(release.Tag);
+                release.Stable = !item.ContainsKey("prerelease") || !object.Equals(item["prerelease"], true);
+                release.PageUrl = baseUrl + "tag/" + release.Tag;
+                release.Amd = release.Tag.EndsWith("-amd", StringComparison.OrdinalIgnoreCase);
+                release.Linux = release.Tag.EndsWith("-linux", StringComparison.OrdinalIgnoreCase);
+                var assets = item["assets"] as object[];
+                if (assets != null)
+                    foreach (object entry in assets)
+                    {
+                        var asset = entry as Dictionary<string, object>;
+                        if (asset == null || !asset.ContainsKey("name")) continue;
+                        string assetName = Convert.ToString(asset["name"]);
+                        if (!string.IsNullOrEmpty(assetName)) release.AllAssets.Add(assetName);
+                    }
+                result.Add(release);
+            }
+            if (result.Count == 0) throw new IOException("没有可用的发行版");
+            return result;
         }
 
         static List<UpstreamRelease> FetchWorldSmith(int timeoutMs)
@@ -309,6 +367,7 @@ namespace LarpZhLauncher
         public static List<UpstreamRelease> FetchReleases(string repo, Endpoint endpoint, int timeoutMs)
         {
             if (repo == VodkaRuntime.Repo) return new List<UpstreamRelease> { VodkaRuntime.Latest(endpoint, timeoutMs) };
+            if (IsHosted(repo)) return FetchHosted(repo, timeoutMs);
             if (IsWorldSmith(repo)) return FetchWorldSmith(timeoutMs);
             var candidates = new List<string> { repo };
             if (string.Equals(repo, Repo, StringComparison.OrdinalIgnoreCase))
@@ -480,6 +539,12 @@ namespace LarpZhLauncher
                     if (release.Tag == tag) return release.AllAssets;
                 return new List<string>();
             }
+            if (IsHosted(repo))
+            {
+                foreach (UpstreamRelease release in FetchHosted(repo, timeoutMs))
+                    if (release.Tag == tag) return release.AllAssets;
+                return new List<string>();
+            }
             var names = new List<string>();
             string path = "https://github.com/" + repo + "/releases/expanded_assets/" + tag;
 
@@ -582,7 +647,7 @@ namespace LarpZhLauncher
         /// <summary>release 页面上挂着的那次提交（例如 f2d29fea48a9...），用来判断本地是否已经是这一版。</summary>
         public static string ReleaseCommit(Endpoint endpoint, string repo, string tag, int timeoutMs)
         {
-            if (IsWorldSmith(repo) || repo == VodkaRuntime.Repo) return "";
+            if (IsWorldSmith(repo) || repo == VodkaRuntime.Repo || IsHosted(repo)) return "";
             if (string.IsNullOrEmpty(repo) || string.IsNullOrEmpty(tag)) return "";
             string path = "https://github.com/" + repo + "/releases/tag/" + tag;
             foreach (string url in new string[] { endpoint.Prefix + path, path })
@@ -603,7 +668,8 @@ namespace LarpZhLauncher
         {
             try
             {
-                var request = (HttpWebRequest)WebRequest.Create(endpoint.Prefix + url);
+                string target = url.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) ? endpoint.Prefix + url : url;
+                var request = (HttpWebRequest)WebRequest.Create(target);
                 request.Method = "HEAD";
                 request.UserAgent = "larp-launcher/" + AppInfo.Version;
                 request.Timeout = timeoutMs;
@@ -699,7 +765,7 @@ namespace LarpZhLauncher
         public static void Download(Endpoint endpoint, string url, string file, int timeoutMs,
             Action<long, long> progress)
         {
-            string target = url.StartsWith("https://git.gtahub.st/", StringComparison.OrdinalIgnoreCase) ? url : endpoint.Prefix + url;
+            string target = url.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) ? endpoint.Prefix + url : url;
             var request = (HttpWebRequest)WebRequest.Create(target);
             request.UserAgent = "larp-launcher/" + AppInfo.Version;
             request.Timeout = timeoutMs;

@@ -1,22 +1,21 @@
-**公开测试版 · 启动器改用独立仓库 `nodesire7/gta6-launcher`（v2.27.0）**
+**公开测试版 · Larp 官方线路改用 git.larpcity.xyz，并按线路对齐设置表（v2.28.0）**
 
-### 更新渠道迁移
+### Larp（官方 NVIDIA）更新源改为 Forgejo
 
-- 原 `nodesire7/larp` 仓库已被 GitHub 以 DMCA 屏蔽（HTTP 451），启动器无法再从那里检查或下载更新。
-- 启动器自己的更新检查、更新下载、说明链接、WorldSmith 数据热修地址，现全部改为独立仓库：**https://github.com/nodesire7/gta6-launcher**（只放启动器源码与启动器发行版）。
-- 启动器的自动更新只检查该仓库的 `GTA6-Launcher-vX.Y.Z.exe`；游戏线路（Larp / Larp-AMD / DelusionFix / VODKA / More Better）仍各自从上游更新，不受影响。
-- 旧版启动器的更新按钮仍指向已屏蔽的地址，所以需要手动下载本版一次；从本版起恢复在线更新。
+- 官方 Larp 线路的上游更新地址改为 **https://git.larpcity.xyz/larpcity/larp**（GitHub 地址已被 DMCA 屏蔽）。
+- 启动器新增 Forgejo 发行版读取：直接读取该站的 releases API 与资产列表，下载不再经过 GitHub 代理；Windows 包优先按 FULL / UPDATE 选择（已安装时优先 UPDATE）。
+- 修了版本匹配：`BUILD.txt` 里 `v1.3.1-rc.1` 不会再被误判成已安装 `v1.3.1`。
+- 随线路一起的 DLSS FG / DittoSR 组件下载也改用新地址。
 
-### 同时包含（原定 v2.26.0 的内容）
+### 官方 Larp 设置页对齐其自带设置表
 
-- **新线路 More Better**（larp-more-better，通用 x64）：安装到 `Larp-MoreBetter`，使用 `cache-v06`；来源 `git.gtahub.st/larp-more-better/larp-more-better`，下载走同版本 GitHub 单文件 `universal.zip`（Forgejo 发行包为 3 个分卷）。`options.ini` 的 `frame_rate = menu/default` 不再被强行改成 60。
-- **按线路独立的设置**：每条线路的设置单独保存；切换线路时保存当前线路并载入目标线路；与游戏内 F10 修改合并（较新的文件生效）；更换存档目录时同步当前线路。
-- **设置页随线路切换**：More Better 使用其 v0.6.3 自带的设置表（HDR 多项、`rr_mode`/`rr_preset`、`hud_scale` 等），不再套用 VODKA 专用控件；nvidia / amd / lowvram 的界面仍沿用 VODKA 设置表（存储已独立）。
-- 旧线路启动时也会把启动器的「分辨率」通过 `LARP_RESOLUTION` 传给游戏。
+- 使用 larpcity/larp 的设置表（`settings.rs`）：`weather_fix`、`hdr`/`hdr_paper_white`/`hdr_peak_nits`、`antilag2`、`draw_scale`、四项 FOV、`exposure` 等按其定义显示；不再套用 VODKA 专用控件。设置按该表校验并单独保存。
+- More Better 的 `bin\dlss`、`bin\dittosr`、`bin\fsr`、`bin\streamline` 存在时，启动时把对应路径传给引擎。
 
-### 说明
+### 尚待处理
 
-- 旧仓库 `nodesire7/larp` 不再使用；其 Release 资产（含 WorldSmith 数据热修）已迁移/重新发布到新仓库。
-- 新仓库只包含启动器源码（`tools/launcher/`、`zh-cn/`），不含游戏兼容层源码。
+- **AMD 线（iceboerg00/larp-amd）已返回 HTTP 451，DelusionFix 线（DelusionalWizard/DelusionFix）已 404**：这两条线路的在线更新目前不可用，设置界面仍是 VODKA 设置表。需要新的上游地址（或把 AMD 线改成 larpcity 的 AMD 构建），请告知。
+- More Better 的 `options.ini`/`env.ini` 完整启动项映射、按键编辑、运行库配合没有实机验证；没有做真实下载安装与进游戏测试。
+- 上游最新发布若标为 `[Test]` / RC，仍按“最新发布”提示（与之前行为一致）。
 
-验证：TypeScript 类型检查、Rust 测试 135 项通过；成品界面实测新线路与每线路独立设置切换正常；用旧版 exe 检查更新可从新仓库查到 v2.27.0；新版 exe 自检为最新（不再受 GitHub API 限流影响，改用 releases.atom + 发行页校验 SHA-256）。
+验证：TypeScript 检查通过；Rust 测试 136 项通过；界面测试覆盖 VODKA / More Better / Larp 三套设置表切换与各自 `frame_rate` 独立保存；Forgejo 发行版读取与标签匹配用真实站点验证（能读到 v1.4-rc.2；`BUILD.txt` 精确匹配后不再提示）。

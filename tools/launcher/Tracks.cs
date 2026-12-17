@@ -233,7 +233,7 @@ namespace LarpZhLauncher
         public GpuVendor Targets;  // 推荐给哪种显卡
         public bool NeedsLarpFiles; // 是否要在已有 larp 目录上覆盖
 
-        public string PageUrl { get { return "https://github.com/" + Repo + "/releases/latest"; } }
+        public string PageUrl { get { return Updater.WebBase(Repo) + "releases/latest"; } }
     }
 
     internal static class Tracks
@@ -243,8 +243,8 @@ namespace LarpZhLauncher
             // 写死四个上游：仓库 -> 目录。只取各自最新一次发布。
             new TrackInfo
             {
-                Id = "nvidia", Project = "Larp", Name = "官方 NVIDIA", Repo = "larpcity/larp", Folder = "Larp",
-                Targets = GpuVendor.Nvidia, Blurb = "larpcity/larp"
+                Id = "nvidia", Project = "Larp", Name = "官方 NVIDIA", Repo = "git.larpcity.xyz/larpcity/larp", Folder = "Larp",
+                Targets = GpuVendor.Nvidia, Blurb = "git.larpcity.xyz/larpcity/larp"
             },
             new TrackInfo
             {
@@ -361,8 +361,13 @@ namespace LarpZhLauncher
             {
                 // 官方线要的是纯 Windows 版：排除名字里带 amd 的包
                 //（v1.3.0 里 larp-v1.3.0-amd-windows-amd-FULL.zip 也含 windows，之前就装错了）
+                var windows = new List<int>();
                 foreach (int k in zips)
-                    if (lower[k].Contains("windows") && !lower[k].Contains("amd")) return names[k];
+                    if (lower[k].Contains("windows") && !lower[k].Contains("amd")) windows.Add(k);
+                string wanted = updateOnly ? "update" : "full";
+                foreach (int k in windows)
+                    if (lower[k].Contains(wanted)) return names[k];
+                foreach (int k in windows) return names[k];
                 foreach (int k in zips)
                     if (lower[k].Contains("windows")) return names[k];
             }

@@ -67,6 +67,10 @@ def main():
         (morebetter / "bin").mkdir(parents=True)
         shutil.copyfile(source / "VODKA" / "vodka.exe", morebetter / "bin" / "larp.exe")
         (morebetter / "BUILD.txt").write_text("larp-more-better v0.6.3\n", encoding="utf-8")
+        larp = root / "Larp"
+        (larp / "bin").mkdir(parents=True)
+        shutil.copyfile(source / "VODKA" / "vodka.exe", larp / "bin" / "larp.exe")
+        (larp / "BUILD.txt").write_text("LarpCity v1.3.1 for Windows NVIDIA\n", encoding="utf-8")
         exe = Path(shutil.copyfile(exe_src, root / "launcher-test.exe"))
         with isolated_page(pw, root, exe) as (page, context):
             # VODKA page uses the VODKA schema; change its frame cap.
@@ -98,7 +102,30 @@ def main():
             switch_track(page, "morebetter", "Larp-MoreBetter")
             wait_settings_tab(page, "hud_scale")
             assert frame_value(page) == "40"
-            print("PASS morebetter track, per-track settings pages and values are independent")
+
+            # Official Larp (nvidia) uses the larpcity schema and its own store.
+            switch_track(page, "nvidia", "Larp")
+            wait_settings_tab(page, "weather_fix")
+            expect(page.locator('[data-row-key="weather_fix"]')).to_be_visible()
+            assert page.locator('[data-row-key="first_person_fov"]').count() == 0
+            assert page.locator('[data-row-key="frame_warp"]').count() == 0
+            expect(page.locator('[data-row-key="fov_third_on_foot"]')).to_be_visible()
+            page.locator('[data-settings-tab="upscaling"]').click()
+            page.wait_for_selector('[data-row-key="antilag2"]', timeout=10000)
+            page.locator('[data-settings-tab="graphics"]').click()
+            page.wait_for_selector('[data-row-key="frame_rate"] select', timeout=10000)
+            page.locator('[data-row-key="frame_rate"] select').select_option("25")
+            page.wait_for_timeout(1500)
+            assert frame_value(page) == "25"
+
+            # VODKA keeps 30, and the official Larp track keeps 25.
+            switch_track(page, "vodka", "VODKA")
+            wait_settings_tab(page, "first_person_fov")
+            assert frame_value(page) == "30"
+            switch_track(page, "nvidia", "Larp")
+            wait_settings_tab(page, "weather_fix")
+            assert frame_value(page) == "25"
+            print("PASS morebetter/nvidia tracks, per-track settings pages and values are independent")
 
 
 if __name__ == "__main__":
