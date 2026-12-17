@@ -132,6 +132,7 @@ $cscArgs = @(
     $tracksSource,
     (Join-Path $here "VodkaRuntime.cs"),
     (Join-Path $here "VictoryRuntime.cs"),
+    (Join-Path $here "MoreBetterPatch.cs"),
     (Join-Path $here "SaveDirectory.cs"),
     (Join-Path $here "LauncherBridge.cs"),
     (Join-Path $here "NativeTools.cs"),

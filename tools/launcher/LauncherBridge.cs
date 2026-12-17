@@ -155,6 +155,7 @@ namespace LarpZhLauncher
                     if (File.Exists(victoryKeys)) venv["BOGDY_MNK_BINDINGS"] = victoryKeys;
                     return new { root, exe = pwsh, args = vargs, env = venv, game = _gameDir, data = _gameDir };
                 }
+                if (track.Id == "morebetter") MoreBetterPatch.Ensure(root, NativeDownloadProgress);
                 if (!Paths.IsLarpRoot(root)) throw new IOException("未检测到安装好的运行时");
                 if (!Directory.Exists(Paths.ReadConfig(SaveDirectory.Key))) throw new IOException("共用存档目录不可用，请重新选择。");
                 bool seriesS = model == "series-s";
@@ -235,6 +236,11 @@ namespace LarpZhLauncher
                 else if (action == "self-swap")
                 {
                     LauncherSelfUpdate.Apply(new[] { "",arg,args[4] }, args[1]);
+                    result = "";
+                }
+                else if (action == "morebetter-zh")
+                {
+                    MoreBetterPatch.Ensure(arg, null);
                     result = "";
                 }
                 else
