@@ -98,6 +98,9 @@ namespace LarpZhLauncher
         public const string AtomUrl = "https://github.com/" + Repo + "/releases.atom";
         public const string ReleasesPage = "https://github.com/" + Repo + "/releases";
 
+        /// <summary>测速探针：选一个长期存在、与线路无关的 releases.atom。</summary>
+        public const string ProbeUrl = "https://github.com/cli/cli/releases.atom";
+
         public const string WorldSmithRepo = "WorldSmith/WorldSmithTrainerVI";
         public static bool IsWorldSmith(string repo)
         {
@@ -211,8 +214,9 @@ namespace LarpZhLauncher
         {
             var list = new List<Endpoint>();
             list.Add(new Endpoint { Name = "GitHub 官方直连", Prefix = "" });
-            list.Add(new Endpoint { Name = "ghproxy.net", Prefix = "https://ghproxy.net/" });
             list.Add(new Endpoint { Name = "gh-proxy.com", Prefix = "https://gh-proxy.com/" });
+            list.Add(new Endpoint { Name = "gh-proxy.org", Prefix = "https://gh-proxy.org/" });
+            list.Add(new Endpoint { Name = "ghproxy.net", Prefix = "https://ghproxy.net/" });
             list.Add(new Endpoint { Name = "ghfast.top", Prefix = "https://ghfast.top/" });
             list.Add(new Endpoint { Name = "github.moeyy.xyz", Prefix = "https://github.moeyy.xyz/" });
             list.Add(new Endpoint { Name = "hub.gitmirror.com", Prefix = "https://hub.gitmirror.com/" });
@@ -327,7 +331,10 @@ namespace LarpZhLauncher
                     var watch = Stopwatch.StartNew();
                     try
                     {
-                        byte[] body = GetBytes(captured.Prefix + AtomUrl, timeoutMs);
+                        byte[] body = GetBytes(captured.Prefix + ProbeUrl, timeoutMs);
+                        string text = body == null ? "" : Encoding.UTF8.GetString(body);
+                        if (text.IndexOf("<feed", StringComparison.Ordinal) < 0)
+                            throw new IOException("测速响应不是 releases.atom（可能是代理错误页）");
                         captured.ElapsedMs = (int)watch.ElapsedMilliseconds;
                         captured.Bytes = body == null ? 0 : body.Length;
                     }
