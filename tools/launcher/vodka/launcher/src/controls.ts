@@ -454,6 +454,113 @@ export const keybindGroups: KeybindGroupMeta[] = [
   },
 ]
 
+export interface UnifiedBindActionMeta {
+  id: string
+  pad: string
+}
+
+export interface UnifiedBindGroupMeta {
+  title: string
+  collapsible?: boolean
+  actions: UnifiedBindActionMeta[]
+}
+
+/** The unified profile's semantic actions, grouped in the same card/section style as the
+ *  VODKA keybind editor. Labels and hints come from the unified profile rows themselves. */
+export const unifiedBindGroups: UnifiedBindGroupMeta[] = [
+  {
+    title: '移动与载具',
+    actions: [
+      { id: 'Movement.move_forward', pad: 'LS ↑' },
+      { id: 'Movement.move_backward', pad: 'LS ↓' },
+      { id: 'Movement.move_left', pad: 'LS ←' },
+      { id: 'Movement.move_right', pad: 'LS →' },
+      { id: 'Movement.sprint', pad: 'L3' },
+      { id: 'Movement.jump', pad: 'A' },
+      { id: 'Vehicle.accelerate', pad: 'RT' },
+      { id: 'Vehicle.brake', pad: 'LT' },
+      { id: 'Vehicle.steer_left', pad: 'LS ←' },
+      { id: 'Vehicle.steer_right', pad: 'LS →' },
+      { id: 'Vehicle.handbrake', pad: 'A' },
+      { id: 'Vehicle.lean_forward', pad: 'Shift' },
+      { id: 'Vehicle.lean_backward', pad: 'Ctrl' },
+      { id: 'VehicleExtra.horn', pad: 'LS' },
+      { id: 'VehicleExtra.radio', pad: 'D-左' },
+      { id: 'VehicleExtra.headlights', pad: 'B' },
+    ],
+  },
+  {
+    title: '鼠标与战斗',
+    actions: [
+      { id: 'Mouse.aim', pad: 'LT' },
+      { id: 'Mouse.shoot', pad: 'RT' },
+      { id: 'Actions.melee', pad: 'X' },
+      { id: 'Actions.reload', pad: 'B' },
+      { id: 'Actions.cancel', pad: 'B' },
+      { id: 'Actions.confirm', pad: 'A' },
+      { id: 'Actions.enter_vehicle', pad: 'Y' },
+      { id: 'Actions.interact', pad: 'D-右' },
+      { id: 'Actions.cover', pad: 'RB' },
+      { id: 'Actions.weapon_wheel', pad: 'LB' },
+      { id: 'Actions.look_behind', pad: 'RS' },
+      { id: 'Actions.focus', pad: 'LS+RS' },
+      { id: 'Actions.crouch', pad: 'B' },
+      { id: 'Actions.walk', pad: '慢走' },
+      { id: 'Actions.partial_trigger', pad: 'LT/RT' },
+    ],
+  },
+  {
+    title: '菜单与十字键',
+    actions: [
+      { id: 'Actions.pause', pad: 'P' },
+      { id: 'Actions.map', pad: 'M' },
+      { id: 'Actions.view', pad: 'View' },
+      { id: 'Actions.menu', pad: 'Menu' },
+      { id: 'Actions.dpad_up', pad: 'D-上' },
+      { id: 'Actions.dpad_down', pad: 'D-下' },
+      { id: 'Actions.dpad_left', pad: 'D-左' },
+      { id: 'Actions.dpad_right', pad: 'D-右' },
+    ],
+  },
+  {
+    title: '扩展动作',
+    actions: [
+      { id: 'Extras.quick_throw', pad: '原生' },
+      { id: 'Extras.switch_shoulder', pad: '原生' },
+      { id: 'Extras.dive', pad: '原生' },
+      { id: 'Extras.vehicle_aim', pad: '原生' },
+    ],
+  },
+  {
+    title: '飞行器',
+    actions: [
+      { id: 'Aircraft.throttle_up', pad: 'RT' },
+      { id: 'Aircraft.throttle_down', pad: 'LT' },
+      { id: 'Aircraft.yaw_left', pad: 'X' },
+      { id: 'Aircraft.yaw_right', pad: 'B' },
+      { id: 'Aircraft.pitch_up', pad: 'LS ↓' },
+      { id: 'Aircraft.pitch_down', pad: 'LS ↑' },
+      { id: 'Aircraft.roll_left', pad: 'LS ←' },
+      { id: 'Aircraft.roll_right', pad: 'LS →' },
+      { id: 'Aircraft.fire', pad: 'RB' },
+      { id: 'Aircraft.gear', pad: 'LS' },
+    ],
+  },
+  {
+    title: '视角与摇杆',
+    collapsible: true,
+    actions: [
+      { id: 'Actions.right_stick_mouse', pad: 'RS' },
+      { id: 'Actions.left_stick_drag', pad: '拖动' },
+      { id: 'Actions.right_stick_drag', pad: '拖动' },
+      { id: 'Actions.look_up', pad: 'RS ↑' },
+      { id: 'Actions.look_down', pad: 'RS ↓' },
+      { id: 'Actions.look_left', pad: 'RS ←' },
+      { id: 'Actions.look_right', pad: 'RS →' },
+    ],
+  },
+]
+
 /** Player-facing primary Graphics tab fields (in clean player priority order). */
 export const graphicsTabFields: string[] = [
   'console',

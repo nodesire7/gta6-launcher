@@ -307,6 +307,16 @@ def main():
         # Restore the default mouse pair before continuing.
         expect_ok(root, "unified-input-save", changes={"Mouse.aim": "Mouse2", "Mouse.shoot": "Mouse1"})
         assert read_flat(game / "bindings.ini")["lt"] == "Mouse2"
+        # The keyboard-driving switch is a flag row, not a key list.
+        rows = expect_ok(root, "unified-input")
+        flag_row = next(r for r in rows["rows"] if r["id"] == "Vehicle.keyboard_driving")
+        assert flag_row["kind"] == "flag" and flag_row["value"] == "1", flag_row
+        expect_ok(root, "unified-input-save", changes={"Vehicle.keyboard_driving": "0"})
+        assert read_flat(game / "bindings.ini")["keyboarddriving"] == "0"
+        assert read_flat(root / "Larp-MoreBetter" / "controls.ini")["keyboard_driving"] == "0"
+        assert read_flat(root / "Larp" / "controls.ini")["keyboard_driving"] == "0"
+        expect_ok(root, "unified-input-save", changes={"Vehicle.keyboard_driving": "1"})
+        assert read_flat(game / "bindings.ini")["keyboarddriving"] == "1"
 
         # Reset returns the whole profile to the documented defaults and regenerates natives.
         status = expect_ok(root, "unified-input-reset")

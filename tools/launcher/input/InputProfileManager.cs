@@ -40,6 +40,7 @@ namespace LarpZhLauncher
         public string version = "1";
         public string error = "";
         public List<UnifiedReport> tracks = new List<UnifiedReport>();
+        public List<UnifiedRow> rows = new List<UnifiedRow>();
     }
 
     internal sealed class UnifiedRow
@@ -47,6 +48,7 @@ namespace LarpZhLauncher
         public string id;
         public string label;
         public string value;
+        public string kind = "key";
     }
 
     internal static class UnifiedInput
@@ -525,9 +527,15 @@ namespace LarpZhLauncher
             foreach (UnifiedField f in Fields)
             {
                 UnifiedRow r = new UnifiedRow();
-                r.id = f.Id; r.label = f.Label; r.value = view.V(f.Section, f.Key);
+                r.id = f.Id; r.label = f.Label; r.value = view.V(f.Section, f.Key); r.kind = "key";
                 rows.Add(r);
             }
+            UnifiedRow driving = new UnifiedRow();
+            driving.id = "Vehicle.keyboard_driving";
+            driving.label = "键盘驾驶（载具）";
+            driving.value = FlagOn(view.V("Vehicle", "keyboard_driving")) ? "1" : "0";
+            driving.kind = "flag";
+            rows.Add(driving);
             return rows;
         }
 
@@ -538,6 +546,12 @@ namespace LarpZhLauncher
             {
                 foreach (KeyValuePair<string, string> pair in changes)
                 {
+                    if (string.Equals(pair.Key, "Vehicle.keyboard_driving", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(pair.Key, "keyboard_driving", StringComparison.OrdinalIgnoreCase))
+                    {
+                        view.Doc.Set("Vehicle", "keyboard_driving", FlagOn(pair.Value) ? "1" : "0");
+                        continue;
+                    }
                     UnifiedField f = FieldById(pair.Key);
                     if (f == null) throw new IOException("未知的统一键位项：" + pair.Key);
                     view.Doc.Set(f.Section, f.Key, NormalizeKeys(pair.Value));
@@ -593,6 +607,7 @@ namespace LarpZhLauncher
                     status.tracks.Add(rep);
                 }
             }
+            status.rows = Rows(gameDir, rootResolver);
             return status;
         }
 
@@ -607,6 +622,7 @@ namespace LarpZhLauncher
             status.version = view.Version.ToString();
             if (view.Enabled) ApplyNative(gameDir, view, rootResolver, status, true);
             else RestoreIfManaged(gameDir, rootResolver);
+            status.rows = Rows(gameDir, rootResolver);
             return status;
         }
 
@@ -658,6 +674,7 @@ namespace LarpZhLauncher
                     status.tracks.Add(rep);
                 }
             }
+            status.rows = Rows(gameDir, rootResolver);
             return status;
         }
 
