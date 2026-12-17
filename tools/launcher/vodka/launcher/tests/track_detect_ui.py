@@ -36,7 +36,8 @@ def main():
             shutil.copyfile(tools_src, larp / "bin" / "larp.exe")
             (larp / "BUILD.txt").write_text("LarpCity v1.3.1 for Windows NVIDIA\n", encoding="utf-8")
 
-            # No restart, no tab click: the periodic check picks it up.
+            # No restart, no tab click: the refresh button picks it up.
+            page.locator('[data-action="gbt-refresh-tracks"]').click()
             page.wait_for_function(
                 "() => document.querySelector('#gbt-track option[value=\"nvidia\"]')?.textContent?.includes('v1.3.1')",
                 timeout=20000,

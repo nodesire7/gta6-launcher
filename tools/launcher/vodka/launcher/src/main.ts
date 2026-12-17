@@ -430,7 +430,7 @@ function renderTrackPanel(): string {
   const opts = trackState.tracks.map(track =>
     '<option value="' + esc(track.id) + '"' + (track.id === trackState.track ? ' selected' : '') + '>' +
     esc(track.name + ' · ' + (track.installed ? track.version || '已安装' : '未安装') + (track.recommended ? ' · 推荐' : '')) + '</option>').join('')
-  return '<section class="quick-card gbt-panel"><div class="section-head"><h2 class="section-title">启动线路</h2></div>' +
+  return '<section class="quick-card gbt-panel"><div class="section-head"><h2 class="section-title">启动线路</h2><button class="btn sm" data-action="gbt-refresh-tracks" title="重新扫描已安装的线路">刷新线路</button></div>' +
     '<div class="setting-row"><div class="select-wrap"><select class="select-native" id="gbt-track" aria-label="启动线路">' + opts +
     '</select><span class="select-chevron">' + icons.chevron + '</span></div>' +
     '<button class="btn sm" data-action="gbt-install">' + (vodka?.installed ? '检查 VODKA 更新' : '安装或更新线路') + '</button></div>' +
@@ -472,6 +472,9 @@ async function trackAction(name: string, id = ''): Promise<void> {
       if (vodkaRelease) declinedVodka = [vodka.root, selected, vodkaRelease.tag].join('|')
       setNotice('已切换至 VODKA ' + selected)
     }
+    else if (name === 'gbt-refresh-tracks') {
+      setNotice('正在刷新线路…')
+    }
     else if (name === 'gbt-install') {
       const vodka = selectedVodka()
       if (vodka?.installed) {
@@ -494,6 +497,9 @@ async function trackAction(name: string, id = ''): Promise<void> {
       }
     }
     await readTracks()
+    if (name === 'gbt-refresh-tracks') {
+      setNotice('已刷新线路：' + trackState.tracks.filter(track => track.installed).length + ' 条已安装')
+    }
     if (name === 'gbt-select') {
       if (config.paths.dataDir) {
         await invoke<void>('activate_track_settings', { dataDir: config.paths.dataDir, track: trackState.track }).catch(() => undefined)
@@ -5202,11 +5208,6 @@ function wireEvents(): void {
     }
   }, 2500)
 
-  window.setInterval(() => {
-    if (!document.hidden && (tab === 'Play' || tab === 'Settings' || tab === 'Setup')) {
-      void syncTrackState()
-    }
-  }, 5000)
 
   window.setInterval(() => {
     if (!process?.active || !telemetry.startedAt) return
