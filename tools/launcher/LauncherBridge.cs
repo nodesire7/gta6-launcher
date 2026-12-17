@@ -146,6 +146,7 @@ namespace LarpZhLauncher
                         "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", playScript,
                         "-Executable", engineExe, "-GameDirectory", _gameDir, "-Console", model, "-NoConsole"
                     };
+                    Directory.CreateDirectory(Path.Combine(root, "logs"));
                     return new { root, exe = pwsh, args = vargs, env = new Dictionary<string, string>(), game = _gameDir, data = _gameDir };
                 }
                 if (!Paths.IsLarpRoot(root)) throw new IOException("未检测到安装好的运行时");

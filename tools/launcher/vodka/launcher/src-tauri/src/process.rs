@@ -993,6 +993,9 @@ impl Runner {
             .create(true)
             .append(true)
             .open(logs.join("launcher.log"))?;
+        // The track root may not have a logs folder yet (tracks launched through
+        // an external engine script, e.g. VIctory Bogdy): make it before opening play.log.
+        fs::create_dir_all(root.join("logs"))?;
         let mut output = Output {
             app,
             game_session,
