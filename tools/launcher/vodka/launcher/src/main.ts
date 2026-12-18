@@ -336,6 +336,7 @@ async function chooseSharedSave(): Promise<void> {
   renderPane()
 }
 type VodkaRelease = { tag: string; title: string; notes?: string }
+type TrackOffer = { tag: string; stamp: string; title?: string; notes?: string; installed?: boolean; currentVersion?: string }
 
 function releaseDetails(notes?: string, title?: string): string {
   const text = (notes || '').trim() || (title || '').trim() || '发布方暂未提供更新说明。'
@@ -394,7 +395,7 @@ function showVodkaVersion(): void {
 }
 async function offerVodka(track: LauncherTrack, release: VodkaRelease, mode: 'manual' | 'play' | 'automatic'): Promise<void> {
   if (!vodkaUpdateAvailable(track.version, release.tag)) {
-    if (mode === 'manual') setNotice('当前已安装 VODKA ' + track.version + '，上游版本为 ' + release.tag + '。')
+    if (mode === 'manual') setNotice('VODKA 当前已是最新版本' + (track.version ? '（' + track.version + '）' : '') + '，可以开始游戏。')
     return
   }
   const key = [track.root,track.version,release.tag].join('|')
@@ -403,7 +404,9 @@ async function offerVodka(track: LauncherTrack, release: VodkaRelease, mode: 'ma
   const accept = await decide(track.version ? 'VODKA 有新版本，是否更新？' : '要更新到上游 VODKA 版本吗？',
     info + '\n\n更新内容\n' + (release.tag === 'v0.7.0'
       ? '新增实验性 Radeon RDNA 2 及更新显卡支持、后台顺序写入存档、第一人称视野和模组管理。着色器可选择快速、均衡或完整准备，升级时请保留缓存。另有键盘扳机、飞行操作、光追阴影与反射修复。'
-      : releaseDetails(release.notes, release.title)), mode === 'play' ? '是，更新并启动' : '是，立即更新', mode === 'play' ? '否，直接启动' : '否，保留当前版本')
+      : releaseDetails(release.notes, release.title)),
+    mode === 'play' ? '是，更新并启动' : mode === 'manual' ? '更新' : '是，立即更新',
+    mode === 'play' ? '否，直接启动' : mode === 'manual' ? '跳过' : '否，保留当前版本')
   if (!accept) {
     declinedVodka = key
     return
@@ -435,7 +438,7 @@ function renderTrackPanel(): string {
   return '<section class="quick-card gbt-panel"><div class="section-head"><h2 class="section-title">启动线路</h2><button class="btn sm" data-action="gbt-refresh-tracks" title="重新扫描已安装的线路">刷新线路</button></div>' +
     '<div class="setting-row"><div class="select-wrap"><select class="select-native" id="gbt-track" aria-label="启动线路">' + opts +
     '</select><span class="select-chevron">' + icons.chevron + '</span></div>' +
-    '<button class="btn sm" data-action="gbt-install">' + (vodka?.installed ? '检查 VODKA 更新' : '安装或更新线路') + '</button></div>' +
+    '<button class="btn sm" data-action="gbt-install">' + (vodka?.installed ? '检查 VODKA 更新' : (trackState.tracks.find(track => track.id === trackState.track)?.installed ? '检查更新' : '安装线路')) + '</button></div>' +
     (vodka ? '<p class="setting-desc" id="gbt-vodka-version">' + esc(versionText(vodka)) + '</p>' : '') +
     '<p class="setting-desc" id="gbt-track-root">线路目录：' + esc(target || '未识别，请重新定位') + '</p>' +
     '<div class="setting-row"><div class="setting-info"><div class="setting-label">共用存档目录</div><p class="setting-desc">' +
@@ -480,14 +483,46 @@ async function trackAction(name: string, id = ''): Promise<void> {
     }
     else if (name === 'gbt-install') {
       const vodka = selectedVodka()
+      const selected = trackState.tracks.find(track => track.id === trackState.track)
       if (vodka?.installed) {
         setNotice('正在检查 VODKA 更新…')
         const release = await checkVodka(true)
         setNotice()
         await offerVodka(vodka, release, 'manual')
       } else {
-        setNotice('正在安装或更新所选线路…')
-        setNotice(await trackCall<string>('install', trackState.track))
+        const request = workRequest(trackCall, trackState.track)
+        setNotice('正在检查更新…')
+        let offer: TrackOffer | ''
+        try {
+          offer = await request<TrackOffer | ''>('offer', { value: 'manual' })
+        } catch (error) {
+          setNotice(error, true)
+          return
+        }
+        setNotice()
+        if (!offer) {
+          if (selected?.installed) {
+            setNotice((selected.name || '当前线路') + ' 当前已是最新版本' + (selected.version ? '（' + selected.version + '）' : '') + '，可以开始游戏。')
+          } else {
+            setNotice('没有找到可安装的版本，请检查更新代理后重试。', true)
+          }
+          return
+        }
+        const current = offer.currentVersion || selected?.version || (selected?.installed ? '未知' : '未安装')
+        const action = selected?.installed ? '更新' : '安装'
+        const accept = await decide(
+          (selected?.name || '线路') + (selected?.installed ? ' 有新版本' : ' 可安装新版本'),
+          '当前版本：' + current + '\n上游版本：' + offer.tag + '\n\n更新内容\n' + releaseDetails(offer.notes, offer.title),
+          action, '跳过')
+        if (accept === undefined) return
+        if (!accept) {
+          await request('skip', { value: offer.stamp })
+          setNotice('已跳过 ' + (selected?.name || '线路') + ' ' + offer.tag + ' ' + (selected?.installed ? '更新' : '安装') + '。')
+          return
+        }
+        setNotice('正在' + action + ' ' + (selected?.name || '线路') + ' 至 ' + offer.tag + '…')
+        await trackCall<string>('install', trackState.track)
+        setNotice((selected?.name || '线路') + ' 已' + (selected?.installed ? '更新' : '安装') + '至 ' + offer.tag + '，可以开始游戏。')
       }
     } else {
       const selected = trackState.tracks.find(t => t.id === trackState.track)!
@@ -4259,7 +4294,8 @@ async function launchProcess(kind: ProcessKind): Promise<void> {
           setNotice('正在检查线路更新…')
           const offer = await request<{tag:string;stamp:string;title?:string;notes?:string} | ''>('offer')
           if (offer) {
-            const update = await decide('线路有新版本',offer.tag + '\n\n更新内容\n' + releaseDetails(offer.notes, offer.title),'更新并启动','使用已安装版本')
+            const current = trackState.tracks.find(track => track.id === trackState.track)?.version || '未知'
+            const update = await decide('线路有新版本','当前版本：' + current + '\n上游版本：' + offer.tag + '\n\n更新内容\n' + releaseDetails(offer.notes, offer.title),'更新并启动','使用已安装版本')
             if (update === undefined) return
             if (update) await trackCall('install',trackState.track)
             else await request('skip',{value:offer.stamp})
@@ -5197,7 +5233,7 @@ async function checkForUpdates(manual: boolean): Promise<void> {
     if (info.updateAvailable) {
       updateDismissed = false
     } else if (manual) {
-      setNotice(`中文启动器 v${info.currentVersion} 已是最新版本。`)
+      setNotice(`中文启动器 v${info.currentVersion} 当前已是最新版本，可以开始游戏。`)
     }
   } catch (error) {
     if (manual) setNotice(error, true)

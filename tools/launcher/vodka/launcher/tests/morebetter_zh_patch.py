@@ -10,8 +10,8 @@ BASE = Path(__file__).resolve().parents[1]
 HELPER = BASE.parents[1] / "obj" / "GbtTools.exe"
 EXE = BASE.parents[1] / "bin" / "GTA6中文启动器.exe"
 INSTALL = Path(r"F:\Game\GTA 6\Larp-MoreBetter\bin")
-OFFICIAL = INSTALL / "larp.exe.v0.6.3-official.bak"
-PATCHED = INSTALL / "larp.exe"
+OFFICIAL = Path(os.environ.get("GBT_MOREBETTER_ZH_OFFICIAL_ENGINE", str(INSTALL / "larp.exe.v0.6.3-official.bak")))
+PATCHED = Path(os.environ.get("GBT_MOREBETTER_ZH_PATCHED_ENGINE", str(INSTALL / "larp.exe")))
 OFFICIAL_SHA = "516ab4598a7ffec2cd3be7a88606a6dc07d7fd79845cc230afef5a9852207405"
 PATCHED_SHA = "f14377e2cfd97f7a04314791a93f7e3b16258d6518d80707bc42c5fd5c1eb664"
 

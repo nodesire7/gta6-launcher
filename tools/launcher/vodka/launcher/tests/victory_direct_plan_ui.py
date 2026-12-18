@@ -57,7 +57,8 @@ def main():
                 versions.write_text("\n".join(kept) + "\n", encoding="utf-8")
             rc, out, err = call("workspace", json.dumps({"op": "offer", "track": "victory"}))
             offer = json.loads(out) if out.strip() else ""
-            assert offer and offer["tag"] == "v2.5.0", out
+            assert offer and offer["tag"].startswith("v") and offer["tag"] != "v2.4.0", out
+            assert offer["installed"] is True and offer["currentVersion"] == "v2.4.0", out
         finally:
             if saved is not None:
                 versions.write_bytes(saved)

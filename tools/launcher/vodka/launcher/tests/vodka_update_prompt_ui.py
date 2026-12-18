@@ -72,7 +72,7 @@ def check(launcher: Path, previous: Path):
             assert not page.evaluate("updateTest.installs")
             page.get_by_role("button", name="检查 VODKA 更新").click()
             expect(sheet).to_contain_text("更新内容")
-            sheet.get_by_role("button", name="是，立即更新").click()
+            sheet.get_by_role("button", name="更新").click()
             expect(page.locator("html")).to_have_attribute("data-test-install", "1")
             assert page.evaluate("JSON.parse(updateTest.installs[0].arg).value") == "v0.7.0"
             print("PASS optional release notes, decline and launch existing runtime, accept and request verified v0.7.0 install")
