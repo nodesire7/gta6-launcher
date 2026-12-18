@@ -1,31 +1,26 @@
-**公开测试版 · 六线路统一键位配置（v2.28.15）**
+**公开测试版 · 线路统一更新流程与 More Better 版本识别（v2.28.16）**
 
-### 本版重点：一份配置管理六条线路的键位
+### 本版重点：更新前先检查、先看更新日志
 
-- 设置 → 按键绑定新增默认开启的**统一键位**。配置文件为游戏目录父目录下的 `seting\input-profile.ini`；首次检查、保存或启动时自动创建，并优先从现有 `Gamefile\bindings.ini` 迁移，保留未知字段和备份。
-- 统一键位页面改为**内联 VODKA 按键编辑器风格**：工具栏、提示条、设置行、键位分组、键位胶囊、`+ 添加/绑定`、录入提示和折叠分组；没有新增独立弹窗或额外样式。点击键位胶囊即可用键盘、鼠标键或滚轮录入，`Esc` 取消；修改后自动串行保存。
-- 六条线路共用同一份语义键位：VODKA、More Better、官方 NVIDIA LARP、VIctory Bogdy、AMD、低配显存 DelusionFix。关闭统一键位会恢复各线路原有文件，备份位于 `seting\backups`。
+- 线路更新按钮改为先检查上游最新版本、再与已安装版本比较：
+  - 有新版本（或尚未安装）时弹出更新日志，显示当前版本、上游版本和上游发布说明，提供「跳过」和「更新」（未安装时为「安装」）。
+  - 没有新版本时不弹窗，只在通知栏提示「当前已是最新版本，可以开始游戏」。
+  - 检查失败时显示错误，不会误报为「已是最新版本」。
+- VODKA 手动「检查 VODKA 更新」同样提供更新日志与「跳过 / 更新」；没有新版本时同样只提示最新版本。
+- 未安装的线路也走同一套检查与日志确认流程。启动器自己的更新按钮原本就会先检查再提示更新日志；本版把线路更新也统一到这套行为，并更新了无更新时的提示文字。
 
-### 键位落地修正
+### More Better 版本识别修复
 
-按当前游戏手柄方案映射：**A=奔跑/确认、X=跳跃、B=装弹/取消/近战、LS=蹲下**。
+- More Better 0.7+ 把构建版本写在 `bin/BUILD.txt` 和 `bin/version.json`，根目录 `BUILD.txt` 在更新后仍是旧值。本版优先读取新位置，线路列表会正确显示 `v0.7.0-experimental`，不再停在 `v0.6.3`。
+- 更新完成后会刷新线路版本并显示明确的完成提示；不会再把同一个版本反复识别为可更新。
+- 之前截图中的 `More Better（通用）v0.7.0-experimental → 36 个文件` 是旧安装结果显示，并不代表版本没有更新；本版会在完成后显示当前版本。
 
-- More Better `controls.ini`：`sprint = Shift, Enter`、`jump = Space`、`crouch = Ctrl`、`reload = R, Backspace, X`；近战并入 B 字段，不再加入 X 跳跃字段。修复 X 仍跳跃、Space 变成冲刺、Shift 不生效的问题。
-- VODKA / VIctory 共用 `bindings.ini`：`A = Shift, Enter`、`X = Space`、`B = R, Backspace, X`、`LS = Ctrl`。
-- 官方 NVIDIA：`profile = custom`、`pad_layout = classic`，字段同步为 A=奔跑/确认、X=跳跃、B=装弹/取消/近战、LS=蹲下。
-- AMD 与低配显存：同样写入当前方案；AMD 4.5.1 仍没有 `keyboard_driving`/手刹/倾斜字段。
-- More Better 继续使用 `keyboard_driving = 1`、`vehicle_throttle = W`、`vehicle_brake = S`、`move_left/right = A/D`，修复车辆仍由 LMB/RMB 控制的问题；`aim_key/shoot_key` 在默认鼠标方案下写 `none`。
+### 注意
 
-### 适配与限制
-
-- VODKA / VIctory 写完整 39 个动作及设置，`KeyboardDriving=1`、`AutoPadLayout=1`。
-- More Better 写 `Larp-MoreBetter\controls.ini`；NVIDIA 写 `Larp\controls.ini`；AMD 写线路根目录 `bindings.ini` 和 `options.ini`；低配显存写 DF 支持的 `controls.ini` 字段子集。
-- AMD 无 `keyboard_driving`/手刹/倾斜字段，不能声称修复其键盘驾驶；AMD、DelusionFix 的精确字段语义为 UNVERIFIED。NVIDIA/AMD/低配显存没有独立载具字段或完整 Extras。
-- 当前映射按 A=奔跑、X=跳跃、B=装弹/取消/近战、LS=蹲下的游戏内控制器布局；若改用 A=跳跃、X=近战的 Default 布局，需要重新映射。NVIDIA 可把 `pad_layout` 改为 `default` 并调整字段。
-- 真实游戏内按键仍需人工验证；自动化覆盖了配置迁移、六线路生成、开关恢复、VODKA 风格编辑器交互与构建。
+- More Better 上游 `v0.7.0-experimental` 是实验预发布版；上游发布说明建议全新目录安装、不要覆盖 v0.6.x。现在启动器会先显示发布说明，可以选择「跳过」保留当前版本。
+- `v0.6.3` 的 Dusk Settings 中文补丁仅适用于 v0.6.3。如果你已经点过更新并装到了 `v0.7.0-experimental`，本版会正确识别并显示该版本；需要回到 v0.6.3 中文版时需要重新安装 v0.6.3 并由启动器重新应用中文引擎补丁。
 
 ### 文件 / 校验
 
-- `GTA6-Launcher-v2.28.15.exe` — SHA-256 见 `SHA256SUMS.txt`。
-- More Better 中文引擎资源保持 v2.28.14：`larp-more-better-v0.6.3-zh.exe`、源码 zip 与补丁仍在 v2.28.14 release；新版启动器继续按固定地址自动安装这份中文引擎。
-- More Better 中文引擎下载失败/离线时保留官方英文引擎，不阻塞游戏启动。
+- `GTA6-Launcher-v2.28.16.exe` — SHA-256 见 `SHA256SUMS.txt`。
+- More Better 中文引擎资源仍保持 v2.28.14 release；新版启动器继续按固定地址自动安装这份中文引擎。

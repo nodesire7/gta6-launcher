@@ -44,8 +44,8 @@ using System.Threading.Tasks;
 [assembly: AssemblyProduct("larp 简体中文整合包")]
 [assembly: AssemblyCompany("A-FEI-")]
 [assembly: AssemblyCopyright("GPL-3.0-or-later | 上游 github.com/larpcity/larp | 网盘 pan.gbtgame.me")]
-[assembly: AssemblyVersion("2.28.15.0")]
-[assembly: AssemblyFileVersion("2.28.15.0")]
+[assembly: AssemblyVersion("2.28.16.0")]
+[assembly: AssemblyFileVersion("2.28.16.0")]
 
 namespace LarpZhLauncher
 {
@@ -57,7 +57,7 @@ namespace LarpZhLauncher
         public const string NetDiskText = "pan.gbtgame.me";
         public const string Upstream = "https://github.com/larpcity/larp";
         public const string DocsUrl = "https://github.com/nodesire7/gta6-launcher/blob/main/zh-cn/README.md";
-        public const string Version = "2.28.15";
+        public const string Version = "2.28.16";
 
         /// <summary>这份汉化对齐的上游版本；运行时更新后文档可能滞后，界面上会提示。</summary>
         public const string LocalizedBaseline = "v1.1.11";
@@ -2125,6 +2125,11 @@ namespace LarpZhLauncher
             if (baseDir == null) return "";
             string root = TrackRoot(track);
             if (root == null || !Paths.IsLarpRoot(root)) return "";
+            if (track.Id == "morebetter")
+            {
+                string current = Updater.MoreBetterVersion(root);
+                if (current.Length > 0) return current;
+            }
             string channel;
             return Updater.CurrentVersion(root, out channel);
         }
@@ -3381,6 +3386,12 @@ namespace LarpZhLauncher
                 string victoryMarker = Path.Combine(root, ".gbt-victory-version");
                 if (File.Exists(victoryMarker))
                     return string.Equals(File.ReadAllText(victoryMarker, Encoding.UTF8).Trim(), commit, StringComparison.OrdinalIgnoreCase);
+                if (track.Id == "morebetter")
+                {
+                    string binBuild = Path.Combine(root, "bin", "BUILD.txt");
+                    if (File.Exists(binBuild) && File.ReadAllText(binBuild, Encoding.UTF8).IndexOf(commit, StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                }
                 string build = Path.Combine(root, "BUILD.txt");
                 if (!File.Exists(build)) return false;
                 return File.ReadAllText(build, Encoding.UTF8).IndexOf(commit, StringComparison.OrdinalIgnoreCase) >= 0;
@@ -3397,6 +3408,12 @@ namespace LarpZhLauncher
             string root = TrackRoot(track);
             if (root == null || !Paths.IsLarpRoot(root)) return false;
             if (track.Id == "vodka") return string.Equals(VodkaRuntime.Version(root), tag, StringComparison.OrdinalIgnoreCase);
+            if (track.Id == "morebetter")
+            {
+                string current = Updater.MoreBetterVersion(root);
+                if (current.Length > 0) return string.Equals(
+                    current.TrimStart('v', 'V'), (tag ?? "").TrimStart('v', 'V'), StringComparison.OrdinalIgnoreCase);
+            }
             try
             {
                 string victoryMarker = Path.Combine(root, ".gbt-victory-version");

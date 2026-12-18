@@ -773,6 +773,51 @@ namespace LarpZhLauncher
             return match.Groups[1].Value;
         }
 
+        /// <summary>
+        /// More Better 0.7+ writes its own build identity under bin/. The root
+        /// BUILD.txt is not necessarily refreshed by the upstream updater, so read
+        /// the new files first and fall back to CurrentVersion only when absent.
+        /// </summary>
+        public static string MoreBetterVersion(string moreBetterRoot)
+        {
+            if (string.IsNullOrEmpty(moreBetterRoot)) return "";
+            try
+            {
+                string bin = Path.Combine(moreBetterRoot, "bin");
+                string build = Path.Combine(bin, "BUILD.txt");
+                if (File.Exists(build))
+                {
+                    string text = File.ReadAllText(build, Encoding.UTF8);
+                    Match versionLine = Regex.Match(text, @"(?im)^\s*version\s*=\s*([^\r\n]+)");
+                    if (versionLine.Success) return DisplayVersion(versionLine.Groups[1].Value);
+                    Match header = Regex.Match(text, @"(?im)^\s*LarpMoreBetter\s+([^\s]+)");
+                    if (header.Success) return DisplayVersion(header.Groups[1].Value);
+                }
+                string jsonFile = Path.Combine(bin, "version.json");
+                if (File.Exists(jsonFile))
+                {
+                    string json = File.ReadAllText(jsonFile, Encoding.UTF8);
+                    int start = json.IndexOf(@"""version""", StringComparison.Ordinal);
+                    if (start >= 0)
+                    {
+                        int colon = json.IndexOf(':', start);
+                        int open = colon >= 0 ? json.IndexOf('"', colon) : -1;
+                        int close = open >= 0 ? json.IndexOf('"', open + 1) : -1;
+                        if (close > open) return DisplayVersion(json.Substring(open + 1, close - open - 1));
+                    }
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        static string DisplayVersion(string version)
+        {
+            version = (version ?? "").Trim().Trim('"');
+            if (version.Length == 0) return "";
+            return version[0] == 'v' || version[0] == 'V' ? "v" + version.Substring(1) : "v" + version;
+        }
+
         /// <summary>下载到文件，回调 (已下载字节, 总字节)。</summary>
         public static void Download(Endpoint endpoint, string url, string file, int timeoutMs,
             Action<long, long> progress)

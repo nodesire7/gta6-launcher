@@ -73,27 +73,46 @@ namespace LarpZhLauncher
                     var older = VodkaRuntime.Previous(installed).SingleOrDefault(item => item.Tag == q.value);
                     if (older == null) throw new IOException("所选发行版已不可用，请重新加载旧版本列表。");
                     return VodkaRuntime.Install(root, older, NativeDownloadProgress, installed);
-                case "offer":
-                    if (!TrackInstalled(track)) return "";
+                case "offer": {
+                    bool manual = string.Equals(q.value, "manual", StringComparison.OrdinalIgnoreCase);
+                    bool isInstalled = TrackInstalled(track);
+                    if (!isInstalled && !manual) return "";
                     try {
+                        string currentVersion = TrackVersion(track);
                         if (track.Id == "victory") {
                             var engine = VictoryRuntime.LatestEngine();
-                            if (engine == null || HasTag(track, engine.Tag)) return "";
-                            return SeenTag(track.Repo) == engine.Tag ? (object)"" : new { tag = engine.Tag, stamp = engine.Tag, title = engine.Name, notes = engine.Notes };
+                            if (engine == null) {
+                                if (manual) throw new IOException("无法获取 VIctory 最新版本");
+                                return "";
+                            }
+                            if (isInstalled && HasTag(track, engine.Tag)) return "";
+                            if (!manual && SeenTag(track.Repo) == engine.Tag) return "";
+                            return new { tag = engine.Tag, stamp = engine.Tag, title = engine.Name, notes = engine.Notes, installed = isInstalled, currentVersion };
                         }
                         var route = Updater.BestRoute();
+                        if (route == null) throw new IOException("无法连接更新源");
                         var release = Updater.Newest(Updater.FetchReleases(track.Repo, route, 15000));
-                        if (release == null) return "";
+                        if (release == null) throw new IOException("没有找到可用的上游版本");
                         string stamp = release.Tag;
-                        if (track.Id != "vodka") {
+                        if (track.Id == "morebetter") {
+                            // The release tag's commit is the packaging repo commit while the
+                            // engine build records its own engine_commit, so compare the
+                            // version written by More Better itself instead.
+                            if (isInstalled && HasTag(track, stamp)) return "";
+                        } else if (track.Id != "vodka") {
                             string commit = Updater.ReleaseCommit(route,track.Repo,release.Tag,15000);
                             if (!string.IsNullOrEmpty(commit)) {
                                 stamp = commit.Substring(0, Math.Min(7,commit.Length));
-                                if (InstalledHasCommit(track,stamp)) return "";
-                            } else if (HasTag(track,stamp)) return "";
-                        } else if (HasTag(track,stamp)) return "";
-                        return SeenTag(track.Repo) == stamp ? (object)"" : new { tag=release.Tag, stamp, title=release.Title, notes=release.Notes };
-                    } catch { return ""; }
+                                if (isInstalled && InstalledHasCommit(track,stamp)) return "";
+                            } else if (isInstalled && HasTag(track,stamp)) return "";
+                        } else if (isInstalled && HasTag(track,stamp)) return "";
+                        if (!manual && SeenTag(track.Repo) == stamp) return "";
+                        return new { tag=release.Tag, stamp, title=release.Title, notes=release.Notes, installed = isInstalled, currentVersion };
+                    } catch {
+                        if (manual) throw;
+                        return "";
+                    }
+                }
                 case "skip": RememberTag(track.Repo,q.value); return "";
                 case "unified-input": {
                     if (string.IsNullOrEmpty(_gameDir)) throw new IOException("请先设置游戏目录");
