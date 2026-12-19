@@ -1,0 +1,317 @@
+(clamped)	（已限制）
+-- FPS | -- ms	-- 帧 | -- 毫秒
+-- FPS · -- ms	-- 帧 · -- 毫秒
+1 level down	降低 1 级
+1% LOW	1% 低帧
+100% is the game's standard strength.	100% 是游戏的标准强度。
+1000 nits	1000 尼特
+120 FPS	120 帧
+1400 nits	1400 尼特
+2 levels down	降低 2 级
+200 nits is reference; adjust live to match room lighting.	200 尼特为参考值；可实时调整以匹配房间照明。
+240 FPS	240 帧
+30 FPS	30 帧
+3× or more under a 60 FPS cap leaves 20 or fewer real frames a second, which feels sluggish.	在 60 FPS 上限下开启 3× 及以上，每秒真实帧数只剩 20 帧或更少，会感觉卡顿。
+400 nits	400 尼特
+60 FPS	60 帧
+600 nits	600 尼特
+800 nits	800 尼特
+A cap keeps motion steady and fans quieter.	限制帧率可让画面更稳定、风扇更安静。
+Achievements	成就
+Adds a little input delay, so it works best above 60 FPS.	会略微增加输入延迟，建议在 60 FPS 以上使用。
+Adds extra frames between real ones so motion looks smoother.	在真实帧之间插入额外画面，让运动更流畅。
+Adds trigger resistance and effects on a DualSense.	在 DualSense 上增加扳机阻力和效果。
+Advanced	高级
+All	全部
+All Settings (Full Menu)	全部设置（完整菜单）
+All achievements unlocked!	全部成就已解锁！
+Applied live	已即时应用
+Applies on foot and while driving.	步行和驾驶时均生效。
+Applies to heat shimmer around vehicles and scenery.	应用于车辆和场景周围的热浪闪烁。
+Auto	自动
+Auto chooses a preset based on the DLSS quality mode.	自动根据 DLSS 质量模式选择预设。
+Auto follows Upscale Quality.	自动则跟随超分质量。
+Auto follows the controller or keyboard you used last.	自动跟随你最近使用的控制器或键盘。
+Auto-Fix	自动修复
+Auto-Fix undone	已撤销自动修复
+Balanced	平衡
+Boost goes a bit further at the cost of a little more power.	加速模式更进一步，但功耗会略高。
+Boot Hint	启动提示
+Borderless	无边框
+Bottom Center	底部居中
+Bottom Right	右下
+Brighter highlights and richer colour on an HDR screen.	在 HDR 屏幕上获得更亮的高光与更丰富的色彩。
+Bronze	青铜
+Btm Ctr	底部居中
+Btm Right	右下
+Bug Bundle (Ctrl+F12)	Bug 报告包（Ctrl+F12）
+Button Prompts	按键提示
+COMPILING PIPELINES	正在编译管线
+Caps how many frames the game draws each second.	限制游戏每秒绘制的帧数。
+Capturing bug bundle...	正在收集 Bug 报告包…
+Change	更改
+Changes apply immediately.	更改立即生效。
+Changes apply live without restarting the game.	更改立即生效，无需重启游戏。
+Changes apply straight away.	更改立即生效。
+Chooses how the game window fills the screen.	选择游戏窗口填充屏幕的方式。
+Chooses the filter that sharpens the upscaled image.	选择锐化超分图像所用的滤镜。
+Chooses which backend runs frame generation.	选择运行帧生成的后端。
+Chooses which button icons the game shows.	选择游戏显示的按键图标。
+Classic	经典
+Classic full menu	经典完整菜单
+Classic opens the full settings menu.	经典会打开完整设置菜单。
+Close	关闭
+Compact	紧凑
+Continue playing to unlock this secret achievement.	继续游戏以解锁此隐藏成就。
+Controller Menu Chord	手柄菜单组合键
+Controls	控制
+Controls & Audio	控制与音频
+Controls & HUD	控制与 HUD
+Controls how much fast movement blurs.	控制快速移动时的模糊程度。
+Controls midtone and non-peak brightness in HDR.	调整 HDR 中间调与非峰值亮度。
+Couldn't save the bug bundle	无法保存 Bug 报告包
+Crisp	清晰
+Custom	自定义
+Cuts the delay between pressing a button and seeing it happen.	缩短从按键到画面响应的延迟。
+DLSS	DLSS
+DLSS 5 Neural Rendering (Exp.)	DLSS 5 神经渲染（实验）
+DLSS Preset	DLSS 预设
+DLSS RR	DLSS RR
+DLSS only	仅使用 DLSS
+DUSK SETTINGS	DUSK 设置
+Default (stock)	默认（原版）
+Default keeps the stock look; Crisp and Max look sharper.	默认保持原版观感；清晰和最大档画面更锐利。
+Depth of field	景深
+Detailed	详细
+Display	显示
+Display & HDR	显示与 HDR
+Draws fewer pixels, then rebuilds a sharp full-size image.	先以较少像素渲染，再重建为清晰的全尺寸画面。
+DualSense Adaptive Triggers	DualSense 自适应扳机
+DualSense Haptics	DualSense 触觉反馈
+DualSense map gestures	DualSense 地图手势
+Dusk Settings	Dusk 设置
+Enables PC mouse and keyboard input alongside controllers.	在控制器之外启用 PC 鼠标和键盘输入。
+Enables scene depth-of-field blur.	启用场景景深模糊。
+Enables screen-edge darkening.	启用屏幕边缘变暗。
+Enables the heat distortion effect.	启用热浪扭曲效果。
+Enables the higher ray-traced GI preset.	启用更高档的光线追踪全局光照预设。
+Exit Game	退出游戏
+Exit to Desktop? Press Enter/A again to confirm	退出到桌面？再次按 Enter/A 确认
+Expanded	展开
+Experimental: relights upscaled frames with NVIDIA DLSS 5.	实验功能：使用 NVIDIA DLSS 5 重新照亮超分后的帧。
+Experimental: warps the view with late input before display.	实验功能：在显示前用最新输入扭曲视角。
+FG	帧生成
+FSR	FSR
+FidelityFX CAS	FidelityFX CAS
+Fine-tunes how ray-traced lighting is cleaned up each frame.	微调每帧光线追踪光照的降噪处理。
+First-Person Shortcut	第一人称快捷键
+First-person view	第一人称视角
+Fixed	固定
+Frame Gen Backend	帧生成后端
+Frame Generation	帧生成
+Frame Rate Limit	帧率上限
+Full	完整
+Full Menu	完整菜单
+Full Menu opens every game and layer setting.	完整菜单会打开所有游戏与图层设置。
+Full keeps the highest texture detail.	完整档保留最高纹理细节。
+Fullscreen	全屏
+Gold	黄金
+Graphics	图形
+Graphics & Upscaling	图形与超分
+Graphics: 	图形：
+HDR Brightness	HDR 亮度
+HDR Output	HDR 输出
+HDR Paper White	HDR 纸白
+HDR Peak Brightness	HDR 峰值亮度
+Heat haze	热浪扭曲
+Hidden	隐藏
+How far below your screen's resolution the game is drawn.	游戏实际渲染分辨率低于屏幕分辨率的程度。
+How sharp the picture is while Ray Reconstruction runs.	光线重建运行时的画面清晰度。
+In-game menu style	游戏内菜单样式
+It hides itself after a few seconds.	几秒后会自动隐藏。
+It only works with DLSS as the upscaler.	仅在使用 DLSS 超分辨率时可用。
+Keep playing or 	继续游戏，或 
+Keep playing or Restart later	继续游戏，或稍后重启
+Keyboard	键盘
+Keyboard & Mouse Preset	键鼠预设
+Keyboard Driving	键盘驾驶
+L3 + R3	L3 + R3
+LMB SETTINGS	LMB 设置
+LOADING PIPELINES	正在加载管线
+Live	即时生效
+Live · NGX	实时 · NGX
+Live · Streamline	实时 · Streamline
+Locked	未解锁
+Locked by [overrides]	被 [overrides] 锁定
+Locked by benchmark	被基准测试锁定
+Locked by launch flag	被启动参数锁定
+Lower detail frees video memory and steadies the frame rate.	降低纹理细节可释放显存并稳定帧率。
+MYTHIC	神话
+Makes the upscaled picture look crisper.	让超分后的画面更锐利。
+Match monitor	跟随显示器
+Match monitor uses the launcher display size.	跟随显示器会使用启动器的显示尺寸。
+Match your display so highlights neither clip nor look dull.	与显示器匹配，避免高光过曝或发灰。
+Max	最大
+May change focus effects in cutscenes and gameplay.	可能改变过场动画和游戏中的对焦效果。
+Most players can leave this alone.	大多数玩家保持默认即可。
+Motion Blur	运动模糊
+Mouse & Keyboard	鼠标与键盘
+Mythic	神话
+NVIDIA NIS	NVIDIA NIS
+NVIDIA Reflex	NVIDIA Reflex
+NVIDIA Streamline	NVIDIA Streamline
+Native	原生
+Needs DLSS RR	需要 DLSS RR
+Needs DLSS as the upscaler.	需要将超分辨率设为 DLSS。
+Needs DLSS or RR and a supported driver; falls back if absent.	需要 DLSS 或 RR 及受支持的驱动；缺失时回退。
+No achievements recorded for this title.	此游戏没有成就记录。
+No achievements unlocked yet.	尚未解锁任何成就。
+Off	关闭
+Off keeps the game's own scaler; DLSS suits NVIDIA.	关闭则使用游戏自带的超分；DLSS 适合 NVIDIA 显卡。
+Off: Start and Select act instantly; F10 opens this menu.	关闭：Start 和 Select 立即生效；F10 打开此菜单。
+On	开启
+On + Boost	开启 + 加速
+On: Start+Select also opens it, with a short wait on each press.	开启：Start+Select 也能打开此菜单，但每次按键会有短暂等待。
+POSITION	位置
+PREVIEW	预览
+Perf HUD	性能面板
+Perf HUD: 	性能面板：
+Performance	性能
+Performance Overlay	性能面板
+Performance gives the most frames; Native keeps every pixel.	性能档帧数最高；原生档保留每个像素。
+Picks which NVIDIA image model cleans up the picture.	选择 NVIDIA 图像模型来提升画面清晰度。
+Picks which menu F10 and the controller chord open.	选择按 F10 或手柄组合键时打开的菜单。
+PlayStation	PlayStation
+Plays game audio through the DualSense haptic motors.	通过 DualSense 触觉马达播放游戏音频。
+Preset J	预设 J
+Preset K	预设 K
+Preset L	预设 L
+Preset M	预设 M
+Press F9 to cycle it at any time.	随时按 F9 切换显示模式。
+Quality	质量
+Quick	快捷
+Quick Panel	快捷面板
+Quick side panel	快捷侧栏
+RT	光追
+RT GI Ultra	光追全局光照极致
+RT denoiser tuning	光追降噪调节
+Ray Reconstruction	光线重建
+Ray Reconstruction Mode	光线重建模式
+Ray Reconstruction mismatch	光线重建不匹配
+Reduce Motion	减少动态效果
+Reflex 2 Frame Warp (Exp.)	Reflex 2 帧扭曲（实验）
+Resets frame	重置帧
+Resolution	分辨率
+Restart	重启
+Restart later	稍后重启
+Restart needed	需要重启
+Restart required	需要重启
+SECRETS	隐藏成就
+SOUND	声音
+Save Bug Bundle (Ctrl+F12)	保存 Bug 报告包（Ctrl+F12）
+Saved — applies at the next frame reset	已保存 — 下次帧重置时生效
+Saved — restart the game to start Streamline Frame Generation	已保存 — 重启游戏以启用 Streamline 帧生成
+Saved — restart to apply	已保存 — 重启后生效
+Scales HDR brightness below the peak.	在峰值以下缩放 HDR 亮度。
+Secret Achievement	隐藏成就
+Selects the keyboard and mouse layout.	选择键盘和鼠标布局。
+Sends DLSS frame generation through NVIDIA Streamline.	通过 NVIDIA Streamline 发送 DLSS 帧生成。
+Set at launch	启动时生效
+Sets the title display size at startup.	设置启动时的游戏显示尺寸。
+Sharpening	锐化
+Sharpening Mode	锐化模式
+Shown	显示
+Shows a short reminder of the menu keys when the game starts.	游戏启动时显示菜单按键的简短提示。
+Shows frame rate and frame time on screen while you play.	游戏时在屏幕上显示帧率与帧时间。
+Silver	白银
+Simple	简单
+Simple / Advanced	简单 / 高级
+Skodar 3× or more on a fixed 60 Hz	Skodar 3× 及以上 + 固定 60 Hz
+Smears fast movement the way a camera would.	像相机一样让快速运动产生拖影。
+Smooth	流畅
+Steam	Steam
+Steam Right Grip	Steam 右握把
+Stock	原版
+Streamline Frame Gen	Streamline 帧生成
+Swipe to pan and pinch to zoom on the map.	在地图上滑动平移、捏合缩放。
+Switches between first and third person on a controller.	在手柄上切换第一人称和第三人称。
+Switches the title camera. F7 also toggles it.	切换游戏镜头。F7 也可切换。
+Synchronizes presentation to display refresh.	使画面呈现与显示器刷新同步。
+TOASTS	通知
+Tabs	标签页
+Takes effect the next time the game starts.	下次启动游戏时生效。
+Takes effect the next time you launch.	下次启动时生效。
+Tells the game how bright your screen can get.	告诉游戏显示器能达到的亮度。
+Test Toast	测试通知
+Texture Detail	纹理细节
+Too much can make edges look harsh.	过高会让边缘显得生硬。
+Top Center	顶部居中
+Top Ctr	顶部居中
+Top Right	右上
+Touchpad clicks keep their normal controls.	触摸板点击保持原有控制。
+Turn it off for a crisper picture in motion.	关闭可在运动中保持更清晰的画面。
+Turn it off to brighten the corners.	关闭可让四角更明亮。
+Turn it on only if your display supports HDR.	仅当显示器支持 HDR 时开启。
+Turns off the sliding and fading animations in this menu.	关闭此菜单中的滑动与淡入淡出动画。
+Ultra Perf	超高性能
+Undo	撤销
+Uneven pacing	帧间隔不均
+Unlimited	无限制
+Unlocked	已解锁
+Upscale Quality	超分质量
+Upscaler	超分辨率
+Upscaling & FG	超分与帧生成
+Use it when the VRAM bar fills; Full looks sharpest.	显存占用满时使用；完整档最清晰。
+Uses NVIDIA's AI to clean up ray-traced light and reflections.	使用 NVIDIA AI 提升光线追踪光照与反射画质。
+Uses W/S for gas/brake and Space for handbrake while driving.	驾驶时使用 W/S 控制油门/刹车，空格控制手刹。
+Uses native presenter (no Streamline/XeSS FG). Restart needed.	使用原生呈现器（不使用 Streamline/XeSS 帧生成）。需要重启。
+Using RR Mode	使用 RR 模式
+VOLUME	音量
+VSync	垂直同步
+Vignette	暗角
+Visuals	画面
+Visuals & Post-FX	画面与后处理
+Vodka	Vodka
+Why?	为什么？
+Window Mode	窗口模式
+Windowed	窗口
+Xbox	Xbox
+XeSS	XeSS
+auto	自动
+off	关闭
+on	开启
+ · Reflex {} fps cap	 · Reflex 上限 {0} fps	p
+1% low  {}	1% 低帧  {0}	p
+Auto-Fix changed {} settings	自动修复更改了 {0} 项设置	p
+Auto-Fix: {} turned {}	自动修复：{0} 改为 {1}	p
+Couldn't change {}, kept {}	无法更改 {0}，保留 {1}	p
+Couldn't save screenshot: {}	无法保存截图：{0}	p
+External mod active ({}) — LMB toasts Off	外部模组已启用（{0}）— LMB 通知已关闭	p
+External mod active ({}) — LMB toasts forced On	外部模组已启用（{0}）— LMB 通知已强制开启	p
+External mod active ({}) — LMB toasts paused (Auto)	外部模组已启用（{0}）— LMB 通知已暂停（自动）	p
+Frame generation off{}	帧生成关闭{0}	p
+GPU  {}  |  CPU  {}	GPU  {0}  |  CPU  {1}	p
+Saved {} — Saved locally, nothing is uploaded automatically.	已保存 {0} — 仅保存在本地，不会自动上传。	p
+Saved {}\\{} — Saved locally, nothing is uploaded automatically.	已保存 {0}\\{1} — 仅保存在本地，不会自动上传。	p
+Screenshot saved to {}	截图已保存到 {0}	p
+VRAM  {} / {} GB	显存  {0} / {1} GB	p
+{} / {} Unlocked	{0} / {1} 已解锁	p
+{} FPS	{0} 帧	p
+{} FPS | {} ms	{0} 帧 | {1} 毫秒	p
+{} FPS | {} ms | RAM {}G	{0} 帧 | {1} 毫秒 | 内存 {2}G	p
+{} FPS | {} ms | VRAM {}/{}G	{0} 帧 | {1} 毫秒 | 显存 {2}/{3}G	p
+{} FPS | {} ms | VRAM {}/{}G | RAM {}G	{0} 帧 | {1} 毫秒 | 显存 {2}/{3}G | 内存 {4}G	p
+{} FPS · {} ms	{0} 帧 · {1} 毫秒	p
+{} changed but couldn't be saved	{0} 已更改，但无法保存	p
+{} fell back to 1×{}	{0} 已回退到 1×{1}	p
+{} ms	{0} 毫秒	p
+{} nits	{0} 尼特	p
+{} setting needs a game restart to apply	{0} 项设置需要重启游戏才能生效	p
+{} settings need a game restart to apply	{0} 项设置需要重启游戏才能生效	p
+{} {}× paused{}	{0} {1}× 已暂停{2}	p
+{} {}×{}	{0} {1}×{2}	p
+{} · +{} more	{0} · 另有 {1} 项	p
+{}->{} FPS ({}x) | {} ms	{0}->{1} 帧（{2}x）| {3} 毫秒	p
+{}->{} FPS ({}x) | {} ms | RAM {}G	{0}->{1} 帧（{2}x）| {3} 毫秒 | 内存 {4}G	p
+{}->{} FPS ({}x) | {} ms | VRAM {}/{}G	{0}->{1} 帧（{2}x）| {3} 毫秒 | 显存 {4}/{5}G	p
+{}->{} FPS ({}x) | {} ms | VRAM {}/{}G | RAM {}G	{0}->{1} 帧（{2}x）| {3} 毫秒 | 显存 {4}/{5}G | 内存 {6}G	p

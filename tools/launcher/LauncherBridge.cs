@@ -158,7 +158,6 @@ namespace LarpZhLauncher
                     if (File.Exists(victoryKeys)) venv["BOGDY_MNK_BINDINGS"] = victoryKeys;
                     return new { root, exe = pwsh, args = vargs, env = venv, game = _gameDir, data = _gameDir };
                 }
-                if (track.Id == "morebetter") MoreBetterPatch.Ensure(root, NativeDownloadProgress);
                 if (!Paths.IsLarpRoot(root)) throw new IOException("未检测到安装好的运行时");
                 if (!Directory.Exists(Paths.ReadConfig(SaveDirectory.Key))) throw new IOException("共用存档目录不可用，请重新选择。");
                 bool seriesS = model == "series-s";
@@ -172,7 +171,9 @@ namespace LarpZhLauncher
                 var args = new List<string> { "run",plan.GameExe,"--execute","--console",model };
                 if (plan.StreamBudget != "default") {args.Add("--stream-budget");args.Add(plan.StreamBudget);}
                 args.Add("--");args.Add("-skipToIIS");
-                return new { root, exe=Paths.RuntimeExe(root), args, env=plan.Env, game=_gameDir, data=plan.Env["LARP_DATA_DIR"] };
+                string runtimeExe = Paths.RuntimeExe(root);
+                if (track.Id == "morebetter") runtimeExe = MoreBetterZh.Ensure(root, plan.Env, NativeDownloadProgress);
+                return new { root, exe=runtimeExe, args, env=plan.Env, game=_gameDir, data=plan.Env["LARP_DATA_DIR"] };
             }
             throw new ArgumentException("未知操作");
         }
@@ -243,8 +244,9 @@ namespace LarpZhLauncher
                 }
                 else if (action == "morebetter-zh")
                 {
-                    MoreBetterPatch.Ensure(arg, null);
-                    result = "";
+                    var zhEnv = new Dictionary<string, string>();
+                    string zhExe = MoreBetterZh.Ensure(arg, zhEnv, null);
+                    result = new { exe = zhExe, env = zhEnv };
                 }
                 else
                 {
