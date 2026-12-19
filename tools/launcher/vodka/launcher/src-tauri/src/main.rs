@@ -16,6 +16,8 @@ mod process;
 mod mods;
 mod runtimes;
 mod settings;
+#[cfg(windows)]
+mod platform;
 #[cfg(test)]
 mod updater;
 
@@ -912,6 +914,9 @@ Write-Output $lnk
 }
 
 fn main() {
+    // Before any DLL load: keep mod proxy DLLs beside the launcher out of this process.
+    #[cfg(windows)]
+    platform::windows::dll_search::restrict();
     let args: Vec<_> = std::env::args().collect();
     if args.len() == 4 && args[1] == "--apply-launcher-update" {
         std::process::exit(if gbt::swap(&args[2], &args[3]).is_ok() { 0 } else { 1 });

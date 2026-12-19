@@ -16,6 +16,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open } from '@tauri-apps/plugin-dialog'
 import {
   allowsNative,
+  outputSize,
   renderDimensions,
   advancedEngineFields,
   advancedGroup,
@@ -1459,9 +1460,9 @@ function formatSliderReadout(
 }
 
 function defaultResolutionLabel(): string {
-  return isSeriesS()
-    ? t('Default ({0} · {1})', '1920×1080', 'Series S')
-    : t('Default ({0} · {1})', '3840×2160', 'Series X')
+  const profile = config.launch.console
+  const size = outputSize(profile, 'default', hardware, config.launch.ultrawide)
+  return t('Default ({0} · {1})', formatChoiceLabel(size), isSeriesS() ? 'Series S' : 'Series X')
 }
 
 function renderResolutionSelectHtml(id: string): string {
@@ -1502,7 +1503,14 @@ function hasNvidiaAdapter(): boolean {
 
 function nativeAvailable(): boolean {
   if (isSeriesS() && !vodkaAtLeast('v0.6.2')) return false
-  return allowsNative(config.launch.console, config.launch.resolution, settingValue('upscaler'), hasNvidiaAdapter())
+  return allowsNative(
+    config.launch.console,
+    config.launch.resolution,
+    settingValue('upscaler'),
+    hasNvidiaAdapter(),
+    hardware,
+    config.launch.ultrawide,
+  )
 }
 
 // Keep a saved Native preference when changing profile or resolution. Display
@@ -1525,7 +1533,7 @@ function renderUpscalerModeSelectHtml(id: string, disabled = false): string {
   const opts = ['default', ...choices].map(mode => {
     const label = mode === 'default' ? t('Auto') : formatChoiceLabel(mode)
     const size = vodkaAtLeast('v0.6.2')
-      ? renderDimensions(profile, resolution, mode, backend, hasNvidiaAdapter(), vodkaAtLeast('v0.6.3'))
+      ? renderDimensions(profile, resolution, mode, backend, hasNvidiaAdapter(), vodkaAtLeast('v0.6.3'), hardware, config.launch.ultrawide)
       : ''
     return [mode, size ? `${label} · \u2066${size}\u2069` : label]
   })

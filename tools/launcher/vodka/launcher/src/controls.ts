@@ -1,4 +1,4 @@
-import type { Definition, LaunchOptions, PathCheckState, Paths, ProcessKind, SettingsTab } from './types'
+import type { Definition, Hardware, LaunchOptions, PathCheckState, Paths, ProcessKind, SettingsTab } from './types'
 
 const requiredPaths: Record<ProcessKind, (keyof Paths)[]> = {
   play: ['gameDir', 'larpExe', 'dataDir', 'cacheDir'],
@@ -836,15 +836,43 @@ export const icons = {
 // verified memory budgets for the output that the game actually creates.
 const seriesSNative = new Set(['1280x720', '1280x800', '1664x936', '1680x1050', '1920x1080', '1920x1200', '2560x1440'])
 
-function outputSize(profile: string, resolution: string): string {
+type Display = Pick<Hardware, 'displayWidth' | 'displayHeight'>
+
+export const resolutionChoices = [
+  '3840x2400', '3840x2160', '3440x1440', '2560x1600', '2560x1440', '1920x1200',
+  '1920x1080', '1680x1050', '1664x936', '1280x800', '1280x720',
+]
+
+// Same result as hardware::auto_output: Ultrawide fills the display at its own
+// size, otherwise choices are ranked in descending pixel count.
+export function outputSize(profile: string, resolution: string, display?: Display, ultrawide = false): string {
   if (resolution !== 'default') return resolution
-  return profile === 'series-s' ? '1920x1080' : '3840x2160'
+  const { displayWidth: width, displayHeight: height } = display ?? {}
+  const x = profile === 'series-x'
+  if (width == null || height == null) return x ? '3840x2160' : '1920x1080'
+  if (ultrawide && width >= 640 && width <= 7680 && height >= 360 && height <= 4320) return `${width}x${height}`
+  const cap = x ? 3840 * 2400 : 2560 * 1440
+  let largest: string | undefined
+  for (const size of resolutionChoices) {
+    const [w, h] = size.split('x').map(Number)
+    if (w > width || h > height || w * h > cap) continue
+    if (w * height === h * width) return size
+    largest ??= size
+  }
+  return largest ?? '1280x720'
 }
 
-export function allowsNative(profile: string, resolution: string, upscaler: string, nvidia: boolean): boolean {
+export function allowsNative(
+  profile: string,
+  resolution: string,
+  upscaler: string,
+  nvidia: boolean,
+  display?: Display,
+  ultrawide = false,
+): boolean {
   if (profile !== 'series-s') return true
   return nvidia && (upscaler === 'dlss' || upscaler === 'default')
-    && seriesSNative.has(outputSize(profile, resolution))
+    && seriesSNative.has(outputSize(profile, resolution, display, ultrawide))
 }
 
 const renderScales = new Map([
@@ -853,10 +881,19 @@ const renderScales = new Map([
 ])
 
 // Preview the requested size. F9 reports the actual dispatch after any backend fallback.
-export function renderDimensions(profile: string, resolution: string, mode: string, upscaler: string, nvidia: boolean, alignDlss = true): string {
-  const output = outputSize(profile, resolution)
+export function renderDimensions(
+  profile: string,
+  resolution: string,
+  mode: string,
+  upscaler: string,
+  nvidia: boolean,
+  alignDlss = true,
+  display?: Display,
+  ultrawide = false,
+): string {
+  const output = outputSize(profile, resolution, display, ultrawide)
   const backend = upscaler === 'default' ? (nvidia ? 'dlss' : 'fsr') : upscaler
-  const effective = mode === 'native' && !allowsNative(profile, resolution, upscaler, nvidia) ? 'quality' : mode
+  const effective = mode === 'native' && !allowsNative(profile, resolution, upscaler, nvidia, display, ultrawide) ? 'quality' : mode
   const scale = renderScales.get(effective)
   if (!scale || !/^\d+x\d+$/.test(output) || !['dlss', 'fsr', 'xess'].includes(backend)) return ''
   const unit = backend === 'dlss' && (scale === 1 || !alignDlss) ? 1 : 16

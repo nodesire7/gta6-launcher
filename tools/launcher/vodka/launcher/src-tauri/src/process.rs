@@ -334,6 +334,26 @@ fn is_managed_larp_env(upper_name: &str) -> bool {
 
 const NATIVE_MODS_OVERRIDE: &str = "LARP_NO_MODS";
 
+/// The explicit `LARP_RESOLUTION` value for this launch, if any.
+///
+/// With Auto and Ultrawide the game fills the display at its own size and
+/// applies uw-options.ini, so no size is requested. An explicit choice always
+/// wins; otherwise Auto resolves against the display instead of the console
+/// fallback. The resolution preview in `controls.ts` mirrors this function.
+fn launch_resolution_env(
+    launch: &config::LaunchOptions,
+    display: Option<(u32, u32)>,
+) -> Option<String> {
+    if launch.resolution != DEFAULT {
+        return Some(launch.resolution.clone());
+    }
+    if crate::hardware::ultrawide_display(launch.ultrawide, display).is_some() {
+        return None;
+    }
+    let size = crate::hardware::default_resolution(&launch.console, display);
+    (size != crate::hardware::default_resolution(&launch.console, None)).then(|| size.to_owned())
+}
+
 fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> {
     let paths = &config.paths;
     ensure!(
@@ -483,9 +503,9 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             }
         }
     }
-    if launch.resolution != DEFAULT {
+    if let Some(output) = launch_resolution_env(launch, crate::hardware::primary_display()) {
         let resolution = SETTINGS.iter().find(|def| def.key == "resolution").unwrap();
-        child.env(resolution.env.unwrap(), &launch.resolution);
+        child.env(resolution.env.unwrap(), &output);
     }
     if launch.dlss_preset != DEFAULT {
         child.env("LARP_DLSS_PRESET", &launch.dlss_preset);
@@ -2248,4 +2268,52 @@ mod tests {
         assert!(is_managed_larp_env("LARP_RESOLUTION"));
         assert!(is_managed_larp_env("LARP_CACHE_DIR"));
     }
+
+    #[test]
+    fn auto_resolution_overrides_only_a_different_console_default() {
+        let mut launch = crate::config::LaunchOptions::default();
+        for (console, resolution, display, expected) in [
+            ("series-s", "default", Some((1920, 1080)), None),
+            ("series-x", "default", Some((1920, 1080)), Some("1920x1080")),
+            ("series-x", "2560x1440", Some((1920, 1080)), Some("2560x1440")),
+        ] {
+            launch.console = console.into();
+            launch.resolution = resolution.into();
+            assert_eq!(
+                launch_resolution_env(&launch, display).as_deref(),
+                expected,
+                "{console} {resolution} {display:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn auto_ultrawide_leaves_the_native_display_size_to_the_game() {
+        let mut launch = crate::config::LaunchOptions::default();
+        for (display, ultrawide, resolution, s, x) in [
+            (Some((3840, 1600)), true, "default", None, None),
+            (Some((5120, 2160)), true, "default", None, None),
+            (Some((5120, 1440)), true, "default", None, None),
+            (Some((3440, 1440)), true, "default", None, None),
+            (Some((2560, 1080)), true, "default", None, None),
+            (Some((1920, 1080)), true, "default", None, None),
+            (Some((3840, 1600)), true, "3440x1440", Some("3440x1440"), Some("3440x1440")),
+            (Some((3840, 1600)), false, "default", Some("2560x1440"), Some("3440x1440")),
+            (Some((5120, 2160)), false, "default", Some("2560x1440"), None),
+            (Some((5120, 1440)), false, "default", Some("2560x1440"), Some("3440x1440")),
+            (Some((2560, 1080)), false, "default", None, Some("1920x1080")),
+        ] {
+            launch.ultrawide = ultrawide;
+            launch.resolution = resolution.into();
+            for (console, expected) in [("series-s", s), ("series-x", x)] {
+                launch.console = console.into();
+                assert_eq!(
+                    launch_resolution_env(&launch, display).as_deref(),
+                    expected,
+                    "{display:?} ultrawide={ultrawide} {resolution} {console}"
+                );
+            }
+        }
+    }
+
 }
