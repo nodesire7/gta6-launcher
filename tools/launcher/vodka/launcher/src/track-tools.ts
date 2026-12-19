@@ -159,7 +159,7 @@ export async function openTool(name:string,call:Call,track:string,title:string,r
   await sheet.run(async()=>{
     if(name==='about') {
       const image=element('img','gbt-qr');image.src=qr;image.alt='GBTGame 资源网盘二维码'
-      sheet.body.append(image,element('p','setting-label','汉化与整合 · A-FEI-'),element('p','setting-desc','pan.gbtgame.me'),element('p','setting-desc','VODKA 界面与运行时 · skuza / 社区贡献者\nWorldSmith · worldsmithh\nGPL-3.0 · v2.28.17'))
+      sheet.body.append(image,element('p','setting-label','汉化与整合 · A-FEI-'),element('p','setting-desc','pan.gbtgame.me'),element('p','setting-desc','VODKA 界面与运行时 · skuza / 社区贡献者\nWorldSmith · worldsmithh\nGPL-3.0 · v2.28.18'))
     } else if(name==='proxy') {
       const value=field(await request<string>('proxy'))
       value.placeholder='https://…/'
