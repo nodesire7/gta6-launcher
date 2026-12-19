@@ -107,7 +107,8 @@ namespace LarpZhLauncher
                             } else if (isInstalled && HasTag(track,stamp)) return "";
                         } else if (isInstalled && HasTag(track,stamp)) return "";
                         if (!manual && SeenTag(track.Repo) == stamp) return "";
-                        return new { tag=release.Tag, stamp, title=release.Title, notes=release.Notes, installed = isInstalled, currentVersion };
+                        bool zhSupported = track.Id != "morebetter" || MoreBetterZh.SupportsVersion(release.Tag);
+                        return new { tag=release.Tag, stamp, title=release.Title, notes=release.Notes, installed = isInstalled, currentVersion, zhSupported };
                     } catch {
                         if (manual) throw;
                         return "";

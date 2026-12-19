@@ -336,7 +336,7 @@ async function chooseSharedSave(): Promise<void> {
   renderPane()
 }
 type VodkaRelease = { tag: string; title: string; notes?: string }
-type TrackOffer = { tag: string; stamp: string; title?: string; notes?: string; installed?: boolean; currentVersion?: string }
+type TrackOffer = { tag: string; stamp: string; title?: string; notes?: string; installed?: boolean; currentVersion?: string; zhSupported?: boolean }
 
 function releaseDetails(notes?: string, title?: string): string {
   const text = (notes || '').trim() || (title || '').trim() || '发布方暂未提供更新说明。'
@@ -510,6 +510,14 @@ async function trackAction(name: string, id = ''): Promise<void> {
         }
         const current = offer.currentVersion || selected?.version || (selected?.installed ? '未知' : '未安装')
         const action = selected?.installed ? '更新' : '安装'
+        if (offer.zhSupported === false) {
+          await decide(
+            'More Better 新版本尚未适配中文运行时',
+            '当前版本：' + current + '\n上游版本：' + offer.tag + '\n\n此 More Better 版本的界面文字位于新引擎内，需要配套的本地化运行时才能继续使用中文覆盖。旧翻译表会保留；在配套运行时发布前，此版本暂不安装，当前中文版本继续可用。\n\n上游更新内容\n' + releaseDetails(offer.notes, offer.title),
+            '知道了', '关闭')
+          setNotice('More Better ' + offer.tag + ' 尚未适配中文运行时，已暂缓更新，继续使用当前中文版本。')
+          return
+        }
         const accept = await decide(
           (selected?.name || '线路') + (selected?.installed ? ' 有新版本' : ' 可安装新版本'),
           '当前版本：' + current + '\n上游版本：' + offer.tag + '\n\n更新内容\n' + releaseDetails(offer.notes, offer.title),
@@ -4292,13 +4300,21 @@ async function launchProcess(kind: ProcessKind): Promise<void> {
         } else if (!vodka) {
           const request = workRequest(trackCall,trackState.track)
           setNotice('正在检查线路更新…')
-          const offer = await request<{tag:string;stamp:string;title?:string;notes?:string} | ''>('offer')
+          const offer = await request<{tag:string;stamp:string;title?:string;notes?:string;zhSupported?:boolean} | ''>('offer')
           if (offer) {
             const current = trackState.tracks.find(track => track.id === trackState.track)?.version || '未知'
-            const update = await decide('线路有新版本','当前版本：' + current + '\n上游版本：' + offer.tag + '\n\n更新内容\n' + releaseDetails(offer.notes, offer.title),'更新并启动','使用已安装版本')
-            if (update === undefined) return
-            if (update) await trackCall('install',trackState.track)
-            else await request('skip',{value:offer.stamp})
+            if (offer.zhSupported === false) {
+              await decide(
+                'More Better 新版本尚未适配中文运行时',
+                '当前版本：' + current + '\n上游版本：' + offer.tag + '\n\n此 More Better 版本的界面文字位于新引擎内，需要配套的本地化运行时才能继续使用中文覆盖。旧翻译表会保留；在配套运行时发布前，此版本暂不安装，当前中文版本继续可用。\n\n上游更新内容\n' + releaseDetails(offer.notes, offer.title),
+                '知道了', '关闭')
+              await request('skip',{value:offer.stamp})
+            } else {
+              const update = await decide('线路有新版本','当前版本：' + current + '\n上游版本：' + offer.tag + '\n\n更新内容\n' + releaseDetails(offer.notes, offer.title),'更新并启动','使用已安装版本')
+              if (update === undefined) return
+              if (update) await trackCall('install',trackState.track)
+              else await request('skip',{value:offer.stamp})
+            }
           }
         }
       }
