@@ -83,6 +83,7 @@ export interface Config {
   language: Language
   autoCheckUpdates?: boolean
   autoCheckUpstream?: boolean
+  linux?: { pins: Values }
 }
 
 export interface Definition {
@@ -131,7 +132,9 @@ export interface UpdateProgress {
 export interface Hardware {
   vendorId?: number | null
   gpu: string | null
+  arch?: string | null
   vramBytes: number | null
+  driverVersion?: string | null
   displayWidth?: number | null
   displayHeight?: number | null
   logicalCores: number

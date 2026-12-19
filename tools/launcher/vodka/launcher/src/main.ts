@@ -5,6 +5,7 @@ import { renderMeritline, renderMods, type MeritStatus, type ModChange, type Mod
 import './mods.css'
 import { runtimePlan, vendor } from './runtimePlan'
 import { updateFrameMetrics } from './frameMetrics'
+import { evaluateConfigFit, fitSignature, trimEdits } from './budget'
 import { localizeWindow } from './localize-view'
 import { LobbyView } from './coop-lobby'
 import { sharedSave, decide, choosePreviousVodka, openTool, workRequest, trackProgress } from './track-tools'
@@ -24,6 +25,7 @@ import {
   advancedOverrideFields,
   autoCenterOptions,
   friendlyDescriptions,
+  frameRateOptions,
   titleSwitchOff,
   fovSetting,
   fovSlider,
@@ -1521,7 +1523,12 @@ function displayChoice(key: string): string {
 }
 
 function choicesFor(key: string, choices: string[]): string[] {
-  return key === 'upscaler_mode' && !nativeAvailable() ? choices.filter(c => c !== 'native') : choices
+  let filtered = key === 'upscaler_mode' && !nativeAvailable() ? choices.filter(c => c !== 'native') : choices
+  if (key === 'frame_rate' && !usingForeignSettings()
+    && (trackState.track !== 'vodka' || !vodkaAtLeast('v0.8.0'))) {
+    filtered = filtered.filter(c => c !== '120')
+  }
+  return filtered
 }
 
 function renderUpscalerModeSelectHtml(id: string, disabled = false): string {
@@ -1543,7 +1550,143 @@ function renderUpscalerModeSelectHtml(id: string, disabled = false): string {
         ${opts.map(([v, l]) => `<option value="${esc(v)}"${current === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}
       </select>
       <span class="select-chevron">${icons.chevron}</span>
-    </div>`
+  </div>`
+}
+
+let vramTrimUndo: { signature: string; undo: ReturnType<typeof trimEdits>['undo'] } | undefined
+
+const vramFitPartNames: Record<string, string> = {
+  console: '主机档位', resolution: '分辨率', upscaler_mode: '超分模式',
+  ray_reconstruction: '光线重建', neural_rendering: '神经渲染',
+  frame_generation: '帧生成', frame_warp: '帧扭曲',
+}
+
+function vramFitInputs(): Values {
+  return { ...values, ...pendingSettingWrites }
+}
+
+function currentVramFit(): ReturnType<typeof evaluateConfigFit> {
+  return evaluateConfigFit(hardware, config, vramFitInputs())
+}
+
+function vramFitAvailable(): boolean {
+  return !usingForeignSettings() && trackState.track === 'vodka' && !!config.paths.dataDir && vodkaAtLeast('v0.8.0')
+}
+
+function vramControlLabel(key: string): string {
+  const def = definitions.get(key)
+  if (def) return t(def.label)
+  const field = launchFields.find(f => f.key === key)
+  return field ? t(field.label) : key
+}
+
+function vramChoiceLabel(value: string): string {
+  if (value === 'series-s') return 'Series S'
+  if (value === 'series-x') return 'Series X'
+  return value === 'default' ? t('Auto') : t(formatChoiceLabel(value))
+}
+
+function vramReasonText(reason: { key: string; params: string[] }): string {
+  if (reason.key.startsWith('DLSS preset {0}')) {
+    return `DLSS 预设 ${reason.params[0] ?? ''} 在 Turing / Ampere 上开销较高，建议改用预设 K。`
+  }
+  if (reason.key.startsWith('Likely too much')) return '按上游模型估算可能超出显存预算，可能出现卡顿或贴图变糊。'
+  if (reason.key.startsWith('Fits.')) return '接近预算：繁忙场景中的远处贴图可能变糊。'
+  return reason.key
+}
+
+function renderVramFitCard(): string {
+  if (!vramFitAvailable()) return ''
+  const fit = currentVramFit()
+  if (!fit.budget_gb) return ''
+
+  const inputs = vramFitInputs()
+  const signature = fitSignature(hardware, config, inputs)
+  if (vramTrimUndo && vramTrimUndo.signature !== signature) vramTrimUndo = undefined
+
+  const targets = new Map<string, string>()
+  for (const action of fit.trim_actions) targets.set(action.key, action.value)
+  const canTrim = fit.verdict === 'over' && fit.trim_actions.length > 0
+  let after = ''
+  if (canTrim) {
+    const edit = trimEdits(config, inputs, fit.trim_actions)
+    const next = evaluateConfigFit(
+      hardware,
+      { ...config, launch: { ...config.launch, ...edit.apply.launch } },
+      { ...inputs, ...edit.apply.settings },
+    )
+    after = `应用后按同一模型估算约 ${next.estimated_gb.toFixed(1)} GB。`
+  }
+
+  const verdict = fit.verdict === 'over' ? '超出显存预算' : fit.verdict === 'tight' ? '接近预算上限' : '在显存预算内'
+  const reasons = fit.verdict === 'fits'
+    ? '<p>当前设置预估在预算内。</p>'
+    : fit.reasons.map(reason => `<p>${esc(vramReasonText(reason))}</p>`).join('')
+  const changes = [...targets].map(([key, value]) =>
+    `<span>${esc(vramControlLabel(key))} → ${esc(vramChoiceLabel(value))}</span>`).join('')
+  const breakdown = fit.segments.map(part =>
+    `<li>${esc(vramFitPartNames[part.id] ?? part.labelKey)} · ${part.gb.toFixed(1)} GB</li>`).join('')
+  const buttons = [
+    canTrim ? `<button type="button" class="btn sm primary" data-action="vram-trim">Trim to fit · 应用 ${targets.size} 项调整</button>` : '',
+    vramTrimUndo ? '<button type="button" class="btn sm" data-action="vram-undo">撤销裁剪</button>' : '',
+  ].join('')
+
+  return `<section class="vram-fit-card vram-fit-${fit.verdict}" aria-label="显存估算">
+    <div class="vram-fit-head">
+      <strong>显存估算 · ${esc(verdict)}</strong>
+      <span>约 ${fit.estimated_gb.toFixed(1)} GB / 预算约 ${fit.budget_gb.toFixed(1)} GB（显卡 ${fit.total_vram_gb.toFixed(1)} GB）</span>
+    </div>
+    <div class="vram-fit-reasons">${reasons}<span class="vram-fit-note">按上游 VODKA 模型估算，不代表实测占用，也不是精确值。</span></div>
+    ${breakdown ? `<details class="vram-fit-details"><summary>估算构成</summary><ul>${breakdown}</ul></details>` : ''}
+    ${changes ? `<p class="vram-fit-changes"><strong>将调整：</strong>${changes}</p><p>${esc(after)}</p>` : ''}
+    ${buttons ? `<div class="vram-fit-actions">${buttons}</div>` : ''}
+  </section>`
+}
+
+async function applyVramTrim(): Promise<void> {
+  if (!vramFitAvailable()) return
+  await flushSettingWrites()
+  await configQueue
+  const fit = currentVramFit()
+  if (fit.verdict !== 'over' || fit.trim_actions.length === 0) return
+  const inputs = vramFitInputs()
+  const beforeSignature = fitSignature(hardware, config, inputs)
+  const previousUndo = vramTrimUndo?.signature === beforeSignature ? vramTrimUndo.undo : undefined
+  const edit = trimEdits(config, inputs, fit.trim_actions)
+  const launchChanged = Object.keys(edit.apply.launch).length > 0
+  const settingsChanged = Object.keys(edit.apply.settings).length > 0
+  Object.assign(config.launch, edit.apply.launch)
+  for (const [key, value] of Object.entries(edit.apply.settings)) {
+    values[key] = value
+    pendingSettingWrites[key] = value
+  }
+  if (launchChanged) await saveConfig('VRAM trim')
+  if (settingsChanged) await flushSettingWrites('VRAM trim')
+  vramTrimUndo = {
+    signature: fitSignature(hardware, config, vramFitInputs()),
+    undo: {
+      launch: { ...edit.undo.launch, ...previousUndo?.launch },
+      settings: { ...edit.undo.settings, ...previousUndo?.settings },
+    },
+  }
+  refreshSettingsViewPreservingFocus()
+}
+
+async function undoVramTrim(): Promise<void> {
+  const state = vramTrimUndo
+  if (!state) return
+  vramTrimUndo = undefined
+  const launchChanged = Object.keys(state.undo.launch).length > 0
+  const settingsChanged = Object.keys(state.undo.settings).length > 0
+  Object.assign(config.launch, state.undo.launch)
+  for (const [key, value] of Object.entries(state.undo.settings)) {
+    if (value === 'default') delete values[key]
+    else values[key] = value
+    pendingSettingWrites[key] = value
+  }
+  if (launchChanged) await saveConfig('VRAM trim undone')
+  if (settingsChanged) await flushSettingWrites('VRAM trim undone')
+  refreshSettingsViewPreservingFocus()
 }
 
 /* ============================================================================
@@ -1817,7 +1960,7 @@ function renderQuickGraphicsInner(): string {
       ${row(
         'FPS cap',
         'Highest frame rate the game runs at.',
-        renderSegmentedHtml('setting', 'frame_rate', settingValue('frame_rate'), segmentedTitleControls.frame_rate),
+        renderSegmentedHtml('setting', 'frame_rate', settingValue('frame_rate'), frameRateOptions(trackState.track === 'vodka' && vodkaAtLeast('v0.8.0'))),
       )}
     </div>
     ${renderXessBannerOnPlay()}
@@ -1956,7 +2099,11 @@ function renderTitleSettingRow(def: Definition): string {
     cellClass += ' wide'
     controlHtml = renderUpscalerModeSelectHtml(id, dim.disabled)
   } else if (!foreign && !isRes && segmentedTitleControls[def.key]) {
-    const segOptions = def.key === 'frame_generation' ? frameGenerationOptions() : segmentedTitleControls[def.key]
+    const segOptions = def.key === 'frame_generation'
+      ? frameGenerationOptions()
+      : def.key === 'frame_rate'
+        ? frameRateOptions(trackState.track === 'vodka' && vodkaAtLeast('v0.8.0'))
+        : segmentedTitleControls[def.key]
     controlHtml = renderSegmentedHtml('setting', def.key, current, segOptions, dim.disabled)
   } else if (!foreign && titleSwitchOff[def.key]) {
     controlHtml = renderSegmentedHtml('setting', def.key, current, [
@@ -3308,6 +3455,7 @@ function drawSettingsTabContent(): void {
 
   if (settingsTab === 'graphics') {
     host.innerHTML = `
+      ${renderVramFitCard()}
       <div class="flat-rows">${graphicsTabFields.map(renderFieldByKey).join('')}</div>
       <div class="adv-section">
         <h3 class="adv-section-title">${esc(t('Post-Processing & Screen Effects'))}</h3>
@@ -3324,6 +3472,7 @@ function drawSettingsTabContent(): void {
     host.innerHTML = `
       ${renderUpscalingCallout()}
       ${renderDlssRuntimeCallouts()}
+      ${renderVramFitCard()}
       <div class="flat-rows">${upscalingTabFields.map(renderFieldByKey).join('')}</div>`
     return
   }
@@ -3480,6 +3629,7 @@ function drawSettingsTabContent(): void {
         ${icons.refresh}<span>Reload INI</span>
       </button>
     </div>
+    ${renderVramFitCard()}
     ${sections || `<div class="empty-state">No advanced settings match “${esc(search.trim())}”.</div>`}`
 }
 
@@ -5022,6 +5172,12 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     }
     case 'apply-best-preset':
       applyBestPreset()
+      break
+    case 'vram-trim':
+      await applyVramTrim()
+      break
+    case 'vram-undo':
+      await undoVramTrim()
       break
     case 'install-dlss-fg': {
       const stack = dlssFgStackState()

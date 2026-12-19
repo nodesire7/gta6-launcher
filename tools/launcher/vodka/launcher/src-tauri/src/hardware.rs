@@ -4,6 +4,7 @@ use serde::Serialize;
 #[serde(rename_all = "camelCase")]
 pub struct Hardware {
     pub gpu: Option<String>,
+    pub arch: String,
     pub vendor_id: Option<u32>,
     vram_bytes: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -72,6 +73,55 @@ pub(crate) fn primary_display() -> Option<(u32, u32)> {
     None
 }
 
+pub(crate) fn architecture(name: Option<&str>) -> String {
+    adapter_family(name.unwrap_or_default()).into()
+}
+
+// Keep this classifier in sync with larp-gpu's overlay/advisor.rs.
+fn adapter_family(adapter: &str) -> &'static str {
+    let lower = adapter.trim_end_matches('\0').to_ascii_lowercase();
+    // Workstation model numbers overlap multiple GeForce generations.
+    if lower.contains("rtx") {
+        for word in lower.split_ascii_whitespace() {
+            match word {
+                "blackwell" => return "blackwell",
+                "ada" => return "ada",
+                "quadro" => return "turing",
+                _ => {}
+            }
+        }
+    }
+    if let Some((_, suffix)) = lower.split_once("rx") {
+        let model = suffix.trim_start().as_bytes();
+        if model.iter().take_while(|b| b.is_ascii_digit()).count() == 4 {
+            return match model[0] {
+                b'6' => "rdna2",
+                b'7' => "rdna3",
+                b'9' => "rdna4",
+                _ => "unknown",
+            };
+        }
+    }
+    let name = lower.replace(' ', "");
+    for (model, arch) in [
+        ("titanrtx", "turing"),
+        ("rtxa", "ampere"),
+        ("rtx2050", "ampere"),
+        ("rtx20", "turing"),
+        ("gtx16", "turing"),
+        ("rtx30", "ampere"),
+        ("rtx40", "ada"),
+        ("rtx50", "blackwell"),
+        ("intel(r)arc", "arc"),
+        ("intelarc", "arc"),
+    ] {
+        if name.contains(model) {
+            return arch;
+        }
+    }
+    "unknown"
+}
+
 #[cfg(windows)]
 pub fn detect() -> Hardware {
     use windows::{
@@ -130,12 +180,15 @@ pub fn detect() -> Hardware {
         "Windows".into()
     };
     let (display_width, display_height) = primary_display().unzip();
+    let gpu = adapter.as_ref().map(|desc| {
+        String::from_utf16_lossy(&desc.Description)
+            .trim_end_matches('\0')
+            .to_owned()
+    });
+    let arch = architecture(gpu.as_deref());
     Hardware {
-        gpu: adapter.as_ref().map(|desc| {
-            String::from_utf16_lossy(&desc.Description)
-                .trim_end_matches('\0')
-                .to_owned()
-        }),
+        gpu,
+        arch,
         vendor_id: adapter.as_ref().map(|desc| desc.VendorId),
         vram_bytes: adapter.map(|desc| desc.DedicatedVideoMemory),
         display_width,
@@ -149,6 +202,7 @@ pub fn detect() -> Hardware {
 pub fn detect() -> Hardware {
     Hardware {
         gpu: None,
+        arch: "unknown".into(),
         vendor_id: None,
         vram_bytes: None,
         display_width: None,
@@ -161,6 +215,25 @@ pub fn detect() -> Hardware {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adapter_names_identify_only_known_families() {
+        for (name, arch) in [
+            ("GeForce RTX 2080 Ti", "turing"),
+            ("card0 NVIDIA GeForce RTX 3070 Laptop GPU", "ampere"),
+            ("NVIDIA GeForce RTX 4090", "ada"),
+            ("NVIDIA GeForce RTX 5090", "blackwell"),
+            ("AMD Radeon RX 6800 XT", "rdna2"),
+            ("AMD Radeon RX 7900 XTX", "rdna3"),
+            ("AMD Radeon RX 9070 XT", "rdna4"),
+            ("AMD Radeon RX 640", "unknown"),
+            ("Intel(R) Arc(TM) A770 Graphics", "arc"),
+            ("NVIDIA Titan RTX", "turing"),
+        ] {
+            assert_eq!(architecture(Some(name)), arch, "{name}");
+        }
+        assert_eq!(architecture(None), "unknown");
+    }
 
     #[test]
     fn auto_resolution_respects_display_aspect_and_console_budget() {
