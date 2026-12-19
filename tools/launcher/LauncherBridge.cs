@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -173,6 +173,7 @@ namespace LarpZhLauncher
                 args.Add("--");args.Add("-skipToIIS");
                 string runtimeExe = Paths.RuntimeExe(root);
                 if (track.Id == "morebetter") runtimeExe = MoreBetterZh.Ensure(root, plan.Env, NativeDownloadProgress);
+                if (track.Id == "vodka") runtimeExe = VodkaZh.Ensure(root, plan.Env, NativeDownloadProgress);
                 return new { root, exe=runtimeExe, args, env=plan.Env, game=_gameDir, data=plan.Env["LARP_DATA_DIR"] };
             }
             throw new ArgumentException("未知操作");
@@ -246,6 +247,12 @@ namespace LarpZhLauncher
                 {
                     var zhEnv = new Dictionary<string, string>();
                     string zhExe = MoreBetterZh.Ensure(arg, zhEnv, null);
+                    result = new { exe = zhExe, env = zhEnv };
+                }
+                else if (action == "vodka-zh")
+                {
+                    var zhEnv = new Dictionary<string, string>();
+                    string zhExe = VodkaZh.Ensure(arg, zhEnv, null);
                     result = new { exe = zhExe, env = zhEnv };
                 }
                 else
