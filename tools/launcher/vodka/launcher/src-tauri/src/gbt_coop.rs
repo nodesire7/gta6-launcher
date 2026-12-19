@@ -86,7 +86,10 @@ impl Mods {
         };
         let (default_dir, can_use_private) = match track {
             "vodka" => {
-                ensure!(target.eq_ignore_ascii_case("vodka.exe"), "VODKA 线路的运行程序与启动计划不匹配");
+                ensure!(
+                    target.eq_ignore_ascii_case("vodka.exe") || target.eq_ignore_ascii_case("vodka-zh.exe"),
+                    "VODKA 线路的运行程序与启动计划不匹配"
+                );
                 let extra = child_env(cmd, "LARP_MODS_DIR").map(PathBuf::from);
                 let has_extra = extra.is_some();
                 if let Some(path) = extra { add(if path.is_absolute() { path } else { cmd.get_current_dir().unwrap_or(bin).join(path) }); }

@@ -1,0 +1,593 @@
+, from the next start	，下次启动时生效
+0.1% low	0.1% 低帧
+1 level down	降低 1 级
+1% low	1% 低帧
+2 levels down	降低 2 级
+4000 nits	4000 尼特
+; Settings whose effect was read in the title's code.\n	; 已从游戏本体代码中确认效果的设置。\n
+; Untested: settings the title reads whose effect on this host is not known. Quality levels:\n; low, medium, high, ultra.\n	; 未测试：游戏会读取、但在此主机上的效果尚不明确的设置。质量等级：\n; 低、中、高、极致。\n
+A steady lower limit can feel smoother than a higher frame rate that jumps around.	稳定较低的帧率上限，可能比忽高忽低的更高帧率更顺滑。
+Accessory texture limit	配饰纹理上限
+Active	已启用
+Adds frames for smoother motion. Needs DLSS, FSR or XeSS upscaling. It adds input delay, so turn it on when the game already runs at 40 FPS or more.	插入额外帧，让动态更流畅。需要 DLSS、FSR 或 XeSS 超分辨率。它会增加输入延迟，因此建议在游戏本身已达到 40 FPS 或以上时开启。
+Adjusts the level of detail the game chooses for vehicles.	调整游戏为载具选择的细节级别。
+Advanced	高级
+After a restart	重启后生效
+Aim	瞄准
+Aim and speed vignette	瞄准与高速暗角
+Aim from vehicle	在载具上瞄准
+Aim sensitivity	瞄准灵敏度
+Aircraft	飞机
+Also accelerates with keyboard vehicle controls.	使用键盘载具控制时也会加速。
+Also brakes with keyboard vehicle controls.	使用键盘载具控制时也会刹车。
+Also changes items inside the weapon wheel. Requires Extra PC keys.	也会切换武器轮盘内的物品。需要开启“额外 PC 按键”。
+Also fires from a car.	在载具内时用于开火。
+Also moves left in menus.	在菜单中也会向左移动。
+Also steers.	同时用于转向。
+Alt+Enter switches between them while you play.	游戏中按 Alt+Enter 可在这些模式间切换。
+Always	始终
+Applies	生效时机
+Asynchronous compute	异步计算
+Auto	自动
+Auto warns you when VRAM, memory or shader compilation lowers your FPS. Always shows what is holding your FPS back at the top of the screen.	自动：显存、内存不足或着色器编译拖低 FPS 时提醒你。始终：在屏幕顶部常驻显示当前拖慢 FPS 的原因。
+Auto-sprint	自动冲刺
+Balanced	平衡
+Below 100% also lowers the top turn speed.	低于 100% 时，还会降低最大转动速度。
+Below 100% also reduces movement speed and steering at full tilt.	低于 100% 时，还会降低推到底时的移动速度和转向速度。
+Bindings	绑定
+Black level	黑电平
+Blurs fast movement.	让快速运动产生模糊。
+Blurs whatever is outside the camera's focus, mostly in cutscenes.	模糊焦点以外的画面，主要出现在过场动画中。
+Boost	加速
+Borderless	无边框
+Bottom left	左下
+Bottom right	右下
+Brightness and HDR	亮度与 HDR
+Brightness of the HUD, the menus and these overlays.	HUD、菜单和这些叠加层的亮度。
+Brings back missing rain in free roam. Missions and cutscenes keep their own rain.	恢复自由模式中缺失的降雨。任务和过场动画仍使用各自的降雨。
+Building texture distance	建筑纹理距离
+Busiest thread	最繁忙线程
+Button icons	按键图标
+CAS	CAS
+CPU is the limit	CPU 是瓶颈
+Camera	镜头
+Camera auto-center	镜头自动回正
+Cancel	取消
+Change	更改
+Character texture limit	角色纹理上限
+Choose which corner of the screen shows F9.	选择 F9 显示在屏幕的哪个角落。
+Clear	清除
+Click	点按摇杆
+Click the key, then press the new one. Esc cancels.	点击按键，然后按下新键。按 Esc 取消。
+Close	关闭
+Close background apps	关闭后台应用
+Close background apps. Lower graphics won't help	关闭后台应用。降低画质无济于事
+Combat	战斗
+Console settings that were never tested on PC. Some do nothing, and some can break the picture.	从未在 PC 上测试过的控制台设置。有些不起作用，有些可能破坏画面。
+Controller	控制器
+Controls	控制
+Copied per frame	每帧复制
+Copies	复制
+Could not save settings.ini. Check file access and try again.	无法保存 settings.ini。请检查文件访问权限后重试。
+Could not save the change to bindings.ini.	无法保存对 bindings.ini 的更改。
+Crouch	蹲伏
+D-pad left	十字键左
+DLSS	DLSS
+DLSS 5 lighting for RTX GPUs. Needs Windows and an upscaler. Uses a lot of GPU power and VRAM. Download the runtimes on the launcher's System page first.	面向 RTX 显卡的 DLSS 5 光照技术。需要 Windows 和超分。会消耗大量 GPU 性能和显存。请先在启动器的“系统”页面下载运行时。
+DLSS works on RTX 40 and 50. On RTX 20 and 30 it needs Unlock frame generation or DLSS INT8 in the launcher. FSR and XeSS give 2x on NVIDIA and AMD GPUs. XeSS applies after a restart.	DLSS 适用于 RTX 40 和 50 系列。在 RTX 20 和 30 系列上，需要在启动器中开启“解锁帧生成”或 DLSS INT8。FSR 和 XeSS 在 NVIDIA 和 AMD 显卡上均可提供 2 倍帧生成。XeSS 重启后生效。
+Damage models	损伤模型
+Dark screen edges	屏幕暗边
+Darkens the borders of the picture. If the edges look blocky with this off, turn it back on.	压暗画面边缘。如果关闭后边缘出现块状瑕疵，请重新开启。
+Darkens the corners of the screen.	压暗屏幕四角。
+Darkens the corners while you aim or drive fast.	在瞄准或高速行驶时压暗屏幕四角。
+Decals	贴花
+Decoration texture resolution	装饰物纹理分辨率
+Default	默认
+Defaults	默认设置
+Delete	Delete
+Depth of field	景深
+Desired frame rate	目标帧率
+Detail	细节
+Detailed model texture distance	高细节模型纹理距离
+Dismiss	忽略
+Display	显示
+Display mode	显示模式
+Distant model textures	远景模型纹理
+Distant stand-ins	远景替代图像
+Dive	下潜
+Dive underwater	下潜到水下
+Divides tree surfaces into smaller shapes for finer detail.	将树木表面细分为更小的形状，以获得更精细的细节。
+Down	下
+Draw distance	绘制距离
+Driving	驾驶
+Effects	特效
+Engine graphics preset	引擎图形预设
+Engine overrides	引擎覆盖
+Engine sharpening	引擎锐化
+Engine texture quality	引擎纹理质量
+Enter / Exit vehicle	进入 / 离开载具
+Environment	环境变量
+Esc	Esc
+Experimental	实验性
+Experimental. Shifts each frame to your latest aim. Needs an RTX GPU and an upscaler. Works with DLSS frame generation or with frame generation off.	实验功能。根据你最新的瞄准方向偏移每一帧画面。需要 RTX 显卡和超分。可与 DLSS 帧生成搭配使用，也可在关闭帧生成时使用。
+Extra PC keys	额外 PC 按键
+Extra tree geometry	额外树木几何细节
+F10 has no higher frame rate limit	F10 中没有更高的帧率上限
+FSR	FSR
+Far model textures, level 1	远景模型纹理，1 级
+Far model textures, level 2	远景模型纹理，2 级
+Far model textures, level 3	远景模型纹理，3 级
+Far model textures, level 4	远景模型纹理，4 级
+Fewer moving and parked vehicles take load off the CPU in busy areas.	减少行驶中和停放的载具数量，可减轻繁忙区域对 CPU 的负担。
+Fewer pedestrians take load off the CPU in busy areas.	减少行人数量，可减轻繁忙区域对 CPU 的负担。
+Fire	开火
+First-person field of view	第一人称视野
+First-person view	第一人称视角
+Focus	专注
+Fog and light shafts	雾与光束
+Fog lighting	雾效光照
+For land vehicles with keyboard vehicle controls.	使用键盘载具控制时用于陆地载具。
+Frame Warp reach	帧扭曲幅度
+Frame gen	帧生成
+Frame generation	帧生成
+Frame generation does not support this game build.	帧生成不支持此游戏版本。
+Frame generation is not running.	帧生成未运行。
+Frame generation type	帧生成类型
+Frame rate limit	帧率上限
+Full	完整
+Fur	皮毛
+GPU is the limit	GPU 是瓶颈
+Game	游戏
+Gamma	伽马
+Generating now	当前生成
+Geometry	几何
+Global illumination	全局光照
+Graphics	图形
+Grass distance	草地距离
+Grass shadows	草地阴影
+HDR	HDR
+HUD brightness	HUD 亮度
+Hair memory budget	头发内存预算
+Hair movement	头发动态
+Half	一半
+Handbrake	手刹
+Headlights	车灯
+Heat haze	热浪扭曲
+Height of the reflection on water, in pixels.	水面反射的高度（像素）。
+Hide	隐藏
+High	高
+High-detail material distance	高细节材质距离
+High-detail vehicles	高细节载具
+Higher values look darker.	数值越高，画面越暗。
+Highest texture quality allowed for people's accessories.	人物配饰允许使用的最高纹理质量。
+Highest texture quality allowed for people.	人物允许使用的最高纹理质量。
+Highest texture quality allowed for vehicles.	载具允许使用的最高纹理质量。
+Highest texture quality allowed for weapons.	武器允许使用的最高纹理质量。
+Hold	按住摇杆
+Hold A	按住 A
+Hold it and press the Jump / Climb key to change the camera.	按住它并按“跳跃 / 攀爬”键可切换镜头。
+Hold it, then pick with the mouse.	按住后，用鼠标选择。
+Hold to move the right stick with the mouse.	按住后可用鼠标移动右摇杆。
+Hold while moving to use the selected sprint input.	移动时按住，以使用所选的冲刺输入方式。
+Horn	喇叭
+How far away building textures keep their detail.	建筑纹理保持细节的距离。
+How far away grass keeps its detail.	草地保持细节的距离。
+How far away object textures keep their detail.	物体纹理保持细节的距离。
+How far away objects and grass keep their detail. Below 100%, the game also hides more small objects.	物体和草地能保持细节的距离。低于 100% 时，游戏还会隐藏更多小型物体。
+How far away objects keep their detail.	物体保持细节的距离。
+How far away textures keep their detail on high-detail models without a parent model.	没有父模型的高细节模型上的纹理保持细节的距离。
+How far away textures keep their detail on the first level of far models.	远景模型第 1 级上的纹理保持细节的距离。
+How far away textures keep their detail on the fourth level of far models.	远景模型第 4 级上的纹理保持细节的距离。
+How far away textures keep their detail on the second level of far models.	远景模型第 2 级上的纹理保持细节的距离。
+How far away textures keep their detail on the third level of far models.	远景模型第 3 级上的纹理保持细节的距离。
+How far away textures keep their detail.	纹理保持细节的距离。
+How far away textures on distant models keep their detail.	远处模型上的纹理保持细节的距离。
+How far away textures on high-detail materials keep their detail.	高细节材质上的纹理保持细节的距离。
+How far away textures on high-detail models keep their detail.	高细节模型上的纹理保持细节的距离。
+How far away textures on low-detail materials keep their detail.	低细节材质上的纹理保持细节的距离。
+How far away textures on medium-detail materials keep their detail.	中细节材质上的纹理保持细节的距离。
+How finely the game divides surfaces into smaller shapes.	游戏将表面细分为更小形状的精细程度。
+How finely the game divides the water surface into shapes.	游戏将水面细分为几何形状的精细程度。
+How many display refreshes each frame lasts. Only sets the frame rate when the game's limit is zero.	每一帧持续多少个显示器刷新周期。仅当游戏的帧率上限为 0 时才会设定帧率。
+How many samples the game takes from the screen for reflections and shading where light is blocked.	在计算反射和光线被遮挡处的着色时，游戏从屏幕采集的采样数量。
+How many textures can switch to a higher level of detail in one frame.	单帧内可切换到更高细节层级的纹理数量。
+How many vehicles can appear in high detail at once.	同时以高细节显示的载具数量。
+How much GPU memory the game sets aside for hair.	游戏为头发预留的 GPU 内存大小。
+How strong the blur is.	模糊的强度。
+How the optional Auto-sprint key works while you move. Match your controller layout in the game.	移动时，可选的自动冲刺键如何工作。请与游戏中选择的手柄布局保持一致。
+How wide the view is, measured horizontally at 16:9. Zoom still works.	视野的宽度，按 16:9 画幅水平计算。缩放仍可使用。
+Image quality	图像质量
+In progress	进行中
+Input age	输入延迟
+Interact	互动
+Invert Y axis	反转 Y 轴
+Jump / Climb	跳跃 / 攀爬
+Keeps on-foot controls in step with the controller layout chosen in the game.	让步行操控与游戏中选择的手柄布局保持同步。
+Key binding	按键绑定
+Key bindings	按键绑定
+Keyboard	键盘
+Keyboard and mouse controls are off.	键盘和鼠标控制已关闭。
+Keyboard vehicle controls	键盘载具控制
+Keys	按键
+LB	LB
+LS	LS
+LT	LT
+Landing gear	起落架
+Left	左
+Left stick response	左摇杆响应
+Left stick sensitivity	左摇杆灵敏度
+Lens flare resolution	镜头光晕分辨率
+Lets objects cast long shadows.	允许物体投射长阴影。
+Lets particles cast shadows.	允许粒子投射阴影。
+Lets see-through surfaces tint their shadows.	允许半透明表面为其阴影染色。
+Lets the GPU shade different parts of the picture at different levels of detail.	允许 GPU 以不同细节级别对画面不同区域着色。
+Lets the game send calculations to a separate GPU queue.	允许游戏将计算任务发送到单独的 GPU 队列。
+Lets the game use separate queues for data transfers.	允许游戏使用单独的队列传输数据。
+Light through thin surfaces	薄表面透光
+Light under the skin	皮肤下的光线
+Lighting	光照
+Lighting and fog	光照与雾效
+Linear	线性
+Local light shadows	局部光源阴影
+Long shadows	长阴影
+Longest, last minute	最近一分钟最长帧
+Look behind	向后看
+Low	低
+Low-detail material distance	低细节材质距离
+Lower it for deeper blacks. Raise it if dark areas lose detail.	调低可让黑色更深。若暗部丢失细节，请调高。
+Lower modes render fewer pixels for more FPS. Native renders at full resolution.	档位越低，渲染的像素越少，FPS 越高。原生以完整分辨率渲染。
+Lower the nose. Bind both pitch directions to use them.	降低机头。需同时绑定两个俯仰方向才能生效。
+Lower the texture quality or upscaling mode	降低纹理质量或调低超分模式
+Lower the upscaling mode	调低超分模式
+Lower this first if you run out of VRAM. Each step down halves the resolution of streamed textures.	显存不足时优先调低此项。每降低一档，流式加载纹理的分辨率减半。
+Lower values reduce GPU work and soften fine detail. Your display resolution stays the same.	数值越低，GPU 工作量越小，细节也会更柔和。显示分辨率保持不变。
+Lower values show more of the game behind F9, F10 and notices. Text stays solid.	数值越低，F9、F10 和提示背后透出的游戏画面越多。文字保持不透明。
+Makes the game react faster to your input. Boost also keeps the GPU clock high, which uses more power.	让游戏更快响应你的输入。加速模式还会让 GPU 保持高频，从而增加功耗。
+Map	地图
+Match controller layout	匹配手柄布局
+Medium	中
+Medium-detail material distance	中细节材质距离
+Menu	菜单
+Minigames	小游戏
+Mirrors	镜子
+Motion blur	运动模糊
+Motion blur limit	运动模糊长度上限
+Motion blur strength	运动模糊强度
+Mouse	鼠标
+Mouse and keyboard reset.	鼠标与键盘设置已重置。
+Mouse as right stick	鼠标模拟右摇杆
+Mouse speed in the weapon wheel and while the mouse moves the right stick.	在武器轮盘中，以及用鼠标移动右摇杆时的鼠标速度。
+Move	移动
+Move backward	向后移动
+Move forward	向前移动
+Move left	向左移动
+Move right	向右移动
+Moving the mouse up looks down.	向上移动鼠标时向下看。
+NIS	NIS
+NVIDIA Reflex	NVIDIA Reflex
+NVIDIA only	仅限 NVIDIA
+Native	原生
+Negative values sharpen textures and positive values soften them.	负值使纹理更锐利，正值使纹理更柔和。
+Neural Rendering	神经渲染
+Neural Rendering resolution	神经渲染分辨率
+Next start	下次启动
+Next tab	下一标签页
+No part of the game is known to read this extra sharpening strength.	未发现游戏的任何部分会读取此附加锐化强度。
+No part of the game is known to read this graphics preset number.	未发现游戏的任何部分会读取此图形预设编号。
+No part of the game is known to read this second frame rate setting.	未发现游戏的任何部分会读取此第二项帧率设置。
+No part of the game is known to read this texture quality setting.	未发现游戏的任何部分会读取此纹理质量设置。
+None	无
+Not in this session	本次运行不可用
+Not installed	未安装
+Not running	未运行
+Now	立即生效
+Now, the picture resets once	立即生效，画面会重置一次
+Object distance	物体距离
+Object texture distance	物体纹理距离
+Objects smaller than this are hidden, so lower values keep more objects visible.	小于此值的物体会被隐藏，因此数值越低，可见物体越多。
+Off	关闭
+On	开启
+On RTX 40, 3x and 4x need Unlock frame generation in the launcher and a restart.	在 RTX 40 上，3 倍和 4 倍需要先在启动器中开启“解锁帧生成”并重启。
+On foot	步行
+On-screen reflections on water	屏幕空间水面反射
+On-screen sun shadows	屏幕空间太阳阴影
+Original	原版
+Other	其他
+Overall brightness in HDR.	HDR 下的整体亮度。
+Overlay opacity	叠加层不透明度
+Overlays	叠加层
+PC-style controls for driving and flying. Press F5 to temporarily use on-foot controls.	驾驶和飞行时使用 PC 风格操控。按 F5 可临时改用步行操控。
+Particle shadows	粒子阴影
+Particles	粒子
+Pause menu	暂停菜单
+Peak brightness	峰值亮度
+Pedestrian density	行人密度
+Performance	性能
+Performance alerts	性能警报
+Performance alerts dismissed until you restart the game.	已忽略性能警报，直到重启游戏。
+Performance overlay position	性能叠加层位置
+Performance overlay size	性能叠加层大小
+Phone	手机
+Phone and menus	手机与菜单
+Picture brightness	画面亮度
+Pipelines	管线
+Pitch back	机头上仰
+Pitch forward	机头下俯
+PlayStation	PlayStation
+Preparing shaders	正在准备着色器
+Press a key	请按一个键
+Press a key or Mouse1 to Mouse5.	请按一个键，或 Mouse1 至 Mouse5。
+Press again to reset	再按一次以重置
+Press both sticks at once with one key.	用一个按键同时按下左右摇杆。
+Quadratic	二次方
+Quadratic gives finer control near the center of the stick.	二次方可让摇杆中心附近的操控更精细。
+Quality	质量
+Quality of effects such as fog and shafts of light.	雾和光束等效果的质量。
+Quality of light passing through leaves, cloth and other thin surfaces.	光线穿过树叶、布料等薄表面的质量。
+Quality of light scattered just below surfaces such as skin.	皮肤等表面下方浅层散射光线的质量。
+Quality of light that bounces off surfaces.	光线经表面反弹后的质量。
+Quality of lighting and other effects that change with the time of day.	随一天中时间变化的光照及其他效果的质量。
+Quality of markings applied to surfaces.	附着在表面的标记的质量。
+Quality of particles such as smoke, sparks and dust.	烟雾、火花和尘埃等粒子的质量。
+Quality of ray-traced shadows cast by nearby lights.	附近光源投射的光线追踪阴影质量。
+Quality of ray-traced shadows cast by the sun.	由太阳投射的光线追踪阴影质量。
+Quality of reflections in mirrors.	镜面反射的质量。
+Quality of reflections.	反射的质量。
+Quality of shadows calculated from the height of the terrain.	根据地形高度计算的阴影质量。
+Quality of shadows cast by grass.	草地投射的阴影质量。
+Quality of shadows cast by nearby lights.	附近光源投射的阴影质量。
+Quality of shadows cast by see-through surfaces.	半透明表面投射的阴影质量。
+Quality of sun shadows calculated from what is visible on screen.	根据屏幕内可见内容计算的太阳阴影质量。
+Quality of surfaces that change shape, such as snow, mud and sand.	雪、泥和沙等会改变形状的表面的质量。
+Quality of texture loading as you move through the world.	在世界中移动时纹理加载的质量。
+Quality of the depth effect that makes flat textures look uneven.	让平面纹理看起来凹凸不平的深度效果质量。
+Quality of the flat images that stand in for distant objects.	用于替代远处物体的平面图像质量。
+Quality of the fur the game draws.	游戏绘制的皮毛质量。
+Quality of the hair simulation.	头发模拟的质量。
+Quality of the lighting in fog and other effects in the air.	雾和空气中其他效果的光照质量。
+Quality of the lighting in the scene.	场景光照的质量。
+Quality of the lighting on water.	水面光照的质量。
+Quality of the soft edges of shadows.	阴影柔和边缘的质量。
+Quality of the structures the game uses to trace rays through the scene.	游戏用于在场景中追踪光线的结构质量。
+Quality of the sun's shadows.	太阳阴影的质量。
+Quality of the trees in the scene.	场景中树木的质量。
+Quality of the water in the scene.	场景中水体的质量。
+Quality of the water simulation.	水体模拟的质量。
+Quality of waves on the surface of the water.	水面波浪的质量。
+Quarter	四分之一
+Quick navigation	快速导航
+Quick throw / Detonate	快速投掷 / 引爆
+RAM	内存
+RB	RB
+RCAS	RCAS
+RCAS and NIS work with DLSS and FSR. CAS needs DLSS.	RCAS 和 NIS 可搭配 DLSS 和 FSR 使用；CAS 需要 DLSS。
+RS	RS
+RT	RT
+Rain fix	降雨修复
+Raise it for crisper detail. Too high adds bright halos around edges.	调高可让细节更清晰。过高会在边缘产生明亮的光晕。
+Raise the frame rate limit in F10	在 F10 中调高帧率上限
+Raise the nose. Bind both pitch directions to use them.	抬起机头。需同时绑定两个俯仰方向才能生效。
+Ray Reconstruction	光线重建
+Ray tracing	光线追踪
+Ray-traced distant lights	光线追踪远处光源
+Ray-traced local shadows	光线追踪局部阴影
+Ray-traced moving shadows	光线追踪动态阴影
+Ray-traced sun shadows	光线追踪太阳阴影
+Ray-tracing detail	光线追踪细节
+Readback	回读
+Ready now	当前就绪
+Rebuilds a sharp image from fewer pixels. TAAU is the game's own upscaler. DLSS needs an RTX GPU.	用更少的像素重建清晰画面。TAAU 是游戏自带的超分，DLSS 需要 RTX 显卡。
+Reflection and shading samples	反射与着色采样
+Reflections	反射
+Reflex Frame Warp	Reflex 帧扭曲
+Reload / Cancel	装填 / 取消
+Removes the resolution limit when tracing light through fog and similar effects.	移除光线穿过雾及类似效果时的分辨率限制。
+Render resolution when upscaling is TAAU.	超分模式为 TAAU 时的渲染分辨率。
+Render scale	渲染比例
+Rendering	渲染
+Requires Extra PC keys.	需要开启“额外 PC 按键”。
+Reset	重置
+Reset mouse and keyboard	重置鼠标和键盘
+Reset to default	恢复默认
+Resize the F10 menu and its text. The menu stays centered.	调整 F10 菜单及其文字的大小。菜单始终保持居中。
+Resolution	分辨率
+Resolution of decoration textures as a fraction of their full size.	装饰物纹理的分辨率，以其完整尺寸的比例表示。
+Resolution of lens flares as a fraction of the screen size.	镜头光晕的分辨率，以其占屏幕大小的比例表示。
+Restart required	需要重启
+Restores every mouse and keyboard setting and every key binding.	恢复所有鼠标与键盘设置以及全部按键绑定。
+Right	右
+Right stick down	右摇杆向下
+Right stick left	右摇杆向左
+Right stick response	右摇杆响应
+Right stick right	右摇杆向右
+Right stick sensitivity	右摇杆灵敏度
+Right stick up	右摇杆向上
+Runs	可运行
+Screen	屏幕
+Scroll wheel switches weapons	滚轮切换武器
+See-through shadows	半透明阴影
+Separate keys for actions that share one controller button, such as headlights, diving and quick throw.	为共用一个手柄按键的动作分配独立按键，例如车灯、下潜和快速投掷。
+Set this to your display's maximum brightness. Too high can turn highlights plain white.	设为显示器的最大亮度。过高会让高光变成纯白。
+Settings	设置
+Settings menu size	设置菜单大小
+Shadows and ray tracing	阴影与光线追踪
+Shared GPU memory is low	共享 GPU 内存不足
+Shared memory	共享内存
+Sharpening	锐化
+Sharpening filter	锐化滤镜
+Sharpness	锐度
+Shimmer above hot roads and engines.	在灼热的路面和引擎上方产生热浪闪烁。
+Shows damage to vehicles and objects.	显示载具和物体受到的损伤。
+Shows your character's view on foot and in vehicles. F7 switches views while you play. Requires game version 1.0.2.1.	以角色的第一人称视角显示步行和乘坐载具时的画面。游戏中按 F7 切换视角。需要游戏版本 1.0.2.1。
+Size of the F9 overlay. Large sizes shrink to fit your screen.	F9 叠加层的大小。设为较大值时，会自动缩小以适应屏幕。
+Small object cutoff	小物体剔除阈值
+Smooth map edges	平滑地图边缘
+Smoothness and response	流畅度与响应
+Smooths jagged edges by blending several frames. Set to 0 to turn it off.	通过融合多帧画面来平滑锯齿边缘。设为 0 可关闭。
+Snow, mud and sand	雪、泥与沙
+Soft shadows	柔和阴影
+Special ability	特殊能力
+Sprint	冲刺
+Sprint / Confirm	冲刺 / 确认
+Sprint input	冲刺输入方式
+Standalone model texture distance	独立模型纹理距离
+Streamed	流式加载
+Stutters should ease when this finishes	完成后卡顿应该会缓解
+Sun shadows	太阳阴影
+Surface depth	表面深度
+Surface detail	表面细节
+Surface waves	表面波浪
+Switch shoulder	切换左右肩视角
+Sync interval	同步间隔
+System memory is low	系统内存不足
+TAAU	TAAU
+Tab	Tab
+Take cover	寻找掩体
+Takes effect at once.	立即生效。
+Takes effect at once: the title makes its renderer's resources again.	立即生效：游戏会重新创建渲染器资源。
+Takes priority over quick throw while flying.	飞行时优先于快速投掷。
+Tap	连点 A
+Temporal anti-aliasing	时间抗锯齿
+Terrain shadows	地形阴影
+Texture detail bias	纹理细节偏移
+Texture distance	纹理距离
+Texture quality	纹理质量
+Texture streaming	纹理流式加载
+Texture upgrades per frame	每帧纹理升级数
+Textures	纹理
+Textures and distance	纹理与距离
+The [ and ] keys also change this while you play.	游戏中也可以按 [ 和 ] 键调整。
+The environment fixes this value.	此值由环境变量固定。
+The game may stutter or crash. Close background apps or free up disk space.	游戏可能卡顿或崩溃。请关闭后台应用或释放磁盘空间。
+The game may stutter or crash. Close background apps.	游戏可能卡顿或崩溃。请关闭后台应用。
+The game may stutter or show objects late until the shaders are ready.	在着色器准备完成之前，游戏可能卡顿或物体显示延迟。
+The game sets this once when it starts. Change it in the launcher before you play.	游戏在启动时设定一次。请在游玩前于启动器中更改。
+The longest streak the blur can make.	模糊能产生的最长拖影。
+The most Frame Warp can turn the view in one frame. Above 1.9° the screen edges can blur.	帧扭曲在单帧内最多能转动视角的幅度。超过 1.9° 时屏幕边缘可能变模糊。
+This action is unavailable.	此操作不可用。
+This game build cannot apply this setting.	此游戏版本无法应用该设置。
+Time of day	昼夜时段
+Tinted shadows	着色阴影
+Top left	左上
+Top right	右上
+Traffic density	车流密度
+Transfer queues	传输队列
+Trees	树木
+Turn left	向左转
+Turn off Neural Rendering or lower the texture quality	关闭神经渲染或降低纹理质量
+Turn off Neural Rendering or lower the upscaling mode	关闭神经渲染或调低超分模式
+Turn off Ray Reconstruction or lower the texture quality	关闭光线重建或降低纹理质量
+Turn on DLSS, FSR or XeSS upscaling, then restart the game.	请开启 DLSS、FSR 或 XeSS 超分辨率，然后重启游戏。
+Turn on DLSS, FSR or XeSS upscaling. Frame generation needs it.	请开启 DLSS、FSR 或 XeSS 超分辨率。帧生成需要开启超分。
+Turn on HDR in the Windows display settings first.	请先在 Windows 显示设置中开启 HDR。
+Turn on frame generation or lower the upscaling mode	开启帧生成或调低超分模式
+Turn on frame generation. Lower graphics won't help	开启帧生成。降低画质无济于事
+Turn on upscaling	开启超分
+Turn on upscaling or lower the texture quality	开启超分或降低纹理质量
+Turn on upscaling, then frame generation	开启超分，再开启帧生成
+Turn right	向右转
+Ultra	极致
+Ultra performance	极致性能
+Ultra quality	极致质量
+Unavailable	不可用
+Uncapped fog resolution	雾效分辨率无上限
+Up	上
+Upload	上传
+Upscaling	超分辨率
+Upscaling mode	超分模式
+Uses DLSS to clean up noise in ray-traced reflections and shadows. Uses more VRAM.	使用 DLSS 清除光线追踪反射和阴影中的噪点。会占用更多显存。
+Uses multiple samples per pixel to smooth edges on the map.	每像素使用多次采样来平滑地图边缘。
+Uses ray tracing for shadows cast by distant lights.	对远处光源投射的阴影使用光线追踪。
+Uses ray tracing for shadows of moving objects.	对移动物体的阴影使用光线追踪。
+Uses what is visible on screen to draw reflections on water.	利用屏幕中可见的内容绘制水面反射。
+VRAM	显存
+VRAM in use	已用显存
+VRAM is full	显存已满
+VRAM nearly full	显存即将耗尽
+Variable-rate shading	可变速率着色
+Vehicle detail bias	载具细节偏移
+Vehicle texture limit	载具纹理上限
+Vehicles	载具
+View	视图
+Vignette	暗角
+Warp GPU time	帧扭曲 GPU 时间
+Water	水体
+Water and reflections	水体与反射
+Water lighting	水面光照
+Water movement	水体运动
+Water reflection height	水面反射高度
+Water reflection width	水面反射宽度
+Water surface detail	水面细节
+Weapon texture limit	武器纹理上限
+Weapon wheel	武器轮盘
+Weapon wheel sensitivity	武器轮盘灵敏度
+When the vehicle camera moves back behind you. Auto waits 1.5 seconds after you move the mouse. Once active, press F8 to switch modes.	载具镜头何时回到你身后。自动：移动鼠标 1.5 秒后回正。启用后，按 F8 可切换模式。
+Which button icons the game shows.	游戏显示哪种按键图标。
+While aiming on foot. Requires Extra PC keys.	步行瞄准时可用。需要开启“额外 PC 按键”。
+Whole PC	整机
+Width of the reflection on water, in pixels.	水面反射的宽度（像素）。
+Windowed	窗口
+Windows budget	Windows 预算
+With upscaling on	开启超分后
+World, vehicles and people	世界、载具与人物
+Xbox	Xbox
+XeSS stays on until you restart the game. Auto then picks DLSS or FSR.	XeSS 会保持开启，直到你重启游戏。之后自动模式会选择 DLSS 或 FSR。
+bottom-left	左下
+bottom-right	右下
+real FPS	实际 FPS
+top-left	左上
+top-right	右上
+ultra performance	极致性能
+ultra quality	极致质量
+unknown binding	未知绑定
+unknown key binding	未知按键绑定
+unknown panel property	未知的面板属性
+ ({})	（{0}）	p
+ To use frame generation now, pick {}.	 如需立即使用帧生成，请选择 {0}。	p
+ Until then, {} keeps running.	 在此之前，{0} 会继续运行。	p
+ of {} GB	 / {0} GB	p
+ to {}×{}	 至 {0}×{1}	p
+ {} wins over it.	 {0} 优先于它。	p
+Auto ({})	自动（{0}）	p
+Capped at {} FPS	已限制为 {0} FPS	p
+DLSS INT8 supports up to {}x on this GPU.	DLSS INT8 在此 GPU 上最高支持 {0} 倍。	p
+DLSS supports up to {}x on this GPU and driver.	DLSS 在此 GPU 和驱动下最高支持 {0} 倍。	p
+FPS drops, stutters and blurry textures are likely. {}.	可能会出现掉帧、卡顿和纹理模糊。{0}。	p
+FSR supports up to {}x.	FSR 最高支持 {0} 倍。	p
+GPU {}% busy	GPU 占用 {0}%	p
+Limiter bar hidden. Press {} to show it again.	限制条已隐藏。按 {0} 可重新显示。	p
+Preparing shaders, {} left	正在准备着色器，剩余 {0}	p
+Shared GPU memory nearly full, {}	共享 GPU 内存即将耗尽，{0}	p
+System memory is low, {} GB left	系统内存不足，剩余 {0} GB	p
+Takes effect at the next start ({}).	下次启动时生效（{0}）。	p
+This run: {}	本次运行：{0}	p
+VRAM nearly full, {}	显存即将耗尽，{0}	p
+Values: {}. {}	可选值：{0}。{1}	p
+XeSS supports up to {}x on this GPU.	XeSS 在此 GPU 上最高支持 {0} 倍。	p
+XeSS was chosen when the game started. Restart the game to use {}.	游戏启动时选择了 XeSS。请重启游戏以使用 {0}。	p
+default, {} to {}	默认，{0} 至 {1}	p
+invalid step {}	无效的选项序号 {0}	p
+{} GB left	剩余 {0} GB	p
+{} The environment variable {} fixes this value.	{0} 环境变量 {1} 固定了此值。	p
+{} at {}x. {}	{0}（{1} 倍）。{2}	p
+{} building, {} queued	{0} 个正在构建，{1} 个排队中	p
+{} frame generation is not installed. Install it under System in the launcher, then restart the game.	未安装 {0} 帧生成。请在启动器的“系统”页面安装，然后重启游戏。	p
+{} is used until you restart the game. {}	在重启游戏之前会一直使用 {0}。{1}	p
+{} left	剩余 {0}	p
+{} loads only when the game starts. Restart the game to use it.	{0} 仅在游戏启动时加载。请重启游戏以使用它。	p
+{} needs an NVIDIA RTX GPU.	{0} 需要 NVIDIA RTX 显卡。	p
+{} nits	{0} 尼特	p
+{} of {} GB	{0} / {1} GB	p
+{} of {} pipelines ready	{0} / {1} 个管线已就绪	p
+{} ready	{0} 就绪	p
+{} saved.	{0}已保存。	p
+{} stopped after repeated errors. Restart the game to try it again.	{0} 在多次出错后已停止。请重启游戏后重试。	p
+{} then takes over.	之后由 {0} 接管。	p
+{} was not loaded when the game started. On RTX 20 and 30, turn on Unlock frame generation or DLSS INT8 in the launcher, then restart the game.	游戏启动时未加载 {0}。在 RTX 20 和 30 系列上，请在启动器中开启“解锁帧生成”或 DLSS INT8，然后重启游戏。	p
+{} {}x	{0} {1} 倍	p
+{}% busy	{0}% 占用	p
+{}, {}	{0}，{1}	p
+{}: {}{}	{0}：{1}{2}	p
+{}x maximum	最高 {0} 倍	p
+Frame time	帧时间
+Real frame time	实际帧时间

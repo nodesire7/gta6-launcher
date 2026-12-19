@@ -297,6 +297,8 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_XESS_FG",
     "LARP_MFG_UNLOCKER",
     "LARP_DLSS_PRESET",
+    "LARP_ZH_OVERLAY",
+    "LARP_LANGUAGE",
     "LARP_DLSS_INT8",
     "LARP_DLSS_INT8_DIR",
     "LARP_OWNED",
@@ -994,7 +996,7 @@ impl Runner {
                 cmd
             };
             for (key, value) in plan.env {
-                if !vodka || matches!(key.as_str(), "SDL_GAMECONTROLLERCONFIG" | "LARP_SDL_PATH" | "LARP_MNK" | "LARP_TRAINER" | "LARP_CONTROLS_INI" | "LARP_PROMPTS") { cmd.env(key,value); }
+                if !vodka || matches!(key.as_str(), "SDL_GAMECONTROLLERCONFIG" | "LARP_SDL_PATH" | "LARP_MNK" | "LARP_TRAINER" | "LARP_CONTROLS_INI" | "LARP_PROMPTS" | "LARP_ZH_OVERLAY" | "LARP_LANGUAGE") { cmd.env(key,value); }
             }
             (plan.root, cmd)
         } else {
