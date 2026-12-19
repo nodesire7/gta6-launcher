@@ -708,6 +708,7 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: '30', label: '30' },
     { value: '40', label: '40' },
     { value: '60', label: '60' },
+    { value: '120', label: '120' },
   ],
   upscaler: [
     { value: 'default', label: 'Auto' },
@@ -756,6 +757,11 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: '2', label: '2' },
   ],
   motion_blur: automaticSwitchOptions,
+}
+
+// VODKA v0.8.0 added the 120 FPS cap. Keep it out of older runtimes' options.
+export function frameRateOptions(supports120: boolean): SegmentedOption[] {
+  return segmentedTitleControls.frame_rate.filter(option => supports120 || option.value !== '120')
 }
 
 export function isBinarySwitchDef(def: Definition): boolean {
@@ -879,6 +885,10 @@ const renderScales = new Map([
   ['default', 0.5], ['native', 1], ['ultra quality', 0.77], ['quality', 2 / 3],
   ['balanced', 0.58], ['performance', 0.5], ['ultra performance', 1 / 3],
 ])
+
+export function defaultUpscalerMode(profile: string): string {
+  return profile === 'series-s' ? 'quality' : 'performance'
+}
 
 // Preview the requested size. F9 reports the actual dispatch after any backend fallback.
 export function renderDimensions(

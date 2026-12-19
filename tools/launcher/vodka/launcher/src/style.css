@@ -2951,3 +2951,27 @@ dd {
 .kb-sens-control .input.num {
   width: 86px;
 }
+
+/* VODKA v0.8.x VRAM estimate (ported model); advisory only. */
+.vram-fit-card {
+  margin: 0 0 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--ok);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.vram-fit-card.vram-fit-tight { border-left-color: var(--warn); }
+.vram-fit-card.vram-fit-over { border-left-color: var(--danger); }
+.vram-fit-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.vram-fit-head span { color: var(--fg-muted); font-size: 12.5px; }
+.vram-fit-reasons { color: var(--fg-muted); font-size: 12.5px; }
+.vram-fit-reasons p { margin: 0 0 3px; }
+.vram-fit-note { display: block; opacity: .78; }
+.vram-fit-details { font-size: 12.5px; color: var(--fg-muted); }
+.vram-fit-details ul { margin: 5px 0 0 18px; padding: 0; }
+.vram-fit-changes { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 0; font-size: 12.5px; }
+.vram-fit-actions { display: flex; flex-wrap: wrap; gap: 8px; }
