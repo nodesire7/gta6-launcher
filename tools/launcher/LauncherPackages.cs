@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -24,6 +24,7 @@ namespace LarpZhLauncher
             request.Method = "HEAD";
             request.AllowAutoRedirect = false;
             request.Timeout = 15000;
+            FastGithubAcceleration.Apply(request);
             string location;
             using (var response = (HttpWebResponse)request.GetResponse())
                 location = response.Headers["Location"];

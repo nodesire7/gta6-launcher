@@ -1,30 +1,22 @@
-**公开测试版 · 新增 VODKA RDNA 推荐 AMD 线路（v2.28.22）**
+**公开测试版 · GitHub 更新接入 FastGithub 优选 IP 加速（v2.28.23）**
 
-新增新线路 **VODKA RDNA**（https://github.com/VGLALALA/vodka-rdna）：这是把 VODKA 带到 AMD Radeon 的独立分支，官方压缩包为扁平布局（`vodka.exe`、`vodka-launcher.exe`、`play.ps1` 在根目录），已作为 AMD 推荐线路加入。
+为引用 GitHub release 的线路更新加入 **FastGithub 风格的开源加速功能**：不再只依赖公共代理前缀，而是在本进程内给 GitHub 官方直连选择更快的 IP。
 
-### 安装 / 更新
+### 做了什么
 
-- AMD 显卡的推荐线路改为 **VODKA RDNA**；原来的 `victory` / `larp-amd` 仍可在下拉列表中手动选择，NVIDIA 推荐的官方线路不变。
-- 从 release 的真实文件列表中选择精确的 **`vodka-rdna-win64.zip`**（不会误装 `vodka-nr-win64.zip`、Linux 包或更新包）。
-- 新版本选择最新的 **正式版**（发布列表里的预发布如 `v1.5.0-pre.1` 不会作为默认安装）；当前正式版为 **v1.4.2**。
-- 安装到 `<游戏启动器目录>\VODKA-RDNA`，从 `CHANGELOG.md` 读取版本；安装/更新解压后写入 `.gbt-track`。
-- 与已有 `VODKA`（skuza-oss）完全独立：`VodkaRuntime.Installed` 不会把 RDNA 根目录当成 VODKA，zh 运行时不套用到 RDNA。RDNA 的官方 `play.ps1` 会自己获取着色器/运行库并放在自己的目录。
+- 参考 FastGithub（https://github.com/creazyboyone/FastGithub ，MIT）的多 DNS 纯净解析 + IP TCP 时延测速 + 最短时延 IP 缓存思路：
+  - 并行向 FastGithub 的 fallback DNS（8.8.8.8 / 119.29.29.29 / 114.114.114.114，TCP）及系统 DNS 查询 `github.com`、`*.github.com`、`*.githubusercontent.com`（包含 release 跳转到的资产 CDN 域名）；
+  - 对各候选 IP 做 443 TCP 建连测速，保留时延最短的前 3 个，域名结果缓存 5 分钟；首次测速会并行进行，某个 DNS 或 IP 超时不影响其它候选；
+  - 通过仅监听 `127.0.0.1` 的按需 CONNECT 代理，让本启动器自己的 HTTPS 请求接到优选 IP；TLS 端到端直通、SNI/证书仍是原 GitHub 域名，**不修改系统 DNS / 系统代理 / 不安装 CA 证书**；
+  - 如果走优选 IP 失败，代理内部会退回普通域名连接；若检测到用户已配置系统代理，则不覆盖它。
+- 直接 GitHub 下载源显示为 **“GitHub 官方直连（FastGithub 优选 IP）”**。更新时仍会与现有 gh-proxy 等公共源并发测速，按结果选最快的可用源。
+- 接入范围：`Updater.GetBytes`、`Updater.Download`、`Updater.HeadStatus`、VODKA 运行时的 Range 下载和启动器 self-update 的 GitHub HEAD 请求；也就是 GitHub 上的 `amd` / `lowvram` / `morebetter` / `vodka` / `vodka-rdna` 等线路更新（含 release 元数据、资产下载和 VODKA runtime 更新）都会受益。自托管线路（nvidia LarpCity / victory）不经过这些 URL，不受影响。
+- 首次路由测速前预热 `github.com` 的候选，避免 FastGithub 首轮 DNS + 建连解析超过 4 秒测速窗口，导致官方直连被误判不可用。
 
-### 启动
+### 验证
 
-- `Play` 不再套用旧的 LaunchPlan 直接启动，改用 RDNA 官方文档的 **`play.ps1 -Game <游戏目录> -Console series-s|series-x`**：
-  - 由 PowerShell 运行，脚本负责 `LARP_FSR_PATH`、着色器/运行库下载、`vodka.exe run ... --execute --console ...`；
-  - 启动器只传入 `LARP_DATA_DIR`、启动器管理的 `LARP_CACHE_DIR`，以及输入绑定路径（`LARP_MNK_BINDINGS` 等）；
-  - 不把旧计划的 `LARP_DLSS_PATH`、`LARP_FRAME_RATE=60` 等残留环境带给 RDNA；
-  - `frame_rate` 采用本线路自己的设置值，在设置保存后通过 `LARP_FRAME_RATE` 传入官方脚本（否则 `play.ps1` 会用默认 60 覆盖 UI 设置）；
-  - `resolution` 继续由现有启动选项 `LARP_RESOLUTION` 传入；
-  - `Prepare Shaders` 指向 RDNA 的 `vodka.exe`，由它的 `prepare-shaders` 命令处理。
-- 不同线路的设置完全独立；RDNA 使用其官方的 v1.4.2 设置表（包含 `fsr_version`、20–120 帧率档位等），在「设置 → 图形」中帧率选项按 RDNA 自己的 choices 显示（含 45 / 120 等）。
-
-### 测试
-
-- 新增 `vodka_rdna_launch.py`：临时安装结构下验证识别、版本 v1.4.2、返回 PowerShell + 官方 `play.ps1` 参数、DATA/CACHE/绑定环境、无旧 LaunchPlan 残留环境、重复调用幂等、`shader-target` 指向 RDNA 的 `vodka.exe`。
-- 新增 `vodka_rdna_track_ui.py`：WebView 切换到 VODKA RDNA，验证其设置页显示 RDNA 自己的 45 帧选项。
-- 实际安装流程做过独立 profile 的端到端测试：从 GitHub 选择 `vodka-rdna-win64.zip` 正式版 v1.4.2，解压 19 个文件 → state 显示 installed/v1.4.2 → prepare 返回官方计划。
-- Rust 新增 `vodka_rdna_uses_its_own_settings_schema` 单测，确认 RDNA 设置表独立（有 `fsr_version`，且不会把它写进 VODKA v0.8.1 的设置）。
-- 本机为 NVIDIA，所以 **没有在 AMD 实机启动游戏测帧率**；官方 `play.ps1` 的参数/环境按仓库 README 与脚本内容核对，本机只完成了安装/识别/设置/准备计划的验证。
+- 新增 `tests/fastgithub_routes.py`（真实网络）：加载构建后的 helper，运行 `Updater.Routes()`，确认直连 GitHub 路由可用且带 FastGithub 标记（本机实测它成为测速胜出的源）。
+- 实测通过 `Updater.DownloadVerified` 下载 RDNA v1.4.2 资产 `vodka-rdna-win64.zip`（21,692,799 字节），走加速直连，SHA-256 校验通过；下载 + 路由测速合计约 6.3 秒。
+- 原始未加速测试中 GitHub 官方直连在 4 秒测速窗口内超时；加入解析预热/优选后直连成功进入竞争，实际 21MB 下载通过校验。
+- 版本 2.28.23 的 helper / Tauri release 构建、既有 Rust / Node / LAUNCHER 回归均重新执行。
+- 本功能只加速启动器自身的 GitHub 下载，不影响游戏内网络，也不修改系统设置。

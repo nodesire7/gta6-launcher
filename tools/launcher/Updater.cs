@@ -213,7 +213,7 @@ namespace LarpZhLauncher
         public static List<Endpoint> Endpoints(string customPrefix)
         {
             var list = new List<Endpoint>();
-            list.Add(new Endpoint { Name = "GitHub 官方直连", Prefix = "" });
+            list.Add(new Endpoint { Name = "GitHub 官方直连（FastGithub 优选 IP）", Prefix = "" });
             list.Add(new Endpoint { Name = "gh-proxy.com", Prefix = "https://gh-proxy.com/" });
             list.Add(new Endpoint { Name = "gh-proxy.org", Prefix = "https://gh-proxy.org/" });
             list.Add(new Endpoint { Name = "ghproxy.net", Prefix = "https://ghproxy.net/" });
@@ -239,6 +239,9 @@ namespace LarpZhLauncher
                 if (cachedRoutes != null && cachedProxy == proxy)
                     return new List<Endpoint>(cachedRoutes);
                 var routes = Endpoints(proxy);
+                // FastGithub's first clean-DNS + TCP latency pass takes longer
+                // than the 4s probe; do it once before racing the routes.
+                FastGithubAcceleration.Prewarm();
                 SpeedTest(routes, 4000);
                 // 4 秒太紧时（慢网）可能一个源都测不出来，再来一轮更宽的
                 bool anyOk = false;
@@ -686,6 +689,7 @@ namespace LarpZhLauncher
                 request.UserAgent = "larp-launcher/" + AppInfo.Version;
                 request.Timeout = timeoutMs;
                 request.AllowAutoRedirect = true;
+                FastGithubAcceleration.Apply(request);
                 using (var response = (HttpWebResponse)request.GetResponse()) return (int)response.StatusCode;
             }
             catch (Exception ex)
@@ -834,6 +838,7 @@ namespace LarpZhLauncher
             request.Timeout = timeoutMs;
             request.ReadWriteTimeout = timeoutMs;
             request.AllowAutoRedirect = true;
+            FastGithubAcceleration.Apply(request);
 
             Directory.CreateDirectory(Path.GetDirectoryName(file));
             using (var response = (HttpWebResponse)request.GetResponse())
@@ -993,6 +998,7 @@ namespace LarpZhLauncher
             request.Timeout = timeoutMs;
             request.ReadWriteTimeout = timeoutMs;
             request.AllowAutoRedirect = true;
+            FastGithubAcceleration.Apply(request);
             using (var response = (HttpWebResponse)request.GetResponse())
             using (Stream stream = response.GetResponseStream())
             using (var memory = new MemoryStream())
