@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -252,6 +252,7 @@ namespace LarpZhLauncher
                             request.Timeout = 40000;
                             request.ReadWriteTimeout = 45000;
                             request.AddRange(start, end);
+                            FastGithubAcceleration.Apply(request);
                             using (var response = (HttpWebResponse)request.GetResponse()) using (
                                 var stream = response.GetResponseStream())
                             {
