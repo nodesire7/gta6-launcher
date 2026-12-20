@@ -99,7 +99,7 @@ namespace LarpZhLauncher
                             // engine build records its own engine_commit, so compare the
                             // version written by More Better itself instead.
                             if (isInstalled && HasTag(track, stamp)) return "";
-                        } else if (track.Id != "vodka") {
+                        } else if (track.Id != "vodka" && track.Id != VodkaRdnaRuntime.Id) {
                             string commit = Updater.ReleaseCommit(route,track.Repo,release.Tag,15000);
                             if (!string.IsNullOrEmpty(commit)) {
                                 stamp = commit.Substring(0, Math.Min(7,commit.Length));

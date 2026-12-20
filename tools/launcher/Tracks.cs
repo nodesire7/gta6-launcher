@@ -253,6 +253,11 @@ namespace LarpZhLauncher
             },
             new TrackInfo
             {
+                Id = VodkaRdnaRuntime.Id, Project = "VODKA RDNA", Name = "VODKA RDNA（AMD）", Repo = VodkaRdnaRuntime.Repo,
+                Folder = "VODKA-RDNA", Targets = GpuVendor.Amd, Blurb = "VGLALALA/vodka-rdna"
+            },
+            new TrackInfo
+            {
                 Id = "victory", Project = "VIctory Bogdy", Name = "VIctory Bogdy（AMD）", Repo = "git.victorybogdy.com/victory-bogdy/victory-bogdy",
                 Folder = "Larp-Victory", Targets = GpuVendor.Amd, Blurb = "git.victorybogdy.com/victory-bogdy/victory-bogdy"
             },
@@ -287,7 +292,7 @@ namespace LarpZhLauncher
         /// <summary>按显卡品牌给默认线路：AMD → AMD 线，其它 → 官方线。</summary>
         public static TrackInfo Recommended(GpuInfo gpu)
         {
-            if (gpu != null && gpu.Vendor == GpuVendor.Amd) return ById("victory");
+            if (gpu != null && gpu.Vendor == GpuVendor.Amd) return ById(VodkaRdnaRuntime.Id);
             return ById("nvidia");
         }
 
@@ -345,6 +350,7 @@ namespace LarpZhLauncher
             foreach (string name in names) lower.Add(name.ToLowerInvariant());
 
             if (track.Id == "vodka") return names.FirstOrDefault(n => string.Equals(n, VodkaRuntime.Asset, StringComparison.OrdinalIgnoreCase));
+            if (track.Id == VodkaRdnaRuntime.Id) return names.FirstOrDefault(n => string.Equals(n, VodkaRdnaRuntime.Asset, StringComparison.OrdinalIgnoreCase));
             if (track.Id == "trainer")
             {
                 int i = lower.IndexOf("worldsmith.dll");

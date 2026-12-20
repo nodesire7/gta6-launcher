@@ -100,7 +100,7 @@ namespace LarpZhLauncher
             }
             if (action == "sync-components")
             {
-                if (!Tracks.All.Any(t => t.Id == arg && t.Id != "trainer" && t.Id != "vodka")) throw new ArgumentException("未知线路");
+                if (!Tracks.All.Any(t => t.Id == arg && t.Id != "trainer" && t.Id != "vodka" && t.Id != VodkaRdnaRuntime.Id)) throw new ArgumentException("未知线路");
                 var root = TrackRoot(Tracks.ById(arg));
                 if (Paths.IsLarpRoot(root)) foreach (bool ditto in new[] { false, true }) try { FrameComponents.Sync(root,ditto); } catch { }
                 return null;
@@ -164,6 +164,28 @@ namespace LarpZhLauncher
                 if (!SetConsoleMode(seriesS)) throw new IOException("无法保存主机模拟设置");
                 Paths.WriteConfig("track",arg);
                 Paths.SaveLarpRoot(root);
+                if (track.Id == VodkaRdnaRuntime.Id)
+                {
+                    if (!VodkaRdnaRuntime.Installed(root)) throw new IOException("VODKA RDNA 运行时未安装完整，请重新安装该线路");
+                    string rdnaData = SaveDirectory.Resolve(root, Paths.ConfigFile);
+                    string rdnaCache = Path.Combine(root, "cache");
+                    Directory.CreateDirectory(Path.Combine(root, "logs"));
+                    Directory.CreateDirectory(rdnaCache);
+                    // Match the parameters and environment contract of the official
+                    // VODKA RDNA play.ps1. The script itself fetches shaders/runtimes,
+                    // sets LARP_FSR_PATH and runs vodka.exe run <game> --execute --console.
+                    var rdnaEnv = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                        { "LARP_DATA_DIR", rdnaData }, { "LARP_CACHE_DIR", rdnaCache }
+                    };
+                    InputProfile.EnvironmentFor(root, rdnaEnv, _gameDir);
+                    string rdnaShell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+                    if (!File.Exists(rdnaShell)) throw new IOException("找不到 Windows PowerShell");
+                    var rdnaArgs = new List<string> {
+                        "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Path.Combine(root, "play.ps1"),
+                        "-Game", _gameDir, "-Console", seriesS ? "series-s" : "series-x"
+                    };
+                    return new { root, exe = rdnaShell, args = rdnaArgs, env = rdnaEnv, game = _gameDir, data = rdnaData };
+                }
                 GarageAddon.Sync(root);
                 var plan = LaunchPlan.Build(root,_gameDir,seriesS);
                 Directory.CreateDirectory(Path.Combine(root,"logs"));

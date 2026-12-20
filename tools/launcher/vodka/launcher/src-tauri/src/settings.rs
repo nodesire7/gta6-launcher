@@ -10,6 +10,8 @@ use serde::Serialize;
 
 #[path = "../../../crates/larp-game/src/settings.rs"]
 mod vodka;
+#[path = "vodka_rdna_settings.rs"]
+mod vodka_rdna;
 #[path = "morebetter_settings.rs"]
 mod morebetter;
 #[path = "larpcity_settings.rs"]
@@ -72,6 +74,27 @@ fn vodka_catalog() -> Vec<RawSetting> {
         .collect()
 }
 
+fn vodka_rdna_catalog() -> Vec<RawSetting> {
+    use vodka_rdna::{Page, Target};
+    vodka_rdna::SETTINGS
+        .iter()
+        .filter(|def| !def.ini_only())
+        .map(|def| RawSetting {
+            key: def.key,
+            label: def.label,
+            description: def.about,
+            choices: def
+                .choices
+                .iter()
+                .map(|choice| RawChoice { text: choice.text, value: choice.value })
+                .collect(),
+            default_detail: def.target.layer_default(),
+            advanced: def.page == Page::Untested,
+            launch_only: matches!(def.target, Target::OutputSize { .. }),
+        })
+        .collect()
+}
+
 fn larpcity_catalog() -> Vec<RawSetting> {
     use larpcity::{Page, Target};
     larpcity::SETTINGS
@@ -114,6 +137,7 @@ fn morebetter_catalog() -> Vec<RawSetting> {
 
 fn catalog(track: &str) -> Vec<RawSetting> {
     match track {
+        "vodka-rdna" => vodka_rdna_catalog(),
         MORE_BETTER => morebetter_catalog(),
         "nvidia" => larpcity_catalog(),
         _ => vodka_catalog(),
@@ -145,7 +169,7 @@ pub fn definitions_for(track: &str) -> Vec<Definition> {
 /// Output sizes offered by any supported track schema.
 pub fn resolution_choices() -> Vec<&'static str> {
     let mut out = Vec::new();
-    for track in ["vodka", MORE_BETTER, "nvidia"] {
+    for track in ["vodka", "vodka-rdna", MORE_BETTER, "nvidia"] {
         for def in catalog(track).iter().filter(|def| def.key == "resolution") {
             for choice in &def.choices {
                 if !out.contains(&choice.text) {
@@ -660,5 +684,26 @@ mod tests {
         assert_eq!(load(&data).unwrap()["motion_blur"], "off");
         // First load of a track with no store is seeded from the live file.
         assert_eq!(load_tracked(&base, &data, "amd").unwrap()["motion_blur"], "off");
+    }
+
+    #[test]
+    fn vodka_rdna_uses_its_own_settings_schema() {
+        let defs = definitions_for("vodka-rdna");
+        assert!(defs.iter().any(|def| def.key == "fsr_version"));
+        assert!(defs.iter().any(|def| def.key == "frame_rate"));
+        let out = rewrite_with(
+            &vodka_rdna_catalog(),
+            "",
+            &Values::from([("frame_rate".into(), "45".into())]),
+        )
+        .unwrap();
+        assert_eq!(parse_with(&vodka_rdna_catalog(), &out)["frame_rate"], "45");
+        // The VODKA v0.8.1 schema has no fsr_version setting; do not write it there.
+        assert!(rewrite_with(
+            &vodka_catalog(),
+            "",
+            &Values::from([("fsr_version".into(), "4".into())]),
+        )
+        .is_err());
     }
 }

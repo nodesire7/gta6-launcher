@@ -133,6 +133,7 @@ $cscArgs = @(
     $updaterSource,
     $tracksSource,
     (Join-Path $here "VodkaRuntime.cs"),
+    (Join-Path $here "VodkaRdnaRuntime.cs"),
     (Join-Path $here "VictoryRuntime.cs"),
     (Join-Path $here "MoreBetterZh.cs"),
     (Join-Path $here "VodkaZh.cs"),
