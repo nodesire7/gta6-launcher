@@ -476,7 +476,12 @@ namespace LarpZhLauncher
         /// <summary>“对齐最新”就是 feed 的第一条——不看稳定/预发布，不看 tag 格式。</summary>
         public static UpstreamRelease Newest(List<UpstreamRelease> list)
         {
-            return list == null || list.Count == 0 ? null : list[0];
+            if (list == null || list.Count == 0) return null;
+            // The RDNA fork publishes pre-releases; the recommended track follows
+            // its latest stable build, as its own launcher does.
+            if (string.Equals(list[0].Repo, VodkaRdnaRuntime.Repo, StringComparison.OrdinalIgnoreCase))
+                return NewestByFeed(list) ?? list[0];
+            return list[0];
         }
 
         /// <summary>最新一条里属于这张卡的构建：只要不是 Linux 的（Windows 上装 Linux 包没意义）。</summary>
@@ -752,6 +757,7 @@ namespace LarpZhLauncher
                 try { return File.ReadAllText(victoryMarker, Encoding.UTF8).Trim(); } catch { }
             }
             if (VodkaRuntime.Installed(larpRoot)) { channel = "VODKA"; return VodkaRuntime.Version(larpRoot); }
+            if (VodkaRdnaRuntime.Installed(larpRoot)) { channel = "VODKA RDNA"; return VodkaRdnaRuntime.Version(larpRoot); }
             string file = Path.Combine(larpRoot, "BUILD.txt");
             if (!File.Exists(file)) return "";
 

@@ -974,7 +974,7 @@ impl Runner {
         let mut active = self.active.lock().unwrap();
         ensure!(active.kind.is_none(), "An operation is already running");
         let mut config = config;
-        let (root, first) = if let Some(plan) = prepared {
+        let (root, mut first) = if let Some(plan) = prepared {
             config.paths.game_dir = plan.game;
             config.paths.larp_exe = plan.exe.clone();
             config.paths.data_dir = plan.data;
@@ -1013,6 +1013,19 @@ impl Runner {
         if kind == Kind::Play && track != "victory" {
             settings::reconcile(base, &config.paths.data_dir, track)?;
             settings::save_for(track, &config.paths.data_dir, &changes)?;
+            if track == "vodka-rdna" {
+                // play.ps1 sets LARP_FRAME_RATE to its default 60 unless it is
+                // already set. Pass the per-track settings value through so
+                // changing frame_rate in our UI is not overwritten by the CLI.
+                let values = settings::load_for(track, &config.paths.data_dir)?;
+                if let Some(rate) = values.get("frame_rate")
+                    && !rate.is_empty()
+                    && rate != settings::DEFAULT
+                    && rate.chars().all(|c| c.is_ascii_digit())
+                {
+                    first.env("LARP_FRAME_RATE", rate);
+                }
+            }
         }
         let logs = base.join("logs");
         fs::create_dir_all(&logs)?;

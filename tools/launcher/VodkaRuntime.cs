@@ -20,7 +20,8 @@ namespace LarpZhLauncher
 
         public static bool Installed(string root)
         {
-            return !string.IsNullOrEmpty(root) && File.Exists(Path.Combine(root, Exe)) &&
+            return !string.IsNullOrEmpty(root) && !VodkaRdnaRuntime.Installed(root) &&
+                   File.Exists(Path.Combine(root, Exe)) &&
                    !File.Exists(Path.Combine(root, "bin", AppInfo.LarpExe));
         }
 

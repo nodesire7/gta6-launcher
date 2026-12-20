@@ -1,30 +1,30 @@
-**公开测试版 · More Better 0.7 启动修复（v2.28.21）**
+**公开测试版 · 新增 VODKA RDNA 推荐 AMD 线路（v2.28.22）**
 
-修复反馈：More Better 0.7 通过本启动器启动时帧生成不生效、帧率只有约 30 FPS，而从 More Better 文件夹自带启动器启动就正常。
+新增新线路 **VODKA RDNA**（https://github.com/VGLALALA/vodka-rdna）：这是把 VODKA 带到 AMD Radeon 的独立分支，官方压缩包为扁平布局（`vodka.exe`、`vodka-launcher.exe`、`play.ps1` 在根目录），已作为 AMD 推荐线路加入。
 
-### 根因
+### 安装 / 更新
 
-More Better 0.7 的 `bin\launch.ps1` 是新的 Frontier 启动器。它会在启动前读取 `options.ini` / `settings.ini`，重建完整的 `LARP_*` 环境（当前版本有 100 多项），包括 `LARP_FG_BACKEND=streamline`、帧生成档位守卫、DLSS 预设、RT 与画质选项、GPU/内存运行时默认值等。
+- AMD 显卡的推荐线路改为 **VODKA RDNA**；原来的 `victory` / `larp-amd` 仍可在下拉列表中手动选择，NVIDIA 推荐的官方线路不变。
+- 从 release 的真实文件列表中选择精确的 **`vodka-rdna-win64.zip`**（不会误装 `vodka-nr-win64.zip`、Linux 包或更新包）。
+- 新版本选择最新的 **正式版**（发布列表里的预发布如 `v1.5.0-pre.1` 不会作为默认安装）；当前正式版为 **v1.4.2**。
+- 安装到 `<游戏启动器目录>\VODKA-RDNA`，从 `CHANGELOG.md` 读取版本；安装/更新解压后写入 `.gbt-track`。
+- 与已有 `VODKA`（skuza-oss）完全独立：`VodkaRuntime.Installed` 不会把 RDNA 根目录当成 VODKA，zh 运行时不套用到 RDNA。RDNA 的官方 `play.ps1` 会自己获取着色器/运行库并放在自己的目录。
 
-本启动器之前仍用为旧版 More Better 拼的固定启动计划：只设置少量路径和输入环境，没有设置 `LARP_FG_BACKEND` 等 0.7 新字段。当 `frame_generator=mvfg`（或相似的自动选择组合）时，引擎拿不到 Streamline 后端，帧生成不启动，于是只剩基础帧率。用官方脚本对同一份设置做无启动跟踪时，环境里确实有 `LARP_FG_BACKEND=streamline`；旧计划没有。
+### 启动
 
-### 修复
+- `Play` 不再套用旧的 LaunchPlan 直接启动，改用 RDNA 官方文档的 **`play.ps1 -Game <游戏目录> -Console series-s|series-x`**：
+  - 由 PowerShell 运行，脚本负责 `LARP_FSR_PATH`、着色器/运行库下载、`vodka.exe run ... --execute --console ...`；
+  - 启动器只传入 `LARP_DATA_DIR`、启动器管理的 `LARP_CACHE_DIR`，以及输入绑定路径（`LARP_MNK_BINDINGS` 等）；
+  - 不把旧计划的 `LARP_DLSS_PATH`、`LARP_FRAME_RATE=60` 等残留环境带给 RDNA；
+  - `frame_rate` 采用本线路自己的设置值，在设置保存后通过 `LARP_FRAME_RATE` 传入官方脚本（否则 `play.ps1` 会用默认 60 覆盖 UI 设置）；
+  - `resolution` 继续由现有启动选项 `LARP_RESOLUTION` 传入；
+  - `Prepare Shaders` 指向 RDNA 的 `vodka.exe`，由它的 `prepare-shaders` 命令处理。
+- 不同线路的设置完全独立；RDNA 使用其官方的 v1.4.2 设置表（包含 `fsr_version`、20–120 帧率档位等），在「设置 → 图形」中帧率选项按 RDNA 自己的 choices 显示（含 45 / 120 等）。
 
-- **More Better 0.7 的 Play 改为直接交给它自己的 `bin\launch.ps1`**：选项、`settings.ini`、帧生成守卫、运行时默认值全部由官方脚本决定，不再在启动器里重写/猜测。
-- 中文运行时放到官方脚本 `-Build bench` 使用的独立槽位 `bin\larp-bench.exe`（若该槽位已有官方文件则用 `larp-diag.exe` 槽位）；官方 `larp.exe` 逐字节不变。`-Build bench` 只换可执行文件，不改游戏参数或运行语义。
-- `-DataRoot` 指向启动器管理的存档/设置目录（目录名不是 `data` 时用启动器缓存里的目录连接）；`-ToolEnv` 只额外提供中文覆盖表、语言、输入配置路径（如自定义 `bindings.ini`）等启动器自有设置。
-- 启动前按官方格式写 `game-dir.txt`；Tauri 侧不再把 PowerShell 启动器当成游戏 exe 去做 NVIDIA profile 检查。
-- 若官方 0.7 结构不存在、两个 bench/diag 槽位都已被官方文件占用或准备失败，才回退旧的直接启动方式。
+### 测试
 
-### 线路启动入口核对
-
-- More Better 0.7：已改为官方 `bin\launch.ps1`（本版修改）。
-- VODKA：仍由 Tauri 的 `prepare_command` 设置环境并直接调用 `vodka.exe run ... --execute --console series-s/series-x`，与官方 v0.8.1 CLI 一致。
-- 官方 Larp（nvidia）/ AMD / 低配显存：仍使用各自的 `bin\larp.exe run ... --execute`；启动参数未用 More Better 的 0.7 字段覆盖。
-- Victory Bogdy：继续走官方 `PLAY_AMD.ps1` + `victory-amd.exe`（已有独立测试）。
-- 验证：新增 `morebetter07_frontier_launch.py`，用实际 More Better 0.7 文件隔离运行 `prepare`，断言返回官方 PowerShell 计划、中文槽位哈希、官方 `larp.exe` 未变、`-DataRoot`/`-ToolEnv` 和重复调用幂等；对官方脚本做无启动跟踪确认其最终环境包含 `LARP_FG_BACKEND=streamline` 和中文覆盖环境。
-- 仍没有在本机实际启动游戏跑帧率测量；修正依据是官方脚本与旧启动计划的环境差异及官方脚本的无启动跟踪结果。
-
-### 文件 / 校验
-
-- `GTA6-Launcher-v2.28.21.exe` — SHA-256 见 `SHA256SUMS.txt`。
+- 新增 `vodka_rdna_launch.py`：临时安装结构下验证识别、版本 v1.4.2、返回 PowerShell + 官方 `play.ps1` 参数、DATA/CACHE/绑定环境、无旧 LaunchPlan 残留环境、重复调用幂等、`shader-target` 指向 RDNA 的 `vodka.exe`。
+- 新增 `vodka_rdna_track_ui.py`：WebView 切换到 VODKA RDNA，验证其设置页显示 RDNA 自己的 45 帧选项。
+- 实际安装流程做过独立 profile 的端到端测试：从 GitHub 选择 `vodka-rdna-win64.zip` 正式版 v1.4.2，解压 19 个文件 → state 显示 installed/v1.4.2 → prepare 返回官方计划。
+- Rust 新增 `vodka_rdna_uses_its_own_settings_schema` 单测，确认 RDNA 设置表独立（有 `fsr_version`，且不会把它写进 VODKA v0.8.1 的设置）。
+- 本机为 NVIDIA，所以 **没有在 AMD 实机启动游戏测帧率**；官方 `play.ps1` 的参数/环境按仓库 README 与脚本内容核对，本机只完成了安装/识别/设置/准备计划的验证。

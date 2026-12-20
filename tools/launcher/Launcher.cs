@@ -44,8 +44,8 @@ using System.Threading.Tasks;
 [assembly: AssemblyProduct("larp 简体中文整合包")]
 [assembly: AssemblyCompany("A-FEI-")]
 [assembly: AssemblyCopyright("GPL-3.0-or-later | 上游 github.com/larpcity/larp | 网盘 pan.gbtgame.me")]
-[assembly: AssemblyVersion("2.28.21.0")]
-[assembly: AssemblyFileVersion("2.28.21.0")]
+[assembly: AssemblyVersion("2.28.22.0")]
+[assembly: AssemblyFileVersion("2.28.22.0")]
 
 namespace LarpZhLauncher
 {
@@ -57,7 +57,7 @@ namespace LarpZhLauncher
         public const string NetDiskText = "pan.gbtgame.me";
         public const string Upstream = "https://github.com/larpcity/larp";
         public const string DocsUrl = "https://github.com/nodesire7/gta6-launcher/blob/main/zh-cn/README.md";
-        public const string Version = "2.28.21";
+        public const string Version = "2.28.22";
 
         /// <summary>这份汉化对齐的上游版本；运行时更新后文档可能滞后，界面上会提示。</summary>
         public const string LocalizedBaseline = "v1.1.11";
@@ -514,6 +514,7 @@ namespace LarpZhLauncher
         public static string TrackIdentity(string root)
         {
             if (!IsLarpRoot(root)) return null;
+            if (VodkaRdnaRuntime.Installed(root)) return VodkaRdnaRuntime.Id;
             if (VodkaRuntime.Installed(root)) return "vodka";
             try {
                 string marker = Path.Combine(root, ".gbt-track");
@@ -562,6 +563,7 @@ namespace LarpZhLauncher
 
         public static string RuntimeExe(string dir)
         {
+            if (VodkaRdnaRuntime.Installed(dir)) return Path.Combine(dir, VodkaRdnaRuntime.Exe);
             if (VodkaRuntime.Installed(dir)) return Path.Combine(dir, "vodka.exe");
             string victory = Path.Combine(dir, "victory-amd.exe");
             if (File.Exists(victory)) return victory;
@@ -2130,6 +2132,7 @@ namespace LarpZhLauncher
                 string current = Updater.MoreBetterVersion(root);
                 if (current.Length > 0) return current;
             }
+            if (track.Id == VodkaRdnaRuntime.Id) return VodkaRdnaRuntime.Version(root);
             string channel;
             return Updater.CurrentVersion(root, out channel);
         }
@@ -3325,21 +3328,24 @@ namespace LarpZhLauncher
                         UpstreamRelease newest = Updater.Newest(releases);
                         if (newest != null)
                         {
-                            string commit = Updater.ReleaseCommit(best, track.Repo, newest.Tag, 20000);
-                            if (track.Id == "vodka") newer = !HasTag(track, newest.Tag);
-                            else if (commit.Length > 0)
-                            {
-                                string shortCommit = commit.Length > 7 ? commit.Substring(0, 7) : commit;
-                                newer = !string.Equals(SeenTag(track.Repo), shortCommit, StringComparison.OrdinalIgnoreCase)
-                                    && !InstalledHasCommit(track, shortCommit);
-                                if (newer) RememberTag(track.Repo, shortCommit);
-                            }
+                            if (track.Id == "vodka" || track.Id == VodkaRdnaRuntime.Id) newer = !HasTag(track, newest.Tag);
                             else
                             {
-                                // 拿不到 commit 就退回比版本串
-                                newer = !string.Equals(SeenTag(track.Repo), newest.Tag, StringComparison.OrdinalIgnoreCase)
-                                    && !HasTag(track, newest.Tag);
-                                if (newer) RememberTag(track.Repo, newest.Tag);
+                                string commit = Updater.ReleaseCommit(best, track.Repo, newest.Tag, 20000);
+                                if (commit.Length > 0)
+                                {
+                                    string shortCommit = commit.Length > 7 ? commit.Substring(0, 7) : commit;
+                                    newer = !string.Equals(SeenTag(track.Repo), shortCommit, StringComparison.OrdinalIgnoreCase)
+                                        && !InstalledHasCommit(track, shortCommit);
+                                    if (newer) RememberTag(track.Repo, shortCommit);
+                                }
+                                else
+                                {
+                                    // 拿不到 commit 就退回比版本串
+                                    newer = !string.Equals(SeenTag(track.Repo), newest.Tag, StringComparison.OrdinalIgnoreCase)
+                                        && !HasTag(track, newest.Tag);
+                                    if (newer) RememberTag(track.Repo, newest.Tag);
+                                }
                             }
                         }
                     }
@@ -3407,6 +3413,7 @@ namespace LarpZhLauncher
             string root = TrackRoot(track);
             if (root == null || !Paths.IsLarpRoot(root)) return false;
             if (track.Id == "vodka") return string.Equals(VodkaRuntime.Version(root), tag, StringComparison.OrdinalIgnoreCase);
+            if (track.Id == VodkaRdnaRuntime.Id) return string.Equals(VodkaRdnaRuntime.Version(root), tag, StringComparison.OrdinalIgnoreCase);
             if (track.Id == "morebetter")
             {
                 string current = Updater.MoreBetterVersion(root);

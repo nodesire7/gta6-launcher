@@ -215,6 +215,14 @@ function usingForeignSettings(): boolean {
   return FOREIGN_SETTINGS_TRACKS.includes(trackState.track)
 }
 
+function trackFrameRateOptions(): ReturnType<typeof frameRateOptions> {
+  const def = definitions.get('frame_rate')
+  if (trackState.track === 'vodka-rdna' && def?.choices.length) {
+    return def.choices.map(choice => ({ value: choice, label: choice === 'default' ? 'Auto' : choice }))
+  }
+  return frameRateOptions(trackState.track === 'vodka' && vodkaAtLeast('v0.8.0'))
+}
+
 async function loadSettingsSchema(track: string): Promise<void> {
   try {
     const list = await invoke<Definition[]>('settings_definitions', { track })
@@ -1960,7 +1968,7 @@ function renderQuickGraphicsInner(): string {
       ${row(
         'FPS cap',
         'Highest frame rate the game runs at.',
-        renderSegmentedHtml('setting', 'frame_rate', settingValue('frame_rate'), frameRateOptions(trackState.track === 'vodka' && vodkaAtLeast('v0.8.0'))),
+        renderSegmentedHtml('setting', 'frame_rate', settingValue('frame_rate'), trackFrameRateOptions()),
       )}
     </div>
     ${renderXessBannerOnPlay()}
@@ -2102,7 +2110,7 @@ function renderTitleSettingRow(def: Definition): string {
     const segOptions = def.key === 'frame_generation'
       ? frameGenerationOptions()
       : def.key === 'frame_rate'
-        ? frameRateOptions(trackState.track === 'vodka' && vodkaAtLeast('v0.8.0'))
+        ? trackFrameRateOptions()
         : segmentedTitleControls[def.key]
     controlHtml = renderSegmentedHtml('setting', def.key, current, segOptions, dim.disabled)
   } else if (!foreign && titleSwitchOff[def.key]) {
