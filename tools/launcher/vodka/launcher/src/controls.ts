@@ -84,11 +84,12 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'console',
     label: 'Console Profile',
-    description: 'Series S uses less VRAM and hits 60 FPS more easily; Series X uses higher console presets.',
+    description: 'Series S saves VRAM. Series X adds detail. PS5 Pro maxes visuals (12 GB+ VRAM).',
     control: 'segmented',
     choices: [
       ['series-s', 'Series S'],
       ['series-x', 'Series X'],
+      ['ps5-pro', 'PS5 Pro'],
     ],
   },
   {
@@ -566,6 +567,10 @@ export const graphicsTabFields: string[] = [
   'console',
   'display_mode',
   'hdr',
+  'hdr_peak_brightness',
+  'hdr_black_level',
+  'hdr_brightness',
+  'hdr_paper_white',
   'resolution',
   'ultrawide',
   'allowTearing',
@@ -577,11 +582,24 @@ export const graphicsTabFields: string[] = [
   'first_person_fov',
   'perfOverlay',
   'panel_scale',
+  'perf_alerts',
+  'left_stick_sensitivity',
+  'left_stick_curve',
+  'right_stick_sensitivity',
+  'right_stick_curve',
   'hidePipelineBanner',
 ]
 
 /** DualSense options shown on the Controls page. */
 export const dualsenseFields: string[] = ['dsInput', 'dsTriggers', 'dsTriggerStrength', 'dsLightbar', 'dsHaptics']
+
+/** Per-stick response settings from VODKA v0.7.7+ (applied live). */
+export const stickFields: string[] = [
+  'left_stick_sensitivity',
+  'left_stick_curve',
+  'right_stick_sensitivity',
+  'right_stick_curve',
+]
 
 /** Post-processing & screen effect toggles shown under Graphics. */
 export const postfxFields: string[] = [
@@ -642,6 +660,15 @@ export const advancedOverrideFields: string[] = ['mfgUnlocker', 'ultimateEdition
 
 /** Friendly player-facing description overrides for common settings.ini fields. */
 export const friendlyDescriptions: Record<string, string> = {
+  hdr_peak_brightness: 'HDR 最高亮度（nit），按显示器峰值亮度设置；游戏默认 1000。',
+  hdr_black_level: 'HDR 黑位：越低黑色越深（0–100，游戏默认 50）。',
+  hdr_brightness: 'HDR 整体亮度（0–100，游戏默认 50），高光仍受最高亮度限制。',
+  hdr_paper_white: 'HDR 下 HUD、游戏菜单和 F9/F10 悬浮界面的白点亮度（nit，默认 150）。',
+  perf_alerts: '性能提醒：Auto 只在显存/内存/着色器编译影响帧率时提醒；Always 始终显示帧率限制来源；Off 关闭。F11 可隐藏提醒。',
+  left_stick_sensitivity: '左摇杆灵敏度：低于 100% 会降低移动与转向幅度。',
+  left_stick_curve: '左摇杆曲线：Quadratic 让小幅度操作更柔和，不影响推到最大。',
+  right_stick_sensitivity: '右摇杆灵敏度：低于 100% 时推满也会降低镜头转动速度。',
+  right_stick_curve: '右摇杆曲线：Quadratic 让小幅转动更柔和。',
   rain_fix: 'Auto follows the launcher toggle. On or Off overrides it and is saved by F10.',
   display_mode: 'Borderless fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed uses a standard movable frame. Alt+Enter toggles anytime.',
   hdr: 'HDR10 output (BT.2020 PQ). Requires Windows HDR enabled on an HDR display; falls back cleanly to SDR otherwise (applies on next launch).',
@@ -655,7 +682,7 @@ export const friendlyDescriptions: Record<string, string> = {
   frame_warp: 'Experimental. Adjusts the camera just before display without moving the HUD. Requires an NVIDIA RTX GPU, nvngx_latewarp.dll (install via Get Runtimes under System) and an active upscaler. Works without Frame Generation or with DLSS Frame Generation. FSR and XeSS Frame Generation are unsupported. Off by default.',
   frame_warp_reach: 'Limits how far Frame Warp can rotate each frame. The default of 1.9° matches the NGX single-pass gather kernel. Higher values may cause artifacts at the edges of the screen.',
   upscaler_sharpening: 'Post-upscale sharpening strength (HDR-safe AMD RCAS/CAS for DLSS, built-in RCAS for FSR).',
-  upscaler_sharpener: 'DLSS sharpening filter: RCAS prevents halos and damps RT grain (default); CAS adds extra micro-contrast pop.',
+  upscaler_sharpener: '锐化滤镜：RCAS（默认，抗振铃并抑制 RT 噪点）、CAS 或 NVIDIA NIS；CAS 仅 DLSS，NIS 支持 DLSS 与 FSR。',
   frame_generation: 'Inserts generated frames between rendered frames for smoother motion (FSR is 2×; XeSS is 2× on NVIDIA/AMD and up to 4× on Intel Arc).',
   frame_generator: 'DLSS uses NVIDIA Streamline (2×–4×); FSR works on any GPU (2×); XeSS runs at 2× on NVIDIA/AMD and 2×–4× on Intel Arc.',
   reflex: 'Reduces input latency, especially helpful with DLSS Frame Generation.',
@@ -697,7 +724,14 @@ export const automaticSwitchOptions: SegmentedOption[] = [
   { value: 'on', label: 'On' },
 ]
 
+const stickCurveOptions: SegmentedOption[] = [
+  { value: 'default', label: 'Linear', matches: ['default', 'linear'] },
+  { value: 'quadratic', label: 'Quadratic' },
+]
+
 export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
+  left_stick_curve: stickCurveOptions,
+  right_stick_curve: stickCurveOptions,
   display_mode: [
     { value: 'default', label: 'Borderless', matches: ['default', 'borderless'] },
     { value: 'windowed', label: 'Windowed' },
@@ -710,6 +744,11 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: '60', label: '60' },
     { value: '120', label: '120' },
   ],
+  perf_alerts: [
+    { value: 'auto', label: 'Auto', matches: ['default', 'auto'] },
+    { value: 'always', label: 'Always' },
+    { value: 'off', label: 'Off' },
+  ],
   upscaler: [
     { value: 'default', label: 'Auto' },
     { value: 'off', label: 'Off' },
@@ -720,6 +759,7 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
   upscaler_sharpener: [
     { value: 'default', label: 'RCAS', matches: ['default', 'rcas'] },
     { value: 'cas', label: 'CAS' },
+    { value: 'nis', label: 'NIS' },
   ],
   frame_generation: [
     { value: 'default', label: 'Off', matches: ['default', 'off'] },

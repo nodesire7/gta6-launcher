@@ -1,22 +1,35 @@
-**公开测试版 · GitHub 更新接入 FastGithub 优选 IP 加速（v2.28.23）**
+**公开测试版 · 补齐 VODKA v0.8.1 设置：PS5 Pro / 画质预设 / HDR / 性能提醒 / 摇杆 / NIS（v2.28.24）**
 
-为引用 GitHub release 的线路更新加入 **FastGithub 风格的开源加速功能**：不再只依赖公共代理前缀，而是在本进程内给 GitHub 官方直连选择更快的 IP。
+反馈“新版 VODKA 的 PS5 Pro 等功能没有落地到启动器”确认属实。v2.28.20 只换了 VODKA 运行时，启动器的 VODKA 设置表与 UI 仍是旧版本：设置表少了 9 个 v0.8.1 选项，Console Profile 也只有 Series S / Series X。本版补齐。
 
-### 做了什么
+### PS5 Pro 与画质预设
 
-- 参考 FastGithub（https://github.com/creazyboyone/FastGithub ，MIT）的多 DNS 纯净解析 + IP TCP 时延测速 + 最短时延 IP 缓存思路：
-  - 并行向 FastGithub 的 fallback DNS（8.8.8.8 / 119.29.29.29 / 114.114.114.114，TCP）及系统 DNS 查询 `github.com`、`*.github.com`、`*.githubusercontent.com`（包含 release 跳转到的资产 CDN 域名）；
-  - 对各候选 IP 做 443 TCP 建连测速，保留时延最短的前 3 个，域名结果缓存 5 分钟；首次测速会并行进行，某个 DNS 或 IP 超时不影响其它候选；
-  - 通过仅监听 `127.0.0.1` 的按需 CONNECT 代理，让本启动器自己的 HTTPS 请求接到优选 IP；TLS 端到端直通、SNI/证书仍是原 GitHub 域名，**不修改系统 DNS / 系统代理 / 不安装 CA 证书**；
-  - 如果走优选 IP 失败，代理内部会退回普通域名连接；若检测到用户已配置系统代理，则不覆盖它。
-- 直接 GitHub 下载源显示为 **“GitHub 官方直连（FastGithub 优选 IP）”**。更新时仍会与现有 gh-proxy 等公共源并发测速，按结果选最快的可用源。
-- 接入范围：`Updater.GetBytes`、`Updater.Download`、`Updater.HeadStatus`、VODKA 运行时的 Range 下载和启动器 self-update 的 GitHub HEAD 请求；也就是 GitHub 上的 `amd` / `lowvram` / `morebetter` / `vodka` / `vodka-rdna` 等线路更新（含 release 元数据、资产下载和 VODKA runtime 更新）都会受益。自托管线路（nvidia LarpCity / victory）不经过这些 URL，不受影响。
-- 首次路由测速前预热 `github.com` 的候选，避免 FastGithub 首轮 DNS + 建连解析超过 4 秒测速窗口，导致官方直连被误判不可用。
+- **Console Profile** 现在有 `Series S / Series X / PS5 Pro` 三项。
+  - PS5 Pro 按上游做法保存为 `Series X + 47 项 PS5 Pro 细节覆盖`（bvh_quality、反射/阴影/光照/纹理质量、车辆细节等）；
+  - 切回 Series S / Series X 时，只撤销仍然等于 PS5 Pro 套装的项；手改过的项保留；
+  - 显示/显存估算继续使用已移植的 budget.ts PS5 Pro 模型。
+- **Quality preset** 新增 `Max FPS / Performance / Balanced / Quality` 四项，使用上游 v0.8.1 的模式/绘制距离/人群/车流/贴图档位，例如 Performance = Balanced upscaler + 70% draw + 50% crowd/traffic。
+  - 预设不改帧生成设置，帧生成仍由现有快速设置独立控制。
+  - 菜单在 Play → Quick settings 与 Settings → Graphics 都可使用。
+
+### 新设置选项（来自 VODKA v0.8.1 官方 settings.rs）
+
+将 vendored 的 VODKA 设置表从旧快照同步到 v0.8.1 上游（`094d43f5…`），补上：
+
+- **HDR**：`hdr_peak_brightness`（400–4000 nits）、`hdr_black_level`、`hdr_brightness`（0–100）、`hdr_paper_white`（HUD/菜单白点亮度）；
+- **Perf Alerts**：`auto / always / off`（F11 隐藏提醒）；
+- **手柄摇杆**：`left/right_stick_sensitivity`（25%–200%）、`left/right_stick_curve`（Linear / Quadratic）；
+- **锐化滤镜新增 NIS**：`upscaler_sharpener` 现可选 RCAS / CAS / NIS（NIS 在 HDR 线性空间做锐化，DLSS 与 FSR 都可用）；
+- 上游更新的说明文字、默认值（如 profile-dependent upscaler mode 的 Auto）与内部设置解析。
+
+HDR、Perf Alerts、`upscaler_sharpener` 在 Graphics / Upscaling 页；摇杆选项在 Graphics 页（避免统一输入开启时 Keybinds 页不渲染的问题）。RDNA 仍使用自己 1.4.2 的设置表（它同样包含这些字段）。
 
 ### 验证
 
-- 新增 `tests/fastgithub_routes.py`（真实网络）：加载构建后的 helper，运行 `Updater.Routes()`，确认直连 GitHub 路由可用且带 FastGithub 标记（本机实测它成为测速胜出的源）。
-- 实测通过 `Updater.DownloadVerified` 下载 RDNA v1.4.2 资产 `vodka-rdna-win64.zip`（21,692,799 字节），走加速直连，SHA-256 校验通过；下载 + 路由测速合计约 6.3 秒。
-- 原始未加速测试中 GitHub 官方直连在 4 秒测速窗口内超时；加入解析预热/优选后直连成功进入竞争，实际 21MB 下载通过校验。
-- 版本 2.28.23 的 helper / Tauri release 构建、既有 Rust / Node / LAUNCHER 回归均重新执行。
-- 本功能只加速启动器自身的 GitHub 下载，不影响游戏内网络，也不修改系统设置。
+- 新增 `vodka_v081_settings_ui.py`（WebView 实际页面）：
+  - Play → Console Profile 选择 PS5 Pro 后 `settings.ini` 写入 `bvh_quality=ultra`、`vehicle_max_texture_quality=ultra`、`ray_reconstruction=on`；
+  - Graphics 页能看到 `hdr_peak_brightness` / `perf_alerts` 与摇杆选项，Upscaling 页出现 NIS 按钮；
+  - 点击 Performance 预设后写入 `upscaler_mode=balanced`、`draw_scale=70%`；
+  - 切回 Series X 后 PS5 Pro 的 `bvh_quality=ultra` 被清理。
+- Rust 新增 `vodka_v081_catalog_exposes_the_new_settings_and_choices` 单测；Rust 测试（含 RDNA schema 独立测试）与 Node、tsc、Vite、helper、Tauri release 构建通过；已有 MoreBetter/VODKA/RDNA/Victory/设置等回归复跑。
+- 没有在游戏内实机验证每个新选项的画面效果；字段值、choices 与默认值直接取 VODKA v0.8.1 官方源码，UI 写入的 `settings.ini` 通过真实 WebView 测试确认。

@@ -1496,6 +1496,167 @@ function isSeriesS(): boolean {
   return config.launch.console === 'series-s'
 }
 
+// PS5 Pro is stored as Series X plus the upstream v0.8.1 detail overrides;
+// there is no separate runtime console id. Applying this profile is what
+// makes the PS5 Pro VRAM/detail behaviour visible to VODKA's settings.
+const PS5_PRO_DETAIL: Values = {
+  bvh_quality: 'ultra',
+  rt_directional_shadows: 'low',
+  rt_lod_light_shadows: 'on',
+  rt_dynamic_shadows: 'on',
+  global_illumination_quality: 'high',
+  reflection_quality: 'high',
+  mirror_quality: 'high',
+  directional_shadow_quality: 'high',
+  local_shadow_quality: 'high',
+  shadow_soft_shadows: 'high',
+  directional_screen_space_shadow_quality: '2',
+  lighting_quality: 'high',
+  particle_quality: 'high',
+  subsurface_scatter_quality: 'high',
+  tessellation: 'high',
+  texture_quality: 'high',
+  volumetrics_quality: 'medium',
+  water_quality: 'high',
+  async_compute_enabled: 'on',
+  damage_models_enabled: 'on',
+  decal_quality: 'high',
+  decoration_resolution_shift: '0',
+  deepsurface_quality: 'high',
+  fur_display_quality: 'high',
+  hair_gpu_memory_budget: 'high',
+  hair_simulation_quality: 'high',
+  texture_streaming_quality: 'medium',
+  ped_max_texture_quality: 'high',
+  ped_prop_max_texture_quality: 'high',
+  pom_quality: 'high',
+  shadow_alpha_shadow_quality: 'high',
+  shadow_alpha_tinted_shadows: 'on',
+  shadow_grass_shadows: 'high',
+  shadow_long_shadows: 'on',
+  shadow_particle_shadows: 'on',
+  tree_tessellation_enabled: 'off',
+  vehicle_max_texture_quality: 'ultra',
+  vehicle_hd_count: '2',
+  volumetrics_lighting_quality: 'medium',
+  volumetrics_raymarch_resolution_unclamped: 'on',
+  water_lighting_quality: 'high',
+  water_simulation_quality: 'high',
+  water_surface_wave_sim_quality: 'high',
+  weapon_max_texture_quality: 'medium',
+  map_msaa: 'on',
+  vrs_enabled: 'on',
+  timecycle_quality: 'medium',
+}
+
+function activeConsoleProfile(): 'series-s' | 'series-x' | 'ps5-pro' {
+  if (config.launch.console !== 'series-x') return 'series-s'
+  const entries = Object.entries(PS5_PRO_DETAIL)
+  const matches = entries.filter(([key, value]) => settingValue(key) === value)
+  // Pro shares the Series X launch id; recognise it by the majority of its
+  // owned detail fields so a single manual GPU tweak doesn't lose the profile.
+  return matches.length > entries.length / 2 ? 'ps5-pro' : 'series-x'
+}
+
+function consoleProfileEdit(id: string): { launch: Partial<LaunchOptions>; settings: Values } {
+  const pro = id === 'ps5-pro'
+  if (!pro && activeConsoleProfile() !== 'ps5-pro') return { launch: { console: id }, settings: {} }
+  const nvidia = isNvidiaGpu()
+  const dlss = nvidia && ['default', 'dlss'].includes(settingValue('upscaler'))
+  const settings: Values = {
+    ...PS5_PRO_DETAIL,
+    ray_reconstruction: nvidia ? 'on' : 'default',
+    reflex: nvidia ? 'boost' : 'default',
+  }
+  if (!pro) {
+    // Leaving Pro removes only overrides that are still exactly ours.
+    for (const [key, value] of Object.entries(settings)) {
+      if (settingValue(key) !== value) delete settings[key]
+      else settings[key] = key === 'reflex' && dlss ? 'on' : 'default'
+    }
+  }
+  return { launch: { console: pro ? 'series-x' : id }, settings }
+}
+
+function applyConsoleProfile(id: string): void {
+  if (!['series-s', 'series-x', 'ps5-pro'].includes(id)) return
+  const edit = consoleProfileEdit(id)
+  Object.assign(config.launch, edit.launch)
+  const settings = edit.settings
+  const keys = Object.keys(settings)
+  for (const key of keys) {
+    pendingSettingWrites[key] = settings[key]
+    if (settings[key] === 'default') delete values[key]
+    else values[key] = settings[key]
+  }
+  const label = id === 'ps5-pro' ? 'PS5 Pro preset' : id === 'series-x' ? 'Console: Series X' : 'Console: Series S'
+  void saveConfig(keys.length ? undefined : label).catch(() => undefined)
+  if (keys.length) void flushSettingWrites(label)
+  refreshSettingsViewPreservingFocus()
+}
+
+const QUALITY_PRESETS = [
+  { id: 'max-fps', label: 'Max FPS', mode: 'performance', draw: '50%', density: '40%',
+    hint: 'Highest FPS for 8 GB GPUs. Softer image.' },
+  { id: 'performance', label: 'Performance', mode: 'balanced', draw: '70%', density: '50%',
+    hint: 'Smooth FPS with clean visuals.' },
+  { id: 'balanced', label: 'Balanced', mode: 'quality', draw: '80%', density: '75%',
+    hint: 'Best mix of sharpness and FPS.' },
+  { id: 'quality', label: 'Quality', mode: 'quality', draw: '100%', density: '100%',
+    hint: 'Full draw distance, crowds, and sharp upscaling.' },
+] as const
+
+function qualityPresetEdit(id: string): Values {
+  const preset = QUALITY_PRESETS.find(item => item.id === id)
+  if (!preset) return {}
+  return {
+    upscaler: isNvidiaGpu() ? 'dlss' : 'fsr',
+    upscaler_mode: preset.mode,
+    texture_detail: preset.id === 'max-fps' ? '1 level down' : 'full',
+    draw_scale: preset.draw,
+    lod_scale: 'default',
+    crowd_density: preset.density,
+    traffic_density: preset.density,
+  }
+}
+
+function qualityPresetMatches(id: string): boolean {
+  const settings = qualityPresetEdit(id)
+  const entries = Object.entries(settings)
+  return entries.length > 0 && entries.every(([key, value]) =>
+    value === 'default' ? settingValue(key) === 'default' : settingValue(key) === value)
+}
+
+function applyQualityPreset(id: string): void {
+  const preset = QUALITY_PRESETS.find(item => item.id === id)
+  const settings = qualityPresetEdit(id)
+  if (!preset || !Object.keys(settings).length) return
+  for (const [key, value] of Object.entries(settings)) {
+    pendingSettingWrites[key] = value
+    if (value === 'default') delete values[key]
+    else values[key] = value
+  }
+  void flushSettingWrites('Quality preset: ' + preset.label)
+  refreshSettingsViewPreservingFocus()
+}
+
+function renderQualityPresetButtonsHtml(): string {
+  return `<div class="segmented" role="group" aria-label="Quality preset">${QUALITY_PRESETS.map(preset =>
+    `<button type="button" class="seg-btn" data-quality-preset="${preset.id}" aria-pressed="${qualityPresetMatches(preset.id)}" title="${esc(preset.hint)}">${esc(preset.label)}</button>`).join('')}</div>`
+}
+
+function renderQualityPresetRowHtml(): string {
+  return `<div class="setting-row" data-row-key="quality-preset">
+    <div class="setting-info">
+      <div class="setting-label-row"><span class="setting-label">Quality preset</span></div>
+      <p class="setting-desc">Starting point for upscaling mode, draw distance, crowds and traffic. Frame generation stays under your control.</p>
+    </div>
+    <div class="setting-control-cell">
+      ${renderQualityPresetButtonsHtml()}
+    </div>
+  </div>`
+}
+
 function vodkaAtLeast(minimum: string): boolean {
   const track = selectedVodka()
   return !!track?.installed && /^v\d+\.\d+\.\d+(?:-.+)?$/.test(track.version) && !vodkaUpdateAvailable(track.version, minimum)
@@ -1942,11 +2103,17 @@ function renderQuickGraphicsInner(): string {
     <div class="quick-grid">
       ${row(
         'Console profile',
-        'Which Xbox the game runs as. Series S asks less of the GPU.',
-        renderSegmentedHtml('option', 'console', config.launch.console, [
+        'Series S saves VRAM. Series X adds detail. PS5 Pro maxes visuals (12 GB+ VRAM).',
+        renderSegmentedHtml('option', 'console', activeConsoleProfile(), [
           { value: 'series-s', label: 'Series S' },
           { value: 'series-x', label: 'Series X' },
+          { value: 'ps5-pro', label: 'PS5 Pro' },
         ]),
+      )}
+      ${row(
+        'Quality preset',
+        'Starting point for upscaling mode, draw distance, crowds and traffic.',
+        renderQualityPresetButtonsHtml(),
       )}
       ${row(t('Resolution'), t('Size of the game window.'), renderResolutionSelectHtml('quick-resolution'))}
       ${row(
@@ -2171,7 +2338,7 @@ function renderTitleSettingRow(def: Definition): string {
 
 function renderLaunchFieldRow(field: LaunchFieldMeta): string {
   const id = field.control === 'dll' ? 'path-mfgUnlocker' : 'option-' + field.key
-  const val = config.launch[field.key]
+  const val = field.key === 'console' ? activeConsoleProfile() : config.launch[field.key]
   const modified = isLaunchModified(field.key)
   const dim = getFieldDimState(field.key)
 
@@ -3464,6 +3631,7 @@ function drawSettingsTabContent(): void {
   if (settingsTab === 'graphics') {
     host.innerHTML = `
       ${renderVramFitCard()}
+      ${renderQualityPresetRowHtml()}
       <div class="flat-rows">${graphicsTabFields.map(renderFieldByKey).join('')}</div>
       <div class="adv-section">
         <h3 class="adv-section-title">${esc(t('Post-Processing & Screen Effects'))}</h3>
@@ -4662,6 +4830,10 @@ async function openRuntimeFolderDialog(pkgId: string): Promise<void> {
  * ============================================================================ */
 
 function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean | number | null): void {
+  if (key === 'console' && typeof value === 'string') {
+    applyConsoleProfile(value)
+    return
+  }
   Object.assign(config.launch, { [key]: value })
   if (key === 'console') clampLegacyNative()
   const field = launchFields.find(f => f.key === key)
@@ -5579,6 +5751,8 @@ function wireEvents(): void {
         await runRuntimeAction(button.dataset.runtime, button.dataset.package)
       } else if (button.dataset.openRuntimeFolder !== undefined) {
         await openRuntimeFolderDialog(button.dataset.openRuntimeFolder)
+      } else if (button.dataset.qualityPreset) {
+        applyQualityPreset(button.dataset.qualityPreset)
       } else if (button.dataset.segKind && button.dataset.segKey && button.dataset.segValue !== undefined) {
         const kind = button.dataset.segKind
         const key = button.dataset.segKey

@@ -706,4 +706,24 @@ mod tests {
         )
         .is_err());
     }
+
+    #[test]
+    fn vodka_v081_catalog_exposes_the_new_settings_and_choices() {
+        let defs = definitions_for("vodka");
+        for key in [
+            "hdr_peak_brightness",
+            "hdr_black_level",
+            "hdr_brightness",
+            "hdr_paper_white",
+            "perf_alerts",
+            "left_stick_sensitivity",
+            "left_stick_curve",
+            "right_stick_sensitivity",
+            "right_stick_curve",
+        ] {
+            assert!(defs.iter().any(|def| def.key == key), "missing VODKA v0.8.1 setting {key}");
+        }
+        let sharpener = defs.iter().find(|def| def.key == "upscaler_sharpener").unwrap();
+        assert!(sharpener.choices.iter().any(|choice| *choice == "nis"));
+    }
 }
