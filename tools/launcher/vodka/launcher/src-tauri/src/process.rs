@@ -172,6 +172,11 @@ fn apply_truekeys_compat(
 /// `vodka.exe` before launching Play; prompts UAC once only when exit code 2
 /// indicates the profile needs administrator privileges to be created/updated.
 fn ensure_nvprofile(exe: &Path, root: &Path, output: &mut Output) {
+    // More Better 0.7 is launched through its official Frontier launcher
+    // (powershell.exe); the script owns the runtime's driver profile checks.
+    if exe.file_name().is_some_and(|name| name.eq_ignore_ascii_case("powershell.exe")) {
+        return;
+    }
     let is_nvidia = crate::hardware::detect()
         .gpu
         .is_some_and(|gpu| gpu.to_ascii_lowercase().contains("nvidia"));

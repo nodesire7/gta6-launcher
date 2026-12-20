@@ -172,7 +172,15 @@ namespace LarpZhLauncher
                 if (plan.StreamBudget != "default") {args.Add("--stream-budget");args.Add(plan.StreamBudget);}
                 args.Add("--");args.Add("-skipToIIS");
                 string runtimeExe = Paths.RuntimeExe(root);
-                if (track.Id == "morebetter") runtimeExe = MoreBetterZh.Ensure(root, plan.Env, NativeDownloadProgress);
+                if (track.Id == "morebetter")
+                {
+                    runtimeExe = MoreBetterZh.Ensure(root, plan.Env, NativeDownloadProgress);
+                    string frontierExe;
+                    List<string> frontierArgs;
+                    if (MoreBetterZh.TryFrontierLaunch(root, _gameDir, seriesS, plan.Env,
+                        plan.Env["LARP_DATA_DIR"], runtimeExe, out frontierExe, out frontierArgs))
+                        return new { root, exe=frontierExe, args=frontierArgs, env=plan.Env, game=_gameDir, data=plan.Env["LARP_DATA_DIR"] };
+                }
                 if (track.Id == "vodka") runtimeExe = VodkaZh.Ensure(root, plan.Env, NativeDownloadProgress);
                 return new { root, exe=runtimeExe, args, env=plan.Env, game=_gameDir, data=plan.Env["LARP_DATA_DIR"] };
             }
