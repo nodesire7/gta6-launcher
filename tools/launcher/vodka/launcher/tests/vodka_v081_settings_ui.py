@@ -71,6 +71,8 @@ def main():
             page.wait_for_selector('[data-row-key="hdr_peak_brightness"]', timeout=20000)
             expect_row = page.locator('[data-row-key="perf_alerts"]')
             expect_row.wait_for(timeout=10000)
+            for key in ("panel_position", "menu_scale", "overlay_opacity"):
+                page.wait_for_selector(f'[data-row-key="{key}"]', timeout=10000)
             page.locator('[data-settings-tab="upscaling"]').click()
             page.wait_for_selector('button[data-seg-key="upscaler_sharpener"][data-seg-value="nis"]', timeout=15000)
             page.locator('[data-settings-tab="graphics"]').click()

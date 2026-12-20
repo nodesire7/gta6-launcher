@@ -55,7 +55,7 @@ struct RawSetting {
 
 fn vodka_catalog() -> Vec<RawSetting> {
     use vodka::{Page, Target};
-    vodka::SETTINGS
+    let mut settings: Vec<RawSetting> = vodka::SETTINGS
         .iter()
         .filter(|def| !def.ini_only())
         .map(|def| RawSetting {
@@ -71,12 +71,14 @@ fn vodka_catalog() -> Vec<RawSetting> {
             advanced: def.page == Page::Untested,
             launch_only: matches!(def.target, Target::OutputSize { .. }),
         })
-        .collect()
+        .collect();
+    settings.extend(host_panel_settings());
+    settings
 }
 
 fn vodka_rdna_catalog() -> Vec<RawSetting> {
     use vodka_rdna::{Page, Target};
-    vodka_rdna::SETTINGS
+    let mut settings: Vec<RawSetting> = vodka_rdna::SETTINGS
         .iter()
         .filter(|def| !def.ini_only())
         .map(|def| RawSetting {
@@ -92,7 +94,61 @@ fn vodka_rdna_catalog() -> Vec<RawSetting> {
             advanced: def.page == Page::Untested,
             launch_only: matches!(def.target, Target::OutputSize { .. }),
         })
-        .collect()
+        .collect();
+    settings.extend(host_panel_settings());
+    settings
+}
+
+/// Host-only picture settings live in larp-hle/settings/panels.rs, not in
+/// larp-game/settings.rs. VODKA v0.8.1 exposes these three (overlay opacity,
+/// F9 corner and F10 menu size); VODKA RDNA 1.4.2 has the same three.
+fn host_panel_settings() -> Vec<RawSetting> {
+    let pct = |values: &[(&'static str, f64)]| -> Vec<RawChoice> {
+        values.iter()
+            .map(|(text, value)| RawChoice { text: *text, value: *value })
+            .collect()
+    };
+    vec![
+        RawSetting {
+            key: "panel_position",
+            label: "Performance overlay position",
+            description: "Choose which corner of the screen shows F9.",
+            choices: vec![
+                RawChoice { text: "top-left", value: 0.0 },
+                RawChoice { text: "top-right", value: 1.0 },
+                RawChoice { text: "bottom-left", value: 2.0 },
+                RawChoice { text: "bottom-right", value: 3.0 },
+            ],
+            default_detail: Some("top-left"),
+            advanced: false,
+            launch_only: false,
+        },
+        RawSetting {
+            key: "menu_scale",
+            label: "Settings menu size",
+            description: "Resize the F10 menu and its text. The menu stays centered.",
+            choices: pct(&[
+                ("75%", 0.75), ("80%", 0.80), ("85%", 0.85), ("90%", 0.90),
+                ("95%", 0.95), ("100%", 1.0), ("105%", 1.05), ("110%", 1.10), ("115%", 1.15),
+            ]),
+            default_detail: Some("100%"),
+            advanced: false,
+            launch_only: false,
+        },
+        RawSetting {
+            key: "overlay_opacity",
+            label: "Overlay opacity",
+            description: "Lower values show more of the game behind F9, F10 and notices. Text stays solid.",
+            choices: pct(&[
+                ("40%", 0.40), ("45%", 0.45), ("50%", 0.50), ("55%", 0.55),
+                ("60%", 0.60), ("65%", 0.65), ("70%", 0.70), ("75%", 0.75),
+                ("80%", 0.80), ("85%", 0.85), ("90%", 0.90), ("95%", 0.95), ("100%", 1.0),
+            ]),
+            default_detail: Some("80%"),
+            advanced: false,
+            launch_only: false,
+        },
+    ]
 }
 
 fn larpcity_catalog() -> Vec<RawSetting> {
@@ -720,6 +776,9 @@ mod tests {
             "left_stick_curve",
             "right_stick_sensitivity",
             "right_stick_curve",
+            "panel_position",
+            "menu_scale",
+            "overlay_opacity",
         ] {
             assert!(defs.iter().any(|def| def.key == key), "missing VODKA v0.8.1 setting {key}");
         }

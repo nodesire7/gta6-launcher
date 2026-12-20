@@ -653,6 +653,23 @@ fn prepare_args(mode: &str) -> &'static [&'static str] {
     }
 }
 
+/// VODKA v0.8.0 added the console profile to offline pipeline preparation so
+/// Series S prepares the same pipelines it uses in game. Only pass the new
+/// flag to a runtime whose CHANGELOG says it supports it; old rollback cores
+/// would reject `--console` for prepare-shaders.
+fn prepares_for_console(root: &Path) -> bool {
+    let Ok(text) = fs::read_to_string(root.join("CHANGELOG.md")) else { return false; };
+    for line in text.lines().take(80) {
+        let Some(rest) = line.strip_prefix("## ") else { continue; };
+        let version = rest.split_whitespace().next().unwrap_or("").trim_start_matches(['v', 'V']);
+        let mut parts = version.split('.');
+        let major = parts.next().and_then(|part| part.parse::<u32>().ok()).unwrap_or(0);
+        let minor = parts.next().and_then(|part| part.parse::<u32>().ok()).unwrap_or(0);
+        return major > 0 || minor >= 8;
+    }
+    false
+}
+
 fn unsupported_preparation(lower: &str) -> bool {
     (lower.contains("--prepare-mode") && lower.contains("unexpected argument"))
         || (lower.contains("prepare-shaders")
@@ -1171,7 +1188,11 @@ impl Runner {
             }
             Kind::Shaders => {
                 warn_foreign_shaders(config, root, output);
-                first.arg("prepare-shaders").arg(&config.paths.game_dir).args(prepare_args(&config.launch.prepare_mode));
+                first.arg("prepare-shaders").arg(&config.paths.game_dir);
+                if prepares_for_console(root) {
+                    first.args(["--console", &config.launch.console]);
+                }
+                first.args(prepare_args(&config.launch.prepare_mode));
                 output.note(format!("着色器命令：{} {:?}", config.paths.larp_exe.display(), first.get_args().collect::<Vec<_>>()));
             }
             Kind::Profile => {
