@@ -1,6 +1,7 @@
 import { extraLocales, zhCNExtra } from './locales/extra'
 import { launcherZh } from './locales/zh-CN-launcher'
 import { zhCN } from './locales/zh-CN'
+import { zhCNV081 } from './locales/zh-CN-v081'
 import type { Language } from './types'
 
 export const LAUNCHER_LANGUAGES: readonly [Language, string][] = [
@@ -19,7 +20,10 @@ export const LAUNCHER_LANGUAGES: readonly [Language, string][] = [
 ]
 
 const SUPPORTED = new Set<string>(LAUNCHER_LANGUAGES.map(([code]) => code))
-const ZH_CN_MERGED: Record<string, string> = { ...zhCN, ...zhCNExtra, ...launcherZh }
+// v0.8.1 adds a large set of settings/preset strings. Keep the existing
+// launcher's own translations (including custom Chinese integrations) first,
+// then fill any missing key from the upstream v0.8.1 Chinese dictionary.
+const ZH_CN_MERGED: Record<string, string> = { ...zhCNV081, ...zhCN, ...zhCNExtra, ...launcherZh }
 
 let language: Language = 'en'
 

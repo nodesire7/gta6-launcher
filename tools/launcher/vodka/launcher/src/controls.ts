@@ -207,6 +207,12 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'autoRuntimes',
+    label: 'Install runtimes automatically',
+    description: 'Downloads the components your GPU and settings need, such as DLSS or FSR Frame Generation, before you play.',
+    control: 'toggle',
+  },
+  {
     key: 'skipIntro',
     label: 'Skip Intro Movies',
     description: 'Jumps straight past startup logos to the title screen.',
@@ -637,7 +643,7 @@ export const upscalingTabFields: string[] = [
 ]
 
 /** Game & everyday paths tab (launch preference + core user directories). */
-export const gameTabLaunchFields: string[] = ['gameLanguage', 'autoMinimize', 'skipIntro', 'weatherFix', 'rainFix', 'rain_fix']
+export const gameTabLaunchFields: string[] = ['gameLanguage', 'autoRuntimes', 'autoMinimize', 'skipIntro', 'weatherFix', 'rainFix', 'rain_fix']
 export const gameTabPathKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings']
 
 /** Advanced tuning fields moved cleanly out of everyday tabs. */

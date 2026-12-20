@@ -97,6 +97,8 @@ pub struct LaunchOptions {
     pub perf_overlay: bool,
     pub hide_pipeline_banner: bool,
     pub auto_minimize: bool,
+    /// v0.8.0: install the recommended missing runtimes before Play.
+    pub auto_runtimes: bool,
     pub game_language: String,
     pub ultrawide: bool,
     pub disable_native_mods: bool,
@@ -139,6 +141,7 @@ impl Default for LaunchOptions {
             perf_overlay: false,
             hide_pipeline_banner: false,
             auto_minimize: true,
+            auto_runtimes: true,
             game_language: "auto".into(),
             ultrawide: false,
             disable_native_mods: false,
@@ -804,5 +807,17 @@ mod tests {
             None,
             "an unset directory never resolves against the working directory"
         );
+    }
+
+    #[test]
+    fn auto_runtimes_defaults_on_and_round_trips_without_touching_old_configs() {
+        let mut config: Config =
+            serde_json::from_str(r#"{"launch":{"autoMinimize":false}}"#).unwrap();
+        assert!(config.launch.auto_runtimes);
+        config.launch.auto_runtimes = false;
+        let saved = serde_json::to_value(&config).unwrap();
+        assert_eq!(saved["launch"]["autoRuntimes"], false);
+        let restored: Config = serde_json::from_value(saved).unwrap();
+        assert!(!restored.launch.auto_runtimes);
     }
 }

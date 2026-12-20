@@ -1,33 +1,25 @@
-**公开测试版 · VODKA v0.8.1 设置补漏：F9/F10 外观 + 离线着色器 console（v2.28.25）**
+**公开测试版 · VODKA v0.8.1 对齐继续：全量中文词条、autoRuntimes、预设 Undo（v2.28.26）**
 
-接上一版继续对照 VODKA v0.8.1 官方设置源码，发现还有两类没有落地，本版补上。
+按“功能对齐、页面样式对齐与汉化，其他不改”的范围继续补齐 VODKA v0.8.1 启动器行为；没有改其他线路的调度、安装和启动逻辑。
 
-### 还缺的 3 个官方 VODKA 设置
+### 汉化补全
 
-VODKA v0.8.1 的显示设置不只在 `larp-game/settings.rs`；另外 3 个是 `larp-hle/settings/panels.rs` 里的 host-only 设置，上一版只同步了前者：
+- 引入上游 v0.8.1 的官方 `zh-CN.ts` 词条作为后备表（879 条此前缺失的翻译），并保留本启动器自己的中文覆盖和扩展词条。
+- 新内容全部有中文：HDR 四项、Perf Alerts、左右摇杆灵敏度/曲线、Sharpening filter/NIS、F9/F10 overlay 三项设置、PS5 Pro 标签、Quality preset 名称/提示、Console 提示、Host-only 设置标签等。
+- 新加的预设和 Console 提示改为走 `t()`；英文界面仍保留英文原文。
+- 补上 F9/F10 设置选择项（左上/右上/左下/右下）等下拉选项的中文。
+- UI 回归新增中文文本断言（`HDR 峰值亮度`、`性能提醒`、`F9 性能面板位置`、`悬浮界面不透明度`、`画质预设`）。
 
-- `panel_position` — F9 性能面板所在屏幕角落（top-left / top-right / bottom-left / bottom-right，默认 top-left）；
-- `menu_scale` — F10 设置菜单与文字大小（75%–115%，居中）；
-- `overlay_opacity` — F9/F10/提示面板背景不透明度（40%–100%，默认 80%，文字保持不透明）。
+### 功能对齐
 
-这 3 项已加入 VODKA 与 VODKA RDNA 的设置目录，并显示在 Settings → Graphics，用中文说明。它们写入 `settings.ini` 后由 VODKA 运行时读取；环境变量名沿用上游 `LARP_PANEL_POSITION` / `LARP_MENU_SCALE` / `LARP_OVERLAY_OPACITY`。
-
-### 离线着色器准备补上 console
-
-VODKA v0.8.0 起 `prepare-shaders` 支持 `--console series-s|series-x`（让 Series S 预热游戏实际使用的管线）。之前本启动器的 `Prepare Shaders` 没有传 console，这是遗漏。现在对 CHANGELOG 版本 >= 0.8.0 的 VODKA 核心会传 `--console <当前档位>`；旧版 rollback 核心仍用原命令，不会因不识别参数而失败。
+- **autoRuntimes**（上游 v0.8.0）：Game 设置页新增「Install runtimes automatically」，默认开启；VODKA 线路点 Play 前会用现有 runtime_status 找到 GPU/当前设置推荐的缺失或校验失败运行库，自动安装并重新校验，全部就绪后才启动。安装失败会显示未完成的运行库并中止启动，不会带缺失运行库进游戏。
+- **预设 Undo**：Console Profile 和 Quality preset 操作现在记录上一次被改动的 launch/settings 值；设置页和快速设置的预设区域出现「撤销」按钮，可一步恢复（例如先选 PS5 Pro 再改 Performance，再撤销会回到 Pro 的设置）。换线路后不会误撤销到别的线路。
+- PS5 Pro / Quality preset 按钮只在非 foreign、非 Victory 的 VODKA 类线路显示，避免在 More Better / NVIDIA 自己的设置表上提交不支持的字段。
+- 旧版配置 JSON 没有 autoRuntimes 字段时按默认开启（不覆盖原有 autoMinimize 等字段）；新字段有单测覆盖默认值与 round-trip。
 
 ### 验证
 
-- `vodka_v081_settings_ui.py` 扩展：Graphics 页能看到 `panel_position`、`menu_scale`、`overlay_opacity`；PS5 Pro / Quality presets / HDR / perf alerts / stick / NIS 断言继续通过。
-- Rust `vodka_v081_catalog_exposes_the_new_settings_and_choices` 增加 3 个 host-only 设置；`cargo test` 通过；tsc/Vite/helper/Tauri release 构建通过。
-- 已重新跑既有 More Better / VODKA / RDNA / track settings / unified input / route / Victory / FastGithub 等回归。
-- 本版未在游戏内实机验证 overlay 外观与离线着色器效果；参数与默认值取自 VODKA v0.8.1 官方源码。
-
-### 仍未落地的其他 v0.8.x 启动器功能（非设置项）
-
-以下是审计确认仍与本启动器存在差异的上游功能，本轮没有改：
-
-- `autoRuntimes`：自动下载并安装 GPU/设置所需运行库（上游 v0.8.0，新 runtime-auto 流程；本启动器仍是运行库页手动安装）。
-- 设置 Profiles：新建/切换/导入/导出/复制配置（上游 v0.7.7）。
-- 预设 Undo 历史、“Last run” VRAM 实测徽章、上游新设置页的信息面板/整体布局。
-- 启动器内存窗口尺寸记忆/新启动器主题品牌等纯 UI 差异。
+- `vodka_v081_settings_ui.py` 扩展：中文标签、autoRuntimes 开关、Quality presets、Undo 恢复、PS5 Pro 切回 Series X 清理。
+- `cargo test`（含新增 auto_runtimes_defaults_on_and_round_trips_without_touching_old_configs）、Node、tsc、Vite、helper、Tauri release 构建。
+- 既有 RDNA / More Better / VODKA / Victory / track settings / FastGithub 等回归复跑。
+- 仍未移植上游 Profiles、Last run VRAM 徽章及整页布局重做；本轮未改这些，也未在游戏内逐项实测新选项画面效果。
