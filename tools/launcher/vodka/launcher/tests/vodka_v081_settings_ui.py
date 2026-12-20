@@ -69,10 +69,18 @@ def main():
             page.wait_for_selector('[data-settings-tab="graphics"]', timeout=20000)
             page.locator('[data-settings-tab="graphics"]').click()
             page.wait_for_selector('[data-row-key="hdr_peak_brightness"]', timeout=20000)
+            assert page.locator('[data-row-key="hdr_peak_brightness"] .setting-label').inner_text() == "HDR 峰值亮度"
+            assert page.locator('[data-row-key="perf_alerts"] .setting-label').inner_text() == "性能提醒"
             expect_row = page.locator('[data-row-key="perf_alerts"]')
             expect_row.wait_for(timeout=10000)
             for key in ("panel_position", "menu_scale", "overlay_opacity"):
                 page.wait_for_selector(f'[data-row-key="{key}"]', timeout=10000)
+            assert page.locator('[data-row-key="panel_position"] .setting-label').inner_text() == "F9 性能面板位置"
+            assert page.locator('[data-row-key="overlay_opacity"] .setting-label').inner_text() == "悬浮界面不透明度"
+            assert page.locator('[data-row-key="quality-preset"] .setting-label').inner_text() == "画质预设"
+            page.locator('[data-settings-tab="game"]').click()
+            page.wait_for_selector('[data-row-key="autoRuntimes"]', timeout=15000)
+            assert page.locator('[data-row-key="autoRuntimes"] input[type="checkbox"]').is_checked()
             page.locator('[data-settings-tab="upscaling"]').click()
             page.wait_for_selector('button[data-seg-key="upscaler_sharpener"][data-seg-value="nis"]', timeout=15000)
             page.locator('[data-settings-tab="graphics"]').click()
@@ -85,6 +93,11 @@ def main():
             text = settings.read_text(encoding="utf-8-sig", errors="replace")
             assert re.search(r"(?m)^\s*upscaler_mode\s*=\s*balanced\b", text), text[:1000]
             assert re.search(r"(?m)^\s*draw_scale\s*=\s*70%\s*$", text), text[:1000]
+            # Undo restores the pre-preset values (PS5 Pro state, not balanced).
+            page.locator('button[data-preset-undo]:not([disabled])').first.click()
+            page.wait_for_timeout(2000)
+            text = settings.read_text(encoding="utf-8-sig", errors="replace")
+            assert not re.search(r"(?m)^\s*upscaler_mode\s*=\s*balanced\b", text), text[:1000]
 
             # Back from Pro to Series X removes the bundle it still owns.
             page.locator("#tab-Play").click()

@@ -1580,7 +1580,9 @@ function consoleProfileEdit(id: string): { launch: Partial<LaunchOptions>; setti
 
 function applyConsoleProfile(id: string): void {
   if (!['series-s', 'series-x', 'ps5-pro'].includes(id)) return
+  if (id === 'ps5-pro' && (usingForeignSettings() || trackState.track === 'victory')) return
   const edit = consoleProfileEdit(id)
+  capturePresetUndo(edit)
   Object.assign(config.launch, edit.launch)
   const settings = edit.settings
   const keys = Object.keys(settings)
@@ -1589,7 +1591,7 @@ function applyConsoleProfile(id: string): void {
     if (settings[key] === 'default') delete values[key]
     else values[key] = settings[key]
   }
-  const label = id === 'ps5-pro' ? 'PS5 Pro preset' : id === 'series-x' ? 'Console: Series X' : 'Console: Series S'
+  const label = id === 'ps5-pro' ? t('PS5 Pro preset') : id === 'series-x' ? t('Console: Series X') : t('Console: Series S')
   void saveConfig(keys.length ? undefined : label).catch(() => undefined)
   if (keys.length) void flushSettingWrites(label)
   refreshSettingsViewPreservingFocus()
@@ -1605,6 +1607,37 @@ const QUALITY_PRESETS = [
   { id: 'quality', label: 'Quality', mode: 'quality', draw: '100%', density: '100%',
     hint: 'Full draw distance, crowds, and sharp upscaling.' },
 ] as const
+
+let presetUndo: { launch: Partial<LaunchOptions>; settings: Values } | undefined
+let presetUndoTrack = ''
+
+function capturePresetUndo(edit: { launch: Partial<LaunchOptions>; settings: Values }): void {
+  const launch: Partial<LaunchOptions> = {}
+  for (const key of Object.keys(edit.launch) as (keyof LaunchOptions)[]) {
+    ;(launch as Record<string, unknown>)[key] = config.launch[key]
+  }
+  const settings: Values = {}
+  for (const key of Object.keys(edit.settings)) settings[key] = settingValue(key)
+  presetUndo = { launch, settings }
+  presetUndoTrack = trackState.track
+}
+
+function applyPresetUndo(): void {
+  const undo = presetUndo
+  if (!undo || presetUndoTrack !== trackState.track) return
+  const hasLaunch = Object.keys(undo.launch).length > 0
+  const hasSettings = Object.keys(undo.settings).length > 0
+  if (hasLaunch) Object.assign(config.launch, undo.launch)
+  for (const [key, value] of Object.entries(undo.settings)) {
+    pendingSettingWrites[key] = value
+    if (value === 'default') delete values[key]
+    else values[key] = value
+  }
+  presetUndo = undefined
+  if (hasLaunch) void saveConfig(t('Undo')).catch(() => undefined)
+  if (hasSettings) void flushSettingWrites(t('Undo'))
+  refreshSettingsViewPreservingFocus()
+}
 
 function qualityPresetEdit(id: string): Values {
   const preset = QUALITY_PRESETS.find(item => item.id === id)
@@ -1631,28 +1664,35 @@ function applyQualityPreset(id: string): void {
   const preset = QUALITY_PRESETS.find(item => item.id === id)
   const settings = qualityPresetEdit(id)
   if (!preset || !Object.keys(settings).length) return
+  if (usingForeignSettings() || trackState.track === 'victory') return
+  capturePresetUndo({ launch: {}, settings })
   for (const [key, value] of Object.entries(settings)) {
     pendingSettingWrites[key] = value
     if (value === 'default') delete values[key]
     else values[key] = value
   }
-  void flushSettingWrites('Quality preset: ' + preset.label)
+  void flushSettingWrites(t('Quality preset') + ': ' + t(preset.label))
   refreshSettingsViewPreservingFocus()
 }
 
 function renderQualityPresetButtonsHtml(): string {
-  return `<div class="segmented" role="group" aria-label="Quality preset">${QUALITY_PRESETS.map(preset =>
-    `<button type="button" class="seg-btn" data-quality-preset="${preset.id}" aria-pressed="${qualityPresetMatches(preset.id)}" title="${esc(preset.hint)}">${esc(preset.label)}</button>`).join('')}</div>`
+  return `<div class="segmented" role="group" aria-label="${esc(t('Quality preset'))}">${QUALITY_PRESETS.map(preset =>
+    `<button type="button" class="seg-btn" data-quality-preset="${preset.id}" aria-pressed="${qualityPresetMatches(preset.id)}" title="${esc(t(preset.hint))}">${esc(t(preset.label))}</button>`).join('')}</div>`
+}
+
+function renderPresetUndoButtonHtml(): string {
+  return `<button type="button" class="link-btn" data-preset-undo${presetUndo && presetUndoTrack === trackState.track ? '' : ' disabled'}>${esc(t('Undo'))}</button>`
 }
 
 function renderQualityPresetRowHtml(): string {
   return `<div class="setting-row" data-row-key="quality-preset">
     <div class="setting-info">
-      <div class="setting-label-row"><span class="setting-label">Quality preset</span></div>
-      <p class="setting-desc">Starting point for upscaling mode, draw distance, crowds and traffic. Frame generation stays under your control.</p>
+      <div class="setting-label-row"><span class="setting-label">${esc(t('Quality preset'))}</span></div>
+      <p class="setting-desc">${esc(t('Starting point for upscaling mode, draw distance, crowds and traffic. Frame generation stays under your control.'))}</p>
     </div>
     <div class="setting-control-cell">
       ${renderQualityPresetButtonsHtml()}
+      ${renderPresetUndoButtonHtml()}
     </div>
   </div>`
 }
@@ -2102,19 +2142,21 @@ function renderQuickGraphicsInner(): string {
   return `
     <div class="quick-grid">
       ${row(
-        'Console profile',
-        'Series S saves VRAM. Series X adds detail. PS5 Pro maxes visuals (12 GB+ VRAM).',
+        t('Console profile'),
+        t('Series S saves VRAM. Series X adds detail. PS5 Pro maxes visuals (12 GB+ VRAM).'),
         renderSegmentedHtml('option', 'console', activeConsoleProfile(), [
           { value: 'series-s', label: 'Series S' },
           { value: 'series-x', label: 'Series X' },
-          { value: 'ps5-pro', label: 'PS5 Pro' },
+          ...(!usingForeignSettings() && trackState.track !== 'victory' ? [{ value: 'ps5-pro', label: 'PS5 Pro' }] : []),
         ]),
       )}
-      ${row(
-        'Quality preset',
-        'Starting point for upscaling mode, draw distance, crowds and traffic.',
-        renderQualityPresetButtonsHtml(),
-      )}
+      ${!usingForeignSettings() && trackState.track !== 'victory'
+        ? row(
+            t('Quality preset'),
+            t('Starting point for upscaling mode, draw distance, crowds and traffic.'),
+            renderQualityPresetButtonsHtml() + renderPresetUndoButtonHtml(),
+          )
+        : ''}
       ${row(t('Resolution'), t('Size of the game window.'), renderResolutionSelectHtml('quick-resolution'))}
       ${row(
         t('Upscaler'),
@@ -4659,6 +4701,18 @@ async function launchProcess(kind: ProcessKind): Promise<void> {
       if (applied.enabled && trackState.track === 'vodka' && config.paths.gameDir) {
         launchConfig = { ...config, paths: { ...config.paths, bindings: config.paths.gameDir.replace(/[\\/]+$/, '') + '\\bindings.ini' } }
       }
+      if (trackState.track === 'vodka' && config.launch.autoRuntimes && config.paths.larpExe) {
+        await refreshRuntimes(false)
+        const pending = selectedRuntimes().pending
+        if (pending.length) {
+          setNotice('正在自动安装推荐运行库（' + pending.length + ' 项）…')
+          await installRuntimeIds(pending.map(pkg => pkg.id))
+          await refreshRuntimes(false)
+          const remaining = selectedRuntimes().pending
+          if (remaining.length) throw new Error('自动安装运行库未完成：' + remaining.map(pkg => pkg.title).join('、'))
+          setNotice()
+        }
+      }
     }
     await invoke<void>('start_process', { config: launchConfig, kind, changes: {}, track: kind === 'profile' ? 'vodka' : trackState.track })
   } catch (error) {
@@ -5753,6 +5807,8 @@ function wireEvents(): void {
         await openRuntimeFolderDialog(button.dataset.openRuntimeFolder)
       } else if (button.dataset.qualityPreset) {
         applyQualityPreset(button.dataset.qualityPreset)
+      } else if (button.dataset.presetUndo !== undefined) {
+        applyPresetUndo()
       } else if (button.dataset.segKind && button.dataset.segKey && button.dataset.segValue !== undefined) {
         const kind = button.dataset.segKind
         const key = button.dataset.segKey
