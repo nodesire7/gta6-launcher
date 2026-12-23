@@ -1,0 +1,119 @@
+name: VODKA Chinese runtime
+on:
+  schedule:
+    - cron: "19,49 * * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable VODKA tag (leave empty for latest)
+        required: false
+        type: string
+
+permissions: {}
+concurrency:
+  group: vodka-zh-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'nodesire7/gta6-launcher' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - id: release
+        name: Find a stable release without a Chinese runtime
+        env:
+          REQUESTED: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$REQUESTED" && ! "$REQUESTED" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then exit 1; fi
+          endpoint=latest
+          if [[ -n "$REQUESTED" ]]; then endpoint="tags/$REQUESTED"; fi
+          tag=""
+          for host in git.vodka.build git.gtahub.st; do
+            if tag=$(curl --fail --silent --show-error --max-time 30 --retry 2 \
+              "https://$host/api/v1/repos/skuza/vodka/releases/$endpoint" |
+              jq -er 'select(.draft == false and .prerelease == false) | .tag_name') &&
+              [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then break; fi
+          done
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && ( -z "$REQUESTED" || "$tag" == "$REQUESTED" ) ]]
+          package="vodka-zh-${tag#v}"
+          code=$(curl --silent --show-error -o /dev/null -w '%{http_code}' --retry 2 \
+            -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$package")
+          case "$code" in
+            200) echo "$package already published" ;;
+            404) echo "tag=$tag" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Release lookup failed ($code)"; exit 1 ;;
+          esac
+
+  build:
+    needs: check
+    if: needs.check.outputs.tag != ''
+    runs-on: windows-2025
+    timeout-minutes: 100
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/launcher/vodka-zh
+      - name: Install Rust
+        shell: pwsh
+        run: rustup toolchain install 1.99.1-x86_64-pc-windows-msvc --profile minimal
+      - name: Verify official files, apply overlay, test and build
+        shell: pwsh
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          ./tools/launcher/vodka-zh/build-overlay.ps1 -Tag $env:TAG -WorkDir "$env:RUNNER_TEMP/work" -OutDir "$env:RUNNER_TEMP/pack"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zh-pack
+          path: ${{ runner.temp }}/pack/
+          if-no-files-found: error
+          retention-days: 2
+
+  publish:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # The publisher never runs code from the upstream checkout or the artifact.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: zh-pack
+          path: pack
+      - name: Publish a version-specific package, keeping the launcher as Latest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          name="vodka-zh-${TAG#v}"
+          files=(pack/*.exe)
+          [[ ${#files[@]} == 1 && $(find pack -mindepth 1 | wc -l) == 2 ]]
+          exe="${files[0]}"
+          hash=${exe#"pack/$name-"}
+          hash=${hash%.exe}
+          [[ "$hash" =~ ^[0-9a-f]{64}$ && "$exe" == "pack/$name-$hash.exe" ]]
+          src="pack/$name-$hash-source.zip"
+          for f in "$exe" "$src"; do
+            [[ -f "$f" && ! -L "$f" && -s "$f" && $(stat -c %s "$f") -le 134217728 ]]
+          done
+          sha256sum "$exe" "$src"
+          gh release create "$name" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title "VODKA $TAG 独立中文运行时" \
+            --notes "供 GTA6 中文启动器自动匹配。保留官方程序，未收录的词条显示英文。附带对应源码和构建说明。官方 vodka.exe SHA-256 为 $hash。" \
+            "$exe" "$src"
