@@ -264,6 +264,7 @@ namespace LarpZhLauncher
                     else InstallLocked(mods, zip, package.Tag, mode);
                 }
                 try { MenyooZh.Ensure(mods); } catch { }
+                try { MenyooZh.EnsureLocations(mods); } catch { }
                 return package.Tag;
             }
         }

@@ -1,16 +1,23 @@
-**GTA6 中文启动器 v2.29.6 · Menyoo DX12 新界面中文补齐（F7 修改器）**
+**GTA6 中文启动器 v2.29.7 · 打篮球传送点加入 Menyoo DX12（F7）**
 
-### 修复截图中的英文
+### 之前的错误
 
-截图是 F7 打开的 **Menyoo DX12**，不是 WorldSmith。原因已确认：Menyoo 安装/升级会保留旧的 `mods\menyooStuff\languages\zh-CN.json`，当前 v4.3.2 的 DLL 新界面已经出现，但旧中文文件只有 5239 条，v4.3.2 的 6043 条里缺少 804 条；所以 `No Gym Workout Cooldown`、`Clear All Workout Cooldowns`、`---Body Morphs & Fitness---` 等显示英文。
+前几轮把篮球传送点加进了 F8 的 WorldSmith 的 `places.tsv`，但截图里的修改器是 F7 的 Menyoo DX12。Menyoo 的「传送 → World Landmarks」读的是 `menyooStuff\names.json` 的 `locations[]`，所以之前的坐标不会出现在截图菜单里。现在已在 Menyoo 里加入。
 
-- 启动器新增 `tools/launcher/menyoo-zh/zh-CN.json`：来自 Menyoo DX12 v4.3.2（1590bf0）的完整中文词条，6043 条，作为启动器独立携带的翻译基线。
-- helper 在 `prepare`、`trainer-status`、Menyoo 安装/更新后，遍历已安装线路的 `mods\menyooStuff\languages\zh-CN.json`，把旧文件缺少的键从启动器基线补进去；**已有键的值不覆盖**（保留旧翻译和用户编辑）。首次修改前留 `.gbt-before-merge.bak`。
-- 这意味着启动器更新后新界面立刻有中文，不会因为没有新键而回退英文；更新 Menyoo 的 DLL 也不会把这份中文补丁拿走。
-- 覆盖范围是 v4.3.2 新界面的全部 804 条缺失词条（包括截图里的健身、体型与属性页），不只是截图上的三条。
+### 新增 Menyoo 打篮球传送点
+
+- 101 条（id 1–101，46 已补）写入已安装线路的 `mods\menyooStuff\names.json` 的 `locations[]`。
+- 使用你给的 x/y；z 从公开 GTAVIMap 篮球架数据（NotHGM/save-garage `ui/map/places.json`，2026-12-06 快照）按最近坐标匹配得到；已逐条确认匹配距离 ≤2m。
+- 进入 **F7 修改器 → 传送 → World Landmarks → 篮球场 GBT**（也可在「全部 / All」中搜索或滚动看到）：
+  - 分类：`篮球场 GBT`
+  - 名称：`打篮球 1` … `打篮球 101`
+  - 描述：`打篮球传送点 N（GBT 启动器内置）`
+- 原有的 152 个 World Landmarks 不删除，只追加新分类。`names.json` 被 Menyoo 更新覆盖后，启动器会在 prepare / trainer-status / 安装后从内嵌 TSV 自动重新加回；启动器资源独立，不会被修改器更新覆盖。旧版 WorldSmith 篮球点继续保留，无冲突。
+
+### 附带
+
+- v2.29.6 的 Menyoo 中文补齐仍生效：需重启游戏后语言 JSON 生效；截图显示的 World Landmarks 标题等会显示中文（地名本身是专有名词，暂不在翻译 JSON 内）。
 
 ### 验证
 
-- 用编译后的 `MenyooZh.Ensure` 对已安装旧 zh-CN 文件副本运行：5239 → 6043 条，+804，已有键值不变，重复执行 +0；备份文件生成；JSON 可解析。
-- helper 重新编译并带 MenyooZhCN、WorldSmithZhOverlay、WorldSmithBasketball、VodkaZhRuntime090/091 资源。
-- 保留 v2.29.4 的篮球 101 条（含 id46）与 v2.29.5 的 WorldSmith 12 条动态提示补丁；这些不是截图所指的 Menyoo，但无副作用，继续保留。
+- helper 编译、tsc/Vite、cargo build 通过；版本 2.29.7。
