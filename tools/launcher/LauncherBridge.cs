@@ -23,7 +23,9 @@ namespace LarpZhLauncher
                 {
                     string root = TrackRoot(track);
                     if (root == null) continue;
-                    string dll = Menyoo.WorldSmithPath(Path.Combine(root, "mods"));
+                    string mods = Path.Combine(root, "mods");
+                    try { MenyooZh.Ensure(mods); } catch { }
+                    string dll = Menyoo.WorldSmithPath(mods);
                     if (File.Exists(dll)) WorldSmithZh.PatchFile(dll);
                 }
                 catch { }
