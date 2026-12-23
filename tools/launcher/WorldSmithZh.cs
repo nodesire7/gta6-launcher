@@ -44,7 +44,9 @@ namespace LarpZhLauncher
                 string line = raw.Trim();
                 if (line.Length == 0 || line.StartsWith("#")) continue;
                 string[] f = line.Split('\t');
-                if (f.Length != 3) continue;
+                // The same launcher-owned TSV carries z as a 4th column for Menyoo; WorldSmith
+                // only needs x/y and resolves the ground height itself.
+                if (f.Length < 3) continue;
                 int id;
                 float x, y;
                 if (!int.TryParse(f[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out id)
