@@ -1,6 +1,6 @@
 # 启动器自带的 WorldSmith 数据
 
-`basketball.tsv` 是使用方提供的 100 个打篮球传送点（id 1–101，缺少 46），由启动器自己保管，不写进 `worldsmith.dll`，也不修改 WorldSmith 上游源码。构建 helper 时作为 `WorldSmithBasketball` 资源嵌入，运行 `prepare` 或读取修改器状态时合并到：
+`basketball.tsv` 是使用方提供的 101 个打篮球传送点（id 1–101，其中 46 与 101 坐标相同），由启动器自己保管，不写进 `worldsmith.dll`，也不修改 WorldSmith 上游源码。构建 helper 时作为 `WorldSmithBasketball` 资源嵌入，运行 `prepare` 或读取修改器状态时合并到：
 
 `%LOCALAPPDATA%\worldsmith\places.tsv`
 
