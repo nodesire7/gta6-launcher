@@ -113,6 +113,7 @@ $cscArgs = @(
     ('/resource:' + (Join-Path $here 'worldsmith-zh/basketball.tsv') + ',MenyooBasketball'),
     ('/resource:' + (Join-Path $here 'menyoo-zh/locations-zh.tsv') + ',MenyooLocationsZh'),
     ('/resource:' + (Join-Path $here 'menyoo-zh/location-categories-zh.tsv') + ',MenyooLocationCategoriesZh'),
+    ('/resource:' + (Join-Path $here 'menyoo-zh/data-zh.json') + ',MenyooDataZh'),
     ('/resource:' + (Join-Path $here 'vodka/shipped-shaders.txt') + ',VodkaShippedShaders'),
     ('/out:' + $out),
     ('/resource:' + (Join-Path $here 'input/xbox.png') + ',Pad_xbox'),

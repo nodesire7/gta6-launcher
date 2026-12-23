@@ -265,6 +265,7 @@ namespace LarpZhLauncher
                 }
                 try { MenyooZh.Ensure(mods); } catch { }
                 try { MenyooZh.EnsureLocations(mods); } catch { }
+                try { MenyooZh.EnsureDataTranslations(mods); } catch { }
                 return package.Tag;
             }
         }

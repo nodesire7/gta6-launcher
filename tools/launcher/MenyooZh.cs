@@ -190,5 +190,94 @@ namespace LarpZhLauncher
             File.WriteAllText(file, ser.Serialize(root), new UTF8Encoding(false));
             return entries.Count;
         }
+
+        static string Bilingual(string zh, string en)
+        {
+            if (string.IsNullOrWhiteSpace(zh) || string.Equals(zh.Trim(), en, StringComparison.Ordinal)) return en;
+            return zh.Trim() + "（" + en + "）";
+        }
+
+        static void TranslateField(Dictionary<string, object> d, string field, Dictionary<string, object> map, ref int count)
+        {
+            object value;
+            if (d == null || !d.TryGetValue(field, out value)) return;
+            string s = value as string;
+            if (string.IsNullOrEmpty(s)) return;
+            object z;
+            if (!map.TryGetValue(s, out z)) return;
+            string display = Bilingual(Convert.ToString(z), s);
+            if (!string.Equals(display, s, StringComparison.Ordinal)) { d[field] = display; count++; }
+        }
+
+        /// <summary>
+        /// Launcher-owned Menyoo data localization. Translates the remaining names.json catalogs
+        /// (peds, vehicles, weapons, outfits, animations, wardrobe, missions, stats, body morphs,
+        /// tattoos, items, vehicle mod items). Each displayed value is "中文（English）", so the
+        /// original English is kept alongside the Chinese. Menyoo update replaces names.json;
+        /// prepare/trainer-status re-applies what is in our embedded data-zh map.
+        /// </summary>
+        internal static int EnsureDataTranslations(string mods)
+        {
+            string file = Path.Combine(mods, "menyooStuff", "names.json");
+            if (!File.Exists(file)) return 0;
+            string text = File.ReadAllText(file, Encoding.UTF8);
+            if (text.IndexOf("GBT-DATA-ZH v1", StringComparison.Ordinal) >= 0) return 0;
+            Dictionary<string, object> map;
+            using (Stream rs = Assembly.GetExecutingAssembly().GetManifestResourceStream("MenyooDataZh"))
+            {
+                if (rs == null) return 0;
+                using (var sr = new StreamReader(rs, Encoding.UTF8, true)) map = Serializer().DeserializeObject(sr.ReadToEnd()) as Dictionary<string, object>;
+            }
+            if (map == null) return 0;
+            var ser = Serializer();
+            var root = ser.DeserializeObject(text) as Dictionary<string, object>;
+            if (root == null) return 0;
+            int count = 0;
+
+            object value;
+            if (root.TryGetValue("peds", out value) && value is Dictionary<string, object>)
+                foreach (var e in ((Dictionary<string, object>)value).Values) TranslateField(e as Dictionary<string, object>, "name", map, ref count);
+            if (root.TryGetValue("outfits", out value) && value is Dictionary<string, object>)
+                foreach (var e in ((Dictionary<string, object>)value).Values) TranslateField(e as Dictionary<string, object>, "name", map, ref count);
+            if (root.TryGetValue("stats", out value) && value is Dictionary<string, object>)
+                foreach (var e in ((Dictionary<string, object>)value).Values) TranslateField(e as Dictionary<string, object>, "name", map, ref count);
+            foreach (string cat in new[] { "vehicles", "weapons", "vehicle_mod_items" })
+            {
+                if (!root.TryGetValue(cat, out value) || !(value is Dictionary<string, object>)) continue;
+                var dict = (Dictionary<string, object>)value;
+                foreach (var key in new List<string>(dict.Keys))
+                {
+                    string s = dict[key] as string;
+                    if (string.IsNullOrEmpty(s)) continue;
+                    object z;
+                    if (!map.TryGetValue(s, out z)) continue;
+                    string display = Bilingual(Convert.ToString(z), s);
+                    if (display == s) continue;
+                    dict[key] = display; count++;
+                }
+            }
+            Action<string, string[]> listFields = (cat, fields) =>
+            {
+                object x;
+                if (!root.TryGetValue(cat, out x) || !(x is object[])) return;
+                foreach (var it in (object[])x)
+                    foreach (string f in fields) TranslateField(it as Dictionary<string, object>, f, map, ref count);
+            };
+            listFields("animations", new[] { "name", "category" });
+            listFields("wardrobe_items", new[] { "name" });
+            listFields("missions", new[] { "name", "description", "chapter" });
+            listFields("body_morphs", new[] { "name", "region" });
+            listFields("tattoos", new[] { "name", "zone" });
+            listFields("items", new[] { "name", "desc", "category" });
+
+            if (count == 0) return 0;
+            object notesValue;
+            string notes = root.TryGetValue("notes", out notesValue) ? Convert.ToString(notesValue) : "";
+            root["notes"] = (notes ?? "") + " | GBT-DATA-ZH v1";
+            string backup = file + ".gbt-before-data-zh.bak";
+            try { if (!File.Exists(backup)) File.Copy(file, backup); } catch { }
+            File.WriteAllText(file, ser.Serialize(root), new UTF8Encoding(false));
+            return count;
+        }
     }
 }
