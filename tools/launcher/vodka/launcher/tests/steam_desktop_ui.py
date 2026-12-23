@@ -37,7 +37,7 @@ def select_track(page, route):
 
 
 @contextmanager
-def isolated_page(pw, install, exe):
+def isolated_page(pw, install, exe, *, desktop_check=None):
     profile = install / "profile"
     for folder in ("AppData/Roaming/larp-launcher", "AppData/Local", "saves", "wv"):
         (profile / folder).mkdir(parents=True)
@@ -86,6 +86,8 @@ def isolated_page(pw, install, exe):
             assigned = win32service.GetThreadDesktop(thread_id)
             assert win32service.GetUserObjectInformation(assigned, win32con.UOI_NAME) == name
             print(f"Packaged WebView2 PID {pid}, version {boot['appVersion']}, private desktop/profile", flush=True)
+            if desktop_check is not None:
+                desktop_check(desktop, pid)
             yield page, context
         finally:
             if win32event.WaitForSingleObject(proc, 0) != win32con.WAIT_OBJECT_0:

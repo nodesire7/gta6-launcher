@@ -47,8 +47,17 @@ namespace LarpZhLauncher
                     if (!Paths.WriteConfig("github_proxy",proxy)) throw new IOException("无法保存代理");
                     return proxy;
                 case "docs": Shell(AppInfo.DocsUrl); return "";
+                case "track-source":
+                    Shell(Updater.WebBase(track.Repo) + "releases");
+                    return "";
+                case "delusion-install":
+                case "delusion-open":
+                    if (track.Id != "lowvram") throw new IOException("请选择低显存线路");
+                    return q.op == "delusion-install"
+                        ? DelusionRuntime.Install(InstallBase(), NativeDownloadProgress)
+                        : DelusionRuntime.Open(InstallBase());
                 case "reset-paths":
-                    foreach (var key in new[] { "manual_game", "manual_root", "vodka_root", "larp_root", "game_dir" })
+                    foreach (var key in new[] { "manual_game", "manual_root", "morebetter_root", "vodka_root", "larp_root", "game_dir" })
                         if (!Paths.WriteConfig(key, "")) throw new IOException("无法重置当前启动器的路径");
                     return "";
                 case "relocate":
@@ -56,7 +65,7 @@ namespace LarpZhLauncher
                     string identity = Paths.TrackIdentity(q.value);
                     if (identity != null && identity != track.Id) throw new IOException("该目录属于 " + Tracks.ById(identity).Project + "，请先切换线路。");
                     if (identity == null) File.WriteAllText(Path.Combine(q.value,".gbt-track"),track.Id);
-                    if (!Paths.WriteConfig(track.Id == "vodka" ? "vodka_root" : "manual_root", q.value)) throw new IOException("保存路径失败");
+                    if (!Paths.WriteConfig(track.Id == "vodka" ? "vodka_root" : track.Id == "morebetter" ? "morebetter_root" : "manual_root", q.value)) throw new IOException("保存路径失败");
                     return q.value;
                 case "install-vodka":
                     if (track.Id != "vodka" || string.IsNullOrEmpty(q.value)) throw new IOException("请选择 VODKA 发行版本");
@@ -89,10 +98,13 @@ namespace LarpZhLauncher
                             if (!manual && SeenTag(track.Repo) == engine.Tag) return "";
                             return new { tag = engine.Tag, stamp = engine.Tag, title = engine.Name, notes = engine.Notes, installed = isInstalled, currentVersion };
                         }
-                        var route = Updater.BestRoute();
+                        // The old 1.x runtime stays usable. Delusion 2 requires its own setup.
+                        if (track.Id == "lowvram") return "";
+                        var route = Updater.RouteFor(track.Repo);
                         if (route == null) throw new IOException("无法连接更新源");
                         var release = Updater.Newest(Updater.FetchReleases(track.Repo, route, 15000));
                         if (release == null) throw new IOException("没有找到可用的上游版本");
+                        if (isInstalled && Updater.IsDowngrade(track, currentVersion, release.Tag)) return "";
                         string stamp = release.Tag;
                         if (track.Id == "morebetter") {
                             // The release tag's commit is the packaging repo commit while the

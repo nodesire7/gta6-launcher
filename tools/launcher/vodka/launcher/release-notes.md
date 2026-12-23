@@ -1,3 +1,11 @@
+**GTA6 中文启动器 v2.29.1 · 独立更新源与图标修复**
+
+- 线路页显示当前上游来源，可直接打开对应的发行页。Larp、VODKA、RDNA 和 More Better 使用独立站点，检查版本无需等待 GitHub 测速。
+- NVIDIA 线路排除 Intel Arc 和 AMD 包，RDNA 优先使用稳定版。原 AMD 线路使用已核对的 4.7.4 归档。
+- More Better 支持官方分卷下载与 SHA-256 校验。旧版 0.7 中文用户可选择单独安装新版原版。
+- Delusion 2 独立安装，保留原 DelusionFix。新版引擎需要在本机编译。
+- 修复 Windows 任务栏缺少大图标的问题，程序与快捷方式使用上游 Dawn 图标。
+
 **GTA6 中文启动器 v2.29.0 · VODKA v0.9.0**
 
 ### 全新界面

@@ -9,7 +9,7 @@ namespace LarpZhLauncher
     internal static class VodkaRdnaRuntime
     {
         public const string Id = "vodka-rdna";
-        public const string Repo = "VGLALALA/vodka-rdna";
+        public const string Repo = "git.gtahub.st/VGLALALA/vodka-rdna";
         public const string Asset = "vodka-rdna-win64.zip";
         public const string Exe = "vodka.exe";
 

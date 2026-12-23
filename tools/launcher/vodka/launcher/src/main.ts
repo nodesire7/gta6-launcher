@@ -232,6 +232,7 @@ let savingCount = 0
 let saveFlashText = ''
 let saveFlashTimer: number | undefined
 interface LauncherTrack {
+  repo?: string
   id: string
   name: string
   root: string | null
@@ -241,6 +242,7 @@ interface LauncherTrack {
   officialKeys?: boolean
 }
 interface TrackState {
+  delusion?: { root: string; installed: boolean; built: boolean; version: string }
   tracks: LauncherTrack[]
   installDir: string
   game: string | null
@@ -537,19 +539,29 @@ async function checkSelectedVodka(): Promise<void> {
 }
 function renderTrackPanel(): string {
   const vodka = selectedVodka()
-  const target = trackState.tracks.find(track => track.id === trackState.track)?.root
+  const selected = trackState.tracks.find(track => track.id === trackState.track)!
+  const delusion = selected.id === 'lowvram' ? trackState.delusion : undefined
+  const target = delusion && !selected.installed ? delusion.root : selected.root
+  const action = delusion ? (delusion.built ? '打开 Delusion 2' : delusion.installed ? '打开安装目录' : '独立安装 Delusion 2')
+    : vodka?.installed ? '检查 VODKA 更新' : selected.installed ? '检查更新' : '安装线路'
+  const source = selected.id === 'amd' ? 'GTA HUB · AMD 4.7.4 只读归档' : selected.repo || '上游发行页'
+  const note = delusion ? '<p class="setting-desc">' + (selected.installed ? '保留旧版 DelusionFix 和存档。' : '') +
+    (delusion.built ? 'Delusion 2 已构建，请通过独立启动器管理其设置和存档。' :
+     delusion.installed ? '请打开安装目录，在本机运行 Setup.cmd 编译引擎。完成后刷新线路。' :
+     'Delusion 2 需要独立目录和本地编译，使用单独的存档与缓存。') + '</p>' : ''
   const opts = trackState.tracks.map(track =>
     '<option value="' + esc(track.id) + '"' + (track.id === trackState.track ? ' selected' : '') + '>' +
-    esc(track.name + ' · ' + (track.installed ? track.version || '已安装' : '未安装') + (track.recommended ? ' · 推荐' : '')) + '</option>').join('')
+    esc((track.id === 'lowvram' && !track.installed ? 'Delusion' : track.name) + ' · ' + (track.installed ? track.version || '已安装' : track.id === 'lowvram' && trackState.delusion?.installed ? trackState.delusion.version : '未安装') + (track.recommended ? ' · 推荐' : '')) + '</option>').join('')
   return '<section class="quick-card gbt-panel"><div class="section-head"><h2 class="section-title">启动线路</h2><button class="btn sm" data-action="gbt-refresh-tracks" title="重新扫描已安装的线路">刷新线路</button></div>' +
     '<div class="setting-row"><div class="select-wrap"><select class="select-native" id="gbt-track" aria-label="启动线路">' + opts +
     '</select><span class="select-chevron">' + icons.chevron + '</span></div>' +
-    '<button class="btn sm" data-action="gbt-install">' + (vodka?.installed ? '检查 VODKA 更新' : (trackState.tracks.find(track => track.id === trackState.track)?.installed ? '检查更新' : '安装线路')) + '</button></div>' +
+    '<button class="btn sm" data-action="gbt-install">' + action + '</button></div>' +
+    note + '<p class="setting-desc">更新来源　<button class="link-btn" data-action="gbt-source">' + esc(source) + '</button></p>' +
     (vodka ? '<p class="setting-desc" id="gbt-vodka-version">' + esc(versionText(vodka)) + '</p>' : '') +
     '<p class="setting-desc" id="gbt-track-root">线路目录：' + esc(target || '未识别，请重新定位') + '</p>' +
-    '<div class="setting-row"><div class="setting-info"><div class="setting-label">共用存档目录</div><p class="setting-desc">' +
+    (delusion && !selected.installed ? '' : '<div class="setting-row"><div class="setting-info"><div class="setting-label">共用存档目录</div><p class="setting-desc">' +
     esc(trackState.save ? trackState.save + (trackState.saveAvailable ? '' : '（不可用）') : '首次启动时选择，所有线路共用。') +
-    '</p></div><button class="btn sm" data-action="gbt-save">选择或输入路径</button></div>' +
+    '</p></div><button class="btn sm" data-action="gbt-save">选择或输入路径</button></div>') +
     '<button class="link-btn" data-action="gbt-tool-proxy">更新代理</button></section>'
 }
 function toolCard(title: string, items: [string,string][]): string {
@@ -563,6 +575,17 @@ async function trackAction(name: string, id = ''): Promise<void> {
   updateChrome()
   try {
     if (name === 'gbt-save') await chooseSharedSave()
+    else if (name === 'gbt-source') {
+      await workRequest(trackCall, trackState.track)('track-source')
+      return
+    }
+    else if (name === 'gbt-install' && trackState.track === 'lowvram') {
+      const entry = trackState.delusion
+      if (!entry?.installed && !await decide('独立安装 Delusion 2.0 RC1',
+          '将在启动器旁新建 Delusion 目录，保留原来的 DelusionFix。安装包校验完成后，请在目录内运行 Setup.cmd 编译引擎。需要联网、Git、Rust 和 Visual Studio C++ 生成工具。', '下载并解压', '取消')) return
+      const request = workRequest(trackCall, trackState.track)
+      setNotice(await request<string>(entry?.installed ? 'delusion-open' : 'delusion-install'))
+    }
     else if (name === 'gbt-select') {
       await Promise.all([flushSettingWrites(), configQueue])
       const previous = trackState.track
@@ -617,18 +640,14 @@ async function trackAction(name: string, id = ''): Promise<void> {
         }
         const current = offer.currentVersion || selected?.version || (selected?.installed ? '未知' : '未安装')
         const action = selected?.installed ? '更新' : '安装'
-        if (offer.zhSupported === false) {
-          await decide(
-            'More Better 新版本尚未适配中文运行时',
-            '当前版本：' + current + '\n上游版本：' + offer.tag + '\n\n此 More Better 版本的界面文字位于新引擎内，需要配套的本地化运行时才能继续使用中文覆盖。旧翻译表会保留；在配套运行时发布前，此版本暂不安装，当前中文版本继续可用。\n\n上游更新内容\n' + releaseDetails(offer.notes, offer.title),
-            '知道了', '关闭')
-          setNotice('More Better ' + offer.tag + ' 尚未适配中文运行时，已暂缓更新，继续使用当前中文版本。')
-          return
-        }
+        const original = offer.zhSupported === false
+        const warning = original && !current.startsWith('v0.8.')
+          ? '此版本使用原版游戏内界面。旧版 0.7 中文运行时会保留在原目录，新版使用独立目录。\n\n'
+          : original ? '此版本使用原版游戏内界面。\n\n' : ''
         const accept = await decide(
           (selected?.name || '线路') + (selected?.installed ? ' 有新版本' : ' 可安装新版本'),
-          '当前版本：' + current + '\n上游版本：' + offer.tag + '\n\n更新内容\n' + releaseDetails(offer.notes, offer.title),
-          action, '跳过')
+          warning + '当前版本：' + current + '\n上游版本：' + offer.tag + '\n\n更新内容\n' + releaseDetails(offer.notes, offer.title),
+          original ? '安装原版' : action, '跳过')
         if (accept === undefined) return
         if (!accept) {
           await request('skip', { value: offer.stamp })
@@ -1515,7 +1534,7 @@ function updateChrome(): void {
     } else if (process?.failed) {
       statusDot.classList.add('danger')
       statusText.textContent = 'Last run failed'
-    } else if (ready) {
+    } else if (ready && trackState.tracks.some(item => item.id === trackState.track && item.installed)) {
       statusDot.classList.add('ok')
       statusText.textContent = t('Ready to play')
     } else {
@@ -1531,6 +1550,7 @@ function updateChrome(): void {
   updateTopbarLiveChip()
   updatePaletteTrigger()
 
+  const needsTrack = !trackState.tracks.find(item => item.id === trackState.track)?.installed
   const quickLaunch = el<HTMLButtonElement>('topbar-launch')
   if (quickLaunch) {
     const isRunning = !!process?.active
@@ -1540,7 +1560,7 @@ function updateChrome(): void {
         : process?.kind === 'play' ? t('Stop') : t('Cancel')
       : starting
         ? t('Starting…')
-        : t('Play')
+        : needsTrack ? (trackState.track === 'lowvram' && trackState.delusion?.installed ? '打开 Delusion' : '安装线路') : t('Play')
     quickLaunch.innerHTML = `${isRunning ? icons.stop : icons.play}<span>${esc(label)}</span>`
     quickLaunch.classList.toggle('is-running', isRunning)
     quickLaunch.disabled = editingProfile || benchmarkActive || modsBusy || trackBusy || stopping || starting || runtimeBusy || updateInstalling || (!isRunning && !ready)
@@ -2430,6 +2450,9 @@ function updateFactsBar(): void {
 }
 
 function renderPlay(): string {
+  if (trackState.track === 'lowvram' && !trackState.tracks.some(item => item.id === 'lowvram' && item.installed)) {
+    return '<div class="play-stack">' + renderTrackPanel() + '</div>'
+  }
   if (!ready) {
     return `
       <div class="play-stack">
@@ -4943,6 +4966,11 @@ async function pickPath(key: keyof Paths | 'mfgUnlocker'): Promise<void> {
 
 async function launchProcess(kind: ProcessKind): Promise<boolean> {
   if (modsBusy || trackBusy || isBusyProcess() || runtimeBusy) return false
+  if (kind === 'play' && !trackState.tracks.find(item => item.id === trackState.track)?.installed) {
+    el('tab-Play')?.click()
+    await trackAction('gbt-install')
+    return false
+  }
   if (kind === 'play' && !ready) return false
   starting = true
   resetLiveMetrics(kind)
@@ -4978,7 +5006,7 @@ async function launchProcess(kind: ProcessKind): Promise<boolean> {
             if (offer.zhSupported === false) {
               await decide(
                 'More Better 新版本尚未适配中文运行时',
-                '当前版本：' + current + '\n上游版本：' + offer.tag + '\n\n此 More Better 版本的界面文字位于新引擎内，需要配套的本地化运行时才能继续使用中文覆盖。旧翻译表会保留；在配套运行时发布前，此版本暂不安装，当前中文版本继续可用。\n\n上游更新内容\n' + releaseDetails(offer.notes, offer.title),
+                '当前版本：' + current + '\n上游版本：' + offer.tag + '\n\n此次继续使用当前版本。可前往「线路」手动安装上游原版，保留旧版 0.7 中文目录。\n\n上游更新内容\n' + releaseDetails(offer.notes, offer.title),
                 '知道了', '关闭')
               await request('skip',{value:offer.stamp})
             } else {

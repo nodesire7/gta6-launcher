@@ -16,7 +16,7 @@
 //   3. 按上游 bin\launch.ps1 完全相同的规则设 LARP_* 并启动 bin\larp.exe
 //
 // 汉化 / 整合：A-FEI-     网盘：https://pan.gbtgame.me
-// 许可：GPL-3.0-or-later（上游 https://github.com/larpcity/larp）
+// 许可：GPL-3.0-or-later（上游 https://git.larpcity.xyz/larpcity/larp）
 //
 // 构建：powershell -File tools\launcher\build.ps1
 
@@ -43,9 +43,9 @@ using System.Threading.Tasks;
 [assembly: AssemblyDescription("larp 简体中文整合包 - 独立启动器（GPL-3.0-or-later）")]
 [assembly: AssemblyProduct("larp 简体中文整合包")]
 [assembly: AssemblyCompany("A-FEI-")]
-[assembly: AssemblyCopyright("GPL-3.0-or-later | 上游 github.com/larpcity/larp | 网盘 pan.gbtgame.me")]
-[assembly: AssemblyVersion("2.29.0.0")]
-[assembly: AssemblyFileVersion("2.29.0.0")]
+[assembly: AssemblyCopyright("GPL-3.0-or-later | 上游 git.larpcity.xyz/larpcity/larp | 网盘 pan.gbtgame.me")]
+[assembly: AssemblyVersion("2.29.1.0")]
+[assembly: AssemblyFileVersion("2.29.1.0")]
 
 namespace LarpZhLauncher
 {
@@ -55,9 +55,9 @@ namespace LarpZhLauncher
         public const string Author = "A-FEI-";
         public const string NetDisk = "https://pan.gbtgame.me";
         public const string NetDiskText = "pan.gbtgame.me";
-        public const string Upstream = "https://github.com/larpcity/larp";
+        public const string Upstream = "https://git.larpcity.xyz/larpcity/larp";
         public const string DocsUrl = "https://github.com/nodesire7/gta6-launcher/blob/main/zh-cn/README.md";
-        public const string Version = "2.29.0";
+        public const string Version = "2.29.1";
 
         /// <summary>这份汉化对齐的上游版本；运行时更新后文档可能滞后，界面上会提示。</summary>
         public const string LocalizedBaseline = "v1.1.11";
@@ -479,7 +479,7 @@ namespace LarpZhLauncher
 
         static bool InstallSetting(string key)
         {
-            return key == "vodka_root" || key == "manual_root" || key == "larp_root" ||
+            return key == "vodka_root" || key == "morebetter_root" || key == "manual_root" || key == "larp_root" ||
                    key == "manual_game" || key == "game_dir" || key == SaveDirectory.Key || key == "track";
         }
 
@@ -547,7 +547,7 @@ namespace LarpZhLauncher
             if (VodkaRuntime.Installed(portable)) return portable;
             if (VodkaRuntime.Installed(ExeDir)) return ExeDir;
             foreach (string candidate in Nearby(ExeDir))
-                if (IsLarpRoot(candidate) && (!VodkaRuntime.Installed(candidate) || VodkaRuntime.Version(candidate).Length > 0)) return candidate;
+                if (!File.Exists(Path.Combine(candidate, "Delusion.exe")) && IsLarpRoot(candidate) && (!VodkaRuntime.Installed(candidate) || VodkaRuntime.Version(candidate).Length > 0)) return candidate;
             return null;
         }
 
@@ -888,14 +888,14 @@ namespace LarpZhLauncher
                 try { Updater.VerifyPe(dest); return; } catch { }
             }
 
-            Endpoint best = Updater.BestRoute();
+            Endpoint best = Updater.RouteFor(repo);
             if (best == null) throw new IOException("没有可用的下载源");
 
             List<UpstreamRelease> releases = Updater.FetchReleases(repo, best, 20000);
             UpstreamRelease newest = Updater.Newest(releases);
             if (newest == null) throw new IOException("无法读取组件版本");
 
-            List<string> names = Updater.FetchAssetNames(best, repo, newest.Tag, 20000);
+            List<string> names = newest.AllAssets.Count > 0 ? newest.AllAssets : Updater.FetchAssetNames(best, repo, newest.Tag, 20000);
             string asset = null;
             if (ditto)
             {
@@ -915,7 +915,8 @@ namespace LarpZhLauncher
             try
             {
                 Exception last = null;
-                foreach (Endpoint route in Updater.Routes())
+                if (!ditto) Updater.DownloadTrack(best, newest, temp, null);
+                else foreach (Endpoint route in Updater.Routes())
                 {
                     try { Updater.Download(route, url, temp, 180000, null); last = null; break; }
                     catch (Exception ex) { last = ex; try { File.Delete(temp); } catch { } }
@@ -2054,7 +2055,7 @@ namespace LarpZhLauncher
             _rows.Add(Row.Line());
             _rows.Add(Row.Info("汉化 / 整合", AppInfo.Author));
             _rows.Add(Row.Info("资源网盘", AppInfo.NetDiskText));
-            _rows.Add(Row.Info("上游项目", "github.com/larpcity/larp"));
+            _rows.Add(Row.Info("上游项目", "git.larpcity.xyz/larpcity/larp"));
             _rows.Add(Row.Info("车库功能", "worldsmith by worldsmithh"));
             _rows.Add(Row.Info("许可", "GPL-3.0-or-later"));
             _rows.Add(Row.Info("版本", "v" + AppInfo.Version));
@@ -2087,6 +2088,11 @@ namespace LarpZhLauncher
             if (track == null) return null;
             // 只有当前正在用的线路就是官方线时才用 _larpRoot；否则会写进别人家的目录
             if (track.Id == "trainer") return null;
+            if (track.Id == "morebetter")
+            {
+                string active = Paths.ReadConfig("morebetter_root");
+                if (Paths.TrackIdentity(active) == "morebetter") return active;
+            }
             string vodka = Paths.ReadConfig("vodka_root");
             if (track.Id == "vodka" && VodkaRuntime.Installed(vodka)) return vodka;
             string manual = Paths.ReadConfig("manual_root");
@@ -2239,8 +2245,8 @@ namespace LarpZhLauncher
                 CurrentUpstreamCommit = "";
                 return "VIctory Bogdy 引擎 " + engine.Tag + " 已安装（游戏内 F10 设置 / F9 性能面板）";
             }
-            Endpoint best = Updater.BestRoute();
-            if (track.Id == "trainer") best = new Endpoint { Name = "GTA HUB 官方直连", Prefix = "", ElapsedMs = 0 };
+            if (track.Id == "lowvram") throw new IOException("Delusion 2 需要单独安装，请在线路页打开独立安装向导。");
+            Endpoint best = Updater.RouteFor(track.Repo);
             if (best == null) throw new InvalidOperationException("所有下载源都不可达");
 
             List<UpstreamRelease> releases = Updater.FetchReleases(track.Repo, best, 20000);
@@ -2252,57 +2258,70 @@ namespace LarpZhLauncher
             List<string> names = track.Id == "trainer" || newest.AllAssets.Count > 0 ? newest.AllAssets : Updater.FetchAssetNames(best, track.Repo, newest.Tag, 20000);
             if (track.Id != "trainer" && !TrackInstalled(track))
                 names.RemoveAll(n => n.IndexOf("update", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("patch", StringComparison.OrdinalIgnoreCase) >= 0);
-            string asset = Tracks.PickFor(track, names, _gpu == null ? 0 : _gpu.MemoryMb, TrackInstalled(track));
+            if (TrackInstalled(track) && Updater.IsDowngrade(track, TrackVersion(track), newest.Tag))
+                throw new IOException("本地版本高于当前稳定版，已保留本地版本。");
+            string asset = track.Id == "morebetter" ? MoreBetterZh.FullArchive(newest)
+                : Tracks.PickFor(track, names, _gpu == null ? 0 : _gpu.MemoryMb, TrackInstalled(track));
             if (asset == null) throw new InvalidOperationException("这个 release 里没有可用的包");
 
             newest.AssetName = asset;
             string file = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + "-" + Path.GetFileName(asset));
-            Updater.Download(best, newest.UpdateUrl, file, 600000, progress);
-
-            if (track.Id == "trainer")
+            try
             {
-                Updater.VerifyPe(file);
-                // 外置数据与 DLL 版本无关（2026.12.09.2 + 热修数据实机验证通过），
-                // 换 DLL 时不要顺手删掉它，否则用户会莫名回到"列表为空"。
-                int copied = 0;
-                foreach (TrackInfo other in Tracks.All)
+                Updater.DownloadTrack(best, newest, file, progress);
+
+                if (track.Id == "trainer")
                 {
-                    if (other.Id == "trainer") continue;
-                    string root = TrackRoot(other);
-                    if (root == null || !Paths.IsLarpRoot(root)) continue;
-                    string mods = Path.Combine(root, "mods");
-                    Directory.CreateDirectory(mods);
-                    File.Copy(file, Menyoo.WorldSmithPath(mods), true);
-                    File.WriteAllText(Path.Combine(mods, "worldsmith.tag"), newest.Tag, new UTF8Encoding(false));
-                    copied++;
+                    Updater.VerifyPe(file);
+                    // 外置数据与 DLL 版本无关（2026.12.09.2 + 热修数据实机验证通过），
+                    // 换 DLL 时不要顺手删掉它，否则用户会莫名回到"列表为空"。
+                    int copied = 0;
+                    foreach (TrackInfo other in Tracks.All)
+                    {
+                        if (other.Id == "trainer") continue;
+                        string root = TrackRoot(other);
+                        if (root == null || !Paths.IsLarpRoot(root)) continue;
+                        string mods = Path.Combine(root, "mods");
+                        Directory.CreateDirectory(mods);
+                        File.Copy(file, Menyoo.WorldSmithPath(mods), true);
+                        File.WriteAllText(Path.Combine(mods, "worldsmith.tag"), newest.Tag, new UTF8Encoding(false));
+                        copied++;
+                    }
+                    return "修改器 " + newest.Tag + " → " + copied + " 条线路";
                 }
-                try { File.Delete(file); } catch { }
-                return "修改器 " + newest.Tag + " → " + copied + " 条线路";
-            }
 
-            string target = TrackRoot(track);
-            if (target == null) throw new InvalidOperationException("找不到安装位置");
-            int count;
-            if (!Paths.IsLarpRoot(target))
-            {
-                if (Directory.Exists(target)) throw new InvalidOperationException("安装目录已存在但不完整，请先备份并移走：" + target);
-                string staging = target + ".install-" + Guid.NewGuid().ToString("N");
-                try {
-                    count = ExtractSmart(file, staging);
-                    if (!Paths.IsLarpRoot(staging)) throw new InvalidOperationException("发行包缺少 bin/larp.exe");
-                    File.WriteAllText(Path.Combine(staging, ".gbt-track"), track.Id);
-                    Paths.SaveGameDir(staging, _gameDir);
-                    Directory.Move(staging, target);
-                } finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
+                string target = TrackRoot(track);
+                // 0.8 uses a new native launcher and cache. Keep the old localized 0.7 installation intact.
+                bool separate = track.Id == "morebetter" && TrackInstalled(track)
+                    && !TrackVersion(track).StartsWith("v0.8.", StringComparison.OrdinalIgnoreCase);
+                if (separate) target = Path.Combine(InstallBase(), "Larp-MoreBetter-" + newest.Tag.TrimStart('v'));
+                if (target == null) throw new InvalidOperationException("找不到安装位置");
+                if (separate && Directory.Exists(target))
+                    throw new IOException("独立目录已存在，请在路径设置中选择该版本 " + target);
+                int count;
+                if (!Paths.IsLarpRoot(target))
+                {
+                    if (Directory.Exists(target)) throw new InvalidOperationException("安装目录已存在但不完整，请先备份并移走：" + target);
+                    string staging = target + ".install-" + Guid.NewGuid().ToString("N");
+                    try {
+                        count = ExtractSmart(file, staging);
+                        if (!Paths.IsLarpRoot(staging)) throw new InvalidOperationException("发行包缺少 bin/larp.exe");
+                        File.WriteAllText(Path.Combine(staging, ".gbt-track"), track.Id);
+                        Paths.SaveGameDir(staging, _gameDir);
+                        Directory.Move(staging, target);
+                    } finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
+                }
+                else
+                {
+                    count = ExtractSmart(file, target);
+                    GarageAddon.Sync(target);
+                    File.WriteAllText(Path.Combine(target, ".gbt-track"), track.Id);
+                }
+                if (separate && !Paths.WriteConfig("morebetter_root", target))
+                    throw new IOException("已安装新版，请在路径设置中选择 " + target);
+                return track.Name + " " + newest.Tag + " → " + count + " 个文件";
             }
-            else
-            {
-                count = ExtractSmart(file, target);
-                GarageAddon.Sync(target);
-                File.WriteAllText(Path.Combine(target, ".gbt-track"), track.Id);
-            }
-            try { File.Delete(file); } catch { }
-            return track.Name + " " + newest.Tag + " → " + count + " 个文件";
+            finally { try { File.Delete(file); } catch { } }
         }
 
 
@@ -2337,7 +2356,7 @@ namespace LarpZhLauncher
                         throw new InvalidOperationException("下载地址不可用（HTTP " + status + "）：\n" + target.UpdateUrl);
 
                     string file = Path.Combine(root, "update", target.AssetName);
-                    Updater.Download(endpoint, target.UpdateUrl, file, 180000, delegate(long done, long total)
+                    Updater.DownloadTrack(endpoint, target, file, delegate(long done, long total)
                     {
                         if (total <= 0) return;
                         int percent = (int)(done * 100 / total);
@@ -3319,7 +3338,7 @@ namespace LarpZhLauncher
                 bool newer = false;
                 try
                 {
-                    Endpoint best = Updater.BestRoute();
+                    Endpoint best = Updater.RouteFor(track.Repo);
                     if (best != null || track.Id == "vodka")
                     {
                         string sourceName = best == null ? "GitHub" : best.Name + "  " + best.ElapsedMs + " ms";
@@ -3449,7 +3468,7 @@ namespace LarpZhLauncher
         {
             try
             {
-                Endpoint best = Updater.BestRoute();
+                Endpoint best = Updater.RouteFor(Tracks.ById(trackId).Repo);
                 if (best == null) return "?";
                 List<UpstreamRelease> releases = Updater.FetchReleases(Tracks.ById(trackId).Repo, best, 20000);
                 UpstreamRelease newest = Updater.Newest(releases);
@@ -3890,13 +3909,12 @@ namespace LarpZhLauncher
                 bool changed = false;
                 try
                 {
-                    Endpoint best = Updater.BestRoute();
-
                     foreach (TrackInfo track in Tracks.All)
                     {
                         try
                         {
-                            if (best == null && track.Id != "vodka") continue;
+                            if (track.Id == "lowvram") continue;
+                            Endpoint best = Updater.RouteFor(track.Repo);
                             List<UpstreamRelease> releases = Updater.FetchReleases(track.Repo, best, 20000);
                             UpstreamRelease newest = Updater.Newest(releases);
                             if (newest == null || newest.Title.Length == 0) continue;
@@ -4264,8 +4282,8 @@ namespace LarpZhLauncher
             report.AppendLine("root=" + (root ?? "(not found)"));
             report.AppendLine("current=" + (current.Length > 0 ? current : "(unknown)") + " [" + channel + "]");
 
-            Endpoint best = Updater.BestRoute();
-            foreach (Endpoint endpoint in Updater.Routes())
+            Endpoint best = Updater.RouteFor(Updater.Repo);
+            foreach (Endpoint endpoint in new[] { best })
             {
                 report.AppendLine("  " + endpoint.Name.PadRight(20) + " " +
                     (endpoint.Ok ? endpoint.ElapsedMs + " ms" : "失败: " + endpoint.Error));
@@ -4327,7 +4345,7 @@ namespace LarpZhLauncher
             report.AppendLine("current=" + current + " [" + channel + "]");
             if (root == null) { report.AppendLine("error=no larp root"); WriteReport(report, outFile); return; }
 
-            Endpoint best = Updater.BestRoute();
+            Endpoint best = Updater.RouteFor(Updater.Repo);
             report.AppendLine("best=" + (best == null ? "(none)" : best.Name + " " + best.ElapsedMs + " ms"));
             if (best == null) { report.AppendLine("error=no reachable endpoint"); WriteReport(report, outFile); return; }
 
@@ -4354,7 +4372,7 @@ namespace LarpZhLauncher
                 return;
             }
             string file = Path.Combine(root, "update", newest.AssetName);
-            Updater.Download(best, newest.UpdateUrl, file, 120000, null);
+            Updater.DownloadTrack(best, newest, file, null);
             report.AppendLine("downloaded=" + new FileInfo(file).Length + " bytes -> " + file);
 
             string notes = Updater.ApplyZip(file, root);

@@ -1,12 +1,7 @@
 ﻿// 显卡识别 + 运行线路定义。
 //
-// 三个上游（都是 GPL-3.0，见 zh-cn/AUTHOR.md 的署名）：
-//   official  gamingwithhomie/larp      官方 NVIDIA 线（本汉化的基线）
-//   amd       iceboerg00/larp-amd       CNF 的 AMD 构建
-//   delusion  DelusionalWizard/DelusionFix  社区修复 + 8GB 低显存优化 + LarpGpuFixer
-//   trainer   WorldSmith/WorldSmithTrainerVI  修改器（worldsmith.dll -> mods\）
-//
-// 每个线路装在自己目录里（Larp / Larp-AMD / Larp-Delusion），启动器按显卡品牌推荐。
+// 七条线路的来源和安装目录由 Tracks.All 定义。AMD 旧版使用只读归档，
+// Delusion 2 独立安装。WorldSmith 是修改器，不计入启动线路。
 
 using System;
 using System.Collections.Generic;
@@ -240,21 +235,21 @@ namespace LarpZhLauncher
     {
         public static readonly TrackInfo[] All =
         {
-            // 写死四个上游：仓库 -> 目录。只取各自最新一次发布。
+            // Source identifiers are fixed here. Independent hosts never depend on a GitHub speed test.
             new TrackInfo
             {
-                Id = "nvidia", Project = "Larp", Name = "官方 NVIDIA", Repo = "git.larpcity.xyz/larpcity/larp", Folder = "Larp",
+                Id = "nvidia", Project = "Larp", Name = "官方 NVIDIA", Repo = Updater.Repo, Folder = "Larp",
                 Targets = GpuVendor.Nvidia, Blurb = "git.larpcity.xyz/larpcity/larp"
             },
             new TrackInfo
             {
-                Id = "amd", Project = "larp-amd", Name = "AMD", Repo = "iceboerg00/larp-amd", Folder = "Larp-AMD",
-                Targets = GpuVendor.Amd, Blurb = "iceboerg00/larp-amd"
+                Id = "amd", Project = "larp-amd", Name = "AMD", Repo = Updater.AmdArchive, Folder = "Larp-AMD",
+                Targets = GpuVendor.Amd, Blurb = "GTA HUB · iceboerg00 官方包只读归档"
             },
             new TrackInfo
             {
                 Id = VodkaRdnaRuntime.Id, Project = "VODKA RDNA", Name = "VODKA RDNA（AMD）", Repo = VodkaRdnaRuntime.Repo,
-                Folder = "VODKA-RDNA", Targets = GpuVendor.Amd, Blurb = "VGLALALA/vodka-rdna"
+                Folder = "VODKA-RDNA", Targets = GpuVendor.Amd, Blurb = VodkaRdnaRuntime.Repo
             },
             new TrackInfo
             {
@@ -263,18 +258,18 @@ namespace LarpZhLauncher
             },
             new TrackInfo
             {
-                Id = "lowvram", Project = "DelusionFix", Name = "低配显存", Repo = "DelusionalWizard/DelusionFix", Folder = "Larp-Delusion",
-                Targets = GpuVendor.Nvidia, Blurb = "DelusionalWizard/DelusionFix"
+                Id = "lowvram", Project = "DelusionFix", Name = "低配显存", Repo = DelusionRuntime.Repo, Folder = "Larp-Delusion",
+                Targets = GpuVendor.Nvidia, Blurb = "Delusion 2 · 独立安装"
             },
             new TrackInfo
             {
-                Id = "morebetter", Project = "More Better", Name = "More Better（通用）", Repo = "larp-more-better/larp-more-better",
+                Id = "morebetter", Project = "More Better", Name = "More Better（通用）", Repo = Updater.MoreBetterRepo,
                 Folder = "Larp-MoreBetter", Targets = GpuVendor.Unknown, Blurb = "larp-more-better（larp-frontier）"
             },
             new TrackInfo
             {
                 Id = "vodka", Project = "VODKA", Name = "VODKA（NVIDIA RTX）", Repo = VodkaRuntime.Repo, Folder = "VODKA",
-                Targets = GpuVendor.Nvidia, Blurb = "skuza-oss/vodka"
+                Targets = GpuVendor.Nvidia, Blurb = VodkaRuntime.Repo
             },
             new TrackInfo
             {
@@ -308,13 +303,11 @@ namespace LarpZhLauncher
         public static string PickOfficial(List<string> names, bool updateOnly)
         {
             string wanted = updateOnly ? "update" : "full";
-            var pool = names.Where(n => n.ToLowerInvariant().EndsWith(".zip")).ToList();
-            var windows = pool.Where(n => n.ToLowerInvariant().Contains("windows")
-                                          && !n.ToLowerInvariant().Contains("amd")).ToList();
-
-            string hit = windows.FirstOrDefault(n => n.ToLowerInvariant().Contains(wanted));
-            if (hit != null) return hit;
-            return windows.FirstOrDefault();
+            var windows = names.Where(n => Regex.IsMatch(n,
+                @"^larp-[A-Za-z0-9._-]+-windows(?:-nvidia)?-(?:full|update)\.zip\z",
+                RegexOptions.IgnoreCase) && !Regex.IsMatch(n, @"-(?:amd|arc|linux)-", RegexOptions.IgnoreCase)).ToList();
+            return windows.FirstOrDefault(n => n.EndsWith("-" + wanted + ".zip", StringComparison.OrdinalIgnoreCase))
+                ?? windows.FirstOrDefault(n => n.EndsWith("-full.zip", StringComparison.OrdinalIgnoreCase));
         }
 
         public static string PickAmd(List<string> names)
@@ -368,25 +361,11 @@ namespace LarpZhLauncher
                 if (lower[k].EndsWith(".zip") && !lower[k].Contains("linux")) zips.Add(k);
             if (zips.Count == 0) return null;
 
-            if (track.Id == "nvidia")
-            {
-                // 官方线要的是纯 Windows 版：排除名字里带 amd 的包
-                //（v1.3.0 里 larp-v1.3.0-amd-windows-amd-FULL.zip 也含 windows，之前就装错了）
-                var windows = new List<int>();
-                foreach (int k in zips)
-                    if (lower[k].Contains("windows") && !lower[k].Contains("amd")) windows.Add(k);
-                string wanted = updateOnly ? "update" : "full";
-                foreach (int k in windows)
-                    if (lower[k].Contains(wanted)) return names[k];
-                foreach (int k in windows) return names[k];
-                foreach (int k in zips)
-                    if (lower[k].Contains("windows")) return names[k];
-            }
-            if (track.Id == "lowvram")
-                foreach (int k in zips) if (lower[k].Contains("8gb")) return names[k];
+            if (track.Id == "nvidia") return PickOfficial(names, updateOnly);
+            if (track.Id == "amd") return names.FirstOrDefault(n => n.Equals(Updater.AmdAsset, StringComparison.OrdinalIgnoreCase));
+            if (track.Id == "lowvram") return null; // Delusion 2 has its own installer.
             if (track.Id == "morebetter")
-                foreach (int k in zips) if (lower[k].Contains("universal")) return names[k];
-
+                return names.FirstOrDefault(n => Regex.IsMatch(n, @"^LarpMoreBetter-[0-9.]+\.zip\z", RegexOptions.IgnoreCase));
             return names[zips[0]];
         }
     }

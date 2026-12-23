@@ -83,6 +83,19 @@ def main():
             page.keyboard.press('Escape')
             page.locator('#tab-Play').click()
             check("tracks")
+            expect(page.locator('[data-action="gbt-source"]')).to_contain_text("git.vodka.build")
+            for track, dirname, source in (("nvidia", "Larp", "git.larpcity.xyz"),
+                                           ("amd", "Larp-AMD", "AMD 4.7.4"),
+                                           ("lowvram", "Delusion", "DelusionalWizard/Delusion")):
+                switch_track(page, track, dirname)
+                expect(page.locator('[data-action="gbt-source"]')).to_contain_text(source)
+                expect(page.locator('#topbar-launch')).to_have_text('安装线路')
+                expect(page.locator('#topbar-launch')).to_be_enabled()
+                check(track)
+            page.locator('#topbar-launch').click()
+            expect(page.locator('dialog[open]')).to_contain_text('Setup.cmd')
+            page.locator('dialog[open]').get_by_role('button', name='取消').click()
+            assert not (root / "Delusion").exists()
             for track, dirname in (("vodka-rdna","VODKA-RDNA"),("victory","Larp-Victory"),("morebetter","Larp-MoreBetter"),("vodka","VODKA")):
                 switch_track(page, track, dirname)
                 page.locator('#tab-Settings').click()

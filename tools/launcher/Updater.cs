@@ -1,10 +1,7 @@
-﻿// 上游版本检测与更新：官方地址 + 多个 GitHub 代理测速，选最快的那个。
-//
-// 只用 releases.atom（api.github.com 在国内经常被拦或限流，atom 一般是通的），
-// 从中解析 tag / 标题 / 渠道，再拼出更新包的下载地址。
+﻿// 独立站点直接读取发行清单。只有 GitHub 下载使用 GitHub 代理测速。
 //
 // 汉化 / 整合：A-FEI-     网盘：https://pan.gbtgame.me
-// 许可：GPL-3.0-or-later（上游 https://github.com/gamingwithhomie/larp）
+// 许可：GPL-3.0-or-later（上游 https://git.larpcity.xyz/larpcity/larp）
 
 using System;
 using System.Collections.Generic;
@@ -71,7 +68,7 @@ namespace LarpZhLauncher
                 if (string.IsNullOrEmpty(AssetName)) return "";
                 if (!string.IsNullOrEmpty(HostBase)) return HostBase + "download/" + Tag + "/" + AssetName;
                 string repo = string.IsNullOrEmpty(Repo) ? Updater.Repo : Repo;
-                return "https://github.com/" + repo + "/releases/download/" + Tag + "/" + AssetName;
+                return Updater.WebBase(repo) + "releases/download/" + Tag + "/" + AssetName;
             }
         }
 
@@ -90,13 +87,21 @@ namespace LarpZhLauncher
 
     internal static class Updater
     {
-        /// <summary>上游仓库（2026-12-08 改名：gamingwithhomie/larp → larpcity/larp）。</summary>
-        public const string Repo = "larpcity/larp";
+        public const string Repo = "git.larpcity.xyz/larpcity/larp";
+        public const string AmdArchive = "git.gtahub.st/github/iceboerg00--larp-amd";
+        public const string AmdAsset = "larp-amd-4.7.4.zip";
+        const string AmdDigest = "1772b62d63a89a7c2e8fe85d65cc4e100f298ec2b8088d387006bc4c9e9ed1f8";
+        public const string MoreBetterRepo = "git.gtahub.st/larp-more-better/larp-more-better";
+        public const string ReleasesPage = "https://" + Repo + "/releases";
 
-        /// <summary>旧地址仍会重定向，作为备用。</summary>
-        public static readonly string[] RepoAliases = { "larpcity/larp", "gamingwithhomie/larp" };
-        public const string AtomUrl = "https://github.com/" + Repo + "/releases.atom";
-        public const string ReleasesPage = "https://github.com/" + Repo + "/releases";
+        // GitHub connectivity is unrelated to the availability of an independent forge.
+        public static Endpoint RouteFor(string repo)
+        {
+            if (IsHosted(repo) || IsWorldSmith(repo))
+                return new Endpoint { Name = IsWorldSmith(repo) ? "git.gtahub.st" : repo.Split('/')[0],
+                                      Prefix = "", ElapsedMs = 0 };
+            return BestRoute() ?? new Endpoint { Name = "GitHub", Prefix = "" };
+        }
 
         /// <summary>测速探针：选一个长期存在、与线路无关的 releases.atom。</summary>
         public const string ProbeUrl = "https://github.com/cli/cli/releases.atom";
@@ -127,7 +132,7 @@ namespace LarpZhLauncher
             string[] parts = repo.Split('/');
             string host = parts[0], owner = parts[1], name = parts[2];
             string baseUrl = "https://" + host + "/" + owner + "/" + name + "/releases/";
-            string json = GetText("https://" + host + "/api/v1/repos/" + owner + "/" + name + "/releases?limit=50", timeoutMs);
+            string json = GetText("https://" + host + "/api/v1/repos/" + owner + "/" + name + "/releases?limit=20", timeoutMs);
             var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
             serializer.MaxJsonLength = int.MaxValue;
             var rows = serializer.DeserializeObject(json) as object[];
@@ -142,6 +147,8 @@ namespace LarpZhLauncher
                 release.Repo = repo;
                 release.HostBase = baseUrl;
                 release.Tag = Convert.ToString(item["tag_name"]);
+                if (!Regex.IsMatch(release.Tag ?? "", @"^[A-Za-z0-9][A-Za-z0-9._+-]{0,119}\z")) continue;
+                if (repo == AmdArchive && release.Tag != "amd-4.7.4") continue;
                 release.Title = item.ContainsKey("name") ? Convert.ToString(item["name"]) : release.Tag;
                 release.Notes = item.ContainsKey("body") ? Convert.ToString(item["body"]) : "";
                 release.Version = NormalizeVersion(release.Tag);
@@ -149,19 +156,67 @@ namespace LarpZhLauncher
                 release.PageUrl = baseUrl + "tag/" + release.Tag;
                 release.Amd = release.Tag.EndsWith("-amd", StringComparison.OrdinalIgnoreCase);
                 release.Linux = release.Tag.EndsWith("-linux", StringComparison.OrdinalIgnoreCase);
-                var assets = item["assets"] as object[];
+                var assets = item.ContainsKey("assets") ? item["assets"] as object[] : null;
                 if (assets != null)
                     foreach (object entry in assets)
                     {
                         var asset = entry as Dictionary<string, object>;
                         if (asset == null || !asset.ContainsKey("name")) continue;
                         string assetName = Convert.ToString(asset["name"]);
-                        if (!string.IsNullOrEmpty(assetName)) release.AllAssets.Add(assetName);
+                        if (!Regex.IsMatch(assetName ?? "", @"^[A-Za-z0-9][A-Za-z0-9._+-]{0,199}\z")) continue;
+                        release.AllAssets.Add(assetName);
                     }
+                if (repo == AmdArchive && !release.AllAssets.Contains(AmdAsset)) continue;
+                if (repo == Repo && Tracks.PickOfficial(release.AllAssets, false) == null) continue;
+                if (repo == VodkaRdnaRuntime.Repo && !release.AllAssets.Contains(VodkaRdnaRuntime.Asset)) continue;
+                if (repo == MoreBetterRepo && MoreBetterZh.FullArchive(release) == null) continue;
                 result.Add(release);
             }
             if (result.Count == 0) throw new IOException("没有可用的发行版");
             return result;
+        }
+
+        public static bool IsDowngrade(TrackInfo track, string current, string offered)
+        {
+            if (track.Id != "nvidia" && track.Id != "amd" && track.Id != VodkaRdnaRuntime.Id && track.Id != "morebetter")
+                return false;
+            string pattern = track.Id == "amd" ? @"(?:^|-)amd-(\d+\.\d+(?:\.\d+)?)" : @"^v?(\d+\.\d+\.\d+)";
+            var local = Regex.Match(current ?? "", pattern, RegexOptions.IgnoreCase);
+            var remote = Regex.Match(offered ?? "", pattern, RegexOptions.IgnoreCase);
+            Version a, b;
+            return local.Success && remote.Success && Version.TryParse(local.Groups[1].Value, out a)
+                && Version.TryParse(remote.Groups[1].Value, out b) && a > b;
+        }
+
+        public static void DownloadTrack(Endpoint route, UpstreamRelease release, string file, Action<long,long> progress)
+        {
+            if (release.Repo == MoreBetterRepo) {
+                MoreBetterZh.DownloadFull(release, file, progress);
+                return;
+            }
+            string hash = null;
+            if (release.Repo == AmdArchive)
+            {
+                if (release.Tag != "amd-4.7.4" || release.AssetName != AmdAsset)
+                    throw new IOException("AMD 归档包与受支持的版本不匹配");
+                hash = AmdDigest;
+            }
+            else if (release.Repo == Repo || release.Repo == VodkaRdnaRuntime.Repo)
+            {
+                if (!release.AllAssets.Contains("SHA256SUMS.txt"))
+                    throw new IOException("上游未提供校验清单，已取消安装");
+                string manifest = GetText(release.HostBase + "download/" + release.Tag + "/SHA256SUMS.txt", 20000);
+                foreach (string line in manifest.TrimStart('\ufeff').Split('\n')) {
+                    var match = Regex.Match(line.Trim(), @"^([0-9a-fA-F]{64})\s+\*?(.+)$");
+                    if (!match.Success || match.Groups[2].Value != release.AssetName) continue;
+                    if (hash != null) throw new IOException("校验清单中存在重复条目");
+                    hash = match.Groups[1].Value;
+                }
+                if (hash == null) throw new IOException("校验清单缺少 " + release.AssetName);
+            }
+            Download(route, release.UpdateUrl, file, 600000, progress);
+            if (hash != null && !string.Equals(hash, Hash(file), StringComparison.OrdinalIgnoreCase))
+                throw new IOException("下载包 SHA256 校验失败，已取消安装");
         }
 
         static List<UpstreamRelease> FetchWorldSmith(int timeoutMs)
@@ -379,28 +434,10 @@ namespace LarpZhLauncher
             if (repo == VodkaRuntime.Repo) return new List<UpstreamRelease> { VodkaRuntime.Latest(endpoint, timeoutMs) };
             if (IsHosted(repo)) return FetchHosted(repo, timeoutMs);
             if (IsWorldSmith(repo)) return FetchWorldSmith(timeoutMs);
-            var candidates = new List<string> { repo };
-            if (string.Equals(repo, Repo, StringComparison.OrdinalIgnoreCase))
-            {
-                foreach (string alias in RepoAliases)
-                    if (!candidates.Contains(alias)) candidates.Add(alias);
-            }
-
-            Exception last = null;
-            foreach (string candidate in candidates)
-            {
-                try
-                {
-                    string url = endpoint.Prefix + "https://github.com/" + candidate + "/releases.atom";
-                    string xml = GetText(url, timeoutMs);
-                    List<UpstreamRelease> list = ParseAtom(xml, repo);
-                    if (list.Count > 0) return list;
-                }
-                catch (Exception ex) { last = ex; }
-            }
-
-            throw new InvalidOperationException("拉取发行版列表失败（" + endpoint.Name + "）："
-                + (last == null ? "响应为空" : Short(last)));
+            var feed = GetText(endpoint.Prefix + WebBase(repo) + "releases.atom", timeoutMs);
+            var github = ParseAtom(feed, repo);
+            if (github.Count == 0) throw new IOException("未找到可用的发行版 " + repo);
+            return github;
         }
 
         /// <summary>atom 是“最新在前”的顺序，第一条非预发布就是最新版——完全不看 tag 格式。</summary>
@@ -480,10 +517,10 @@ namespace LarpZhLauncher
         public static UpstreamRelease Newest(List<UpstreamRelease> list)
         {
             if (list == null || list.Count == 0) return null;
-            // The RDNA fork publishes pre-releases; the recommended track follows
-            // its latest stable build, as its own launcher does.
-            if (string.Equals(list[0].Repo, VodkaRdnaRuntime.Repo, StringComparison.OrdinalIgnoreCase))
-                return NewestByFeed(list) ?? list[0];
+            // A newer preview must never silently replace a stable installation.
+            string repo = list[0].Repo;
+            if (repo == Repo || repo == AmdArchive || repo == MoreBetterRepo || repo == VodkaRdnaRuntime.Repo)
+                return NewestByFeed(list);
             return list[0];
         }
 
@@ -598,15 +635,15 @@ namespace LarpZhLauncher
         /// </summary>
         public static bool ResolveUpdateAsset(Endpoint endpoint, UpstreamRelease release, bool amd, bool linux, int timeoutMs)
         {
-            List<string> names = FetchAssetNames(endpoint, release.Repo, release.Tag, timeoutMs);
+            var names = release.AllAssets.Count > 0 ? release.AllAssets : FetchAssetNames(endpoint, release.Repo, release.Tag, timeoutMs);
             release.AllAssets = names;
-            release.AssetName = null;
-            if (names.Count == 0) return false;
-
-            bool eightGb = release.CacheImpact != null && release.CacheImpact.Length < 0;
-            string chosen = PickZip(names, true, eightGb);
-            release.AssetName = chosen;
-            return chosen != null;
+            if (release.Repo == Repo)
+            {
+                release.AssetName = linux || amd ? null : Tracks.PickOfficial(names, true);
+                return release.AssetName != null;
+            }
+            release.AssetName = PickZip(names, true);
+            return release.AssetName != null;
         }
 
         /// <summary>选包规则：先用 UPDATE 包，没有再用 FULL；渠道词对得上就算有把握。</summary>

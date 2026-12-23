@@ -13,7 +13,10 @@ namespace LarpZhLauncher
 {
     internal static class VodkaRuntime
     {
-        public const string Repo = "skuza-oss/vodka";
+        public const string Repo = "git.vodka.build/skuza/vodka";
+        const string Mirror = "git.gtahub.st/skuza/vodka";
+        static readonly string[] Sources = { Repo, Mirror };
+        const string Checksums = "SHA256SUMS.txt";
         public const string Asset = "vodka-win64.zip";
         const string Exe = "vodka.exe";
         const string TagFile = ".gbt-vodka-version";
@@ -50,7 +53,7 @@ namespace LarpZhLauncher
 
         static bool ValidTag(string tag)
         {
-            return Regex.IsMatch(tag ?? "", @"^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$");
+            return Regex.IsMatch(tag ?? "", @"\Av[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?\z");
         }
 
         static System.Version PairedVersion(string tag)
@@ -69,124 +72,124 @@ namespace LarpZhLauncher
             return installed != null && version != null && version < installed;
         }
 
-        static UpstreamRelease ParseRelease(Dictionary<string, object> json)
+        static string Api(string source)
+        {
+            return "https://" + source.Insert(source.IndexOf('/'), "/api/v1/repos") + "/releases";
+        }
+
+        static string Releases(string source)
+        {
+            return "https://" + source + "/releases/";
+        }
+
+        // Both Forgejo instances publish SHA256SUMS.txt separately, without GitHub's
+        // inline digest. Accept a single matching filename from the same release.
+        static string PackageDigest(string manifest, string tag)
+        {
+            var matches = Regex.Matches((manifest ?? "").TrimStart('\uFEFF'),
+                @"(?m)^([a-fA-F0-9]{64})[ \t]+\*?vodka-win64\.zip[ \t]*\r?$");
+            if (matches.Count != 1) throw new InvalidDataException("VODKA 发行包校验项缺失或重复");
+            string actual = matches[0].Groups[1].Value.ToLowerInvariant();
+            // The two localized builds and regression fixture predate the host move.
+            string pinned = tag == "v0.9.0" ? "c748557fd805ee45d5ee331cae6b08790b490f0882333018be9ce4759eaa437e"
+                : tag == "v0.8.1" ? "e12bd35aa927ef22825e6ae130b85f83de66baf06bf6e869c755f0d3662de040"
+                : tag == "v0.6.3" ? "648141989cbd35a587e784c62411f35020a91a6a2b477e69dbe3951f2b952786"
+                : null;
+            if (pinned != null && actual != pinned)
+                throw new InvalidDataException("VODKA 校验清单与已知正式版不一致");
+            return actual;
+        }
+
+        static UpstreamRelease ParseRelease(Dictionary<string, object> json, string source)
         {
             string tag = Convert.ToString(json["tag_name"]);
-            string page = "https://github.com/" + Repo + "/releases/";
-            if (!ValidTag(tag) || Convert.ToBoolean(json["draft"]) || Convert.ToBoolean(json["prerelease"]) ||
-                Convert.ToString(json["html_url"]) != page + "tag/" + tag)
+            string page = Releases(source);
+            if (!ValidTag(tag) || tag.Contains("-") || !object.Equals(json["draft"], false) ||
+                !object.Equals(json["prerelease"], false) || Convert.ToString(json["html_url"]) != page + "tag/" + tag)
                 throw new InvalidDataException("无效的 VODKA 正式发行记录");
-            var assets = ((System.Collections.IEnumerable)json["assets"]).Cast<Dictionary<string,object>>().ToList();
-            var asset = assets.Single(a => string.Equals(Convert.ToString(a["name"]), Asset, StringComparison.OrdinalIgnoreCase));
-            string url = page + "download/" + tag + "/" + Asset;
-            string digest = Convert.ToString(asset["digest"]);
-            long size = Convert.ToInt64(asset["size"]);
-            if (Convert.ToString(asset["name"]) != Asset || Convert.ToString(asset["browser_download_url"]) != url ||
-                !Regex.IsMatch(digest, @"^sha256:[0-9a-fA-F]{64}$") || size <= 0 || size > (256L << 20))
-                throw new InvalidDataException("VODKA 下载地址、大小或 SHA256 无效");
-            return new UpstreamRelease { Repo = Repo, Tag = tag, Stable = true, Title = Convert.ToString(json["name"]),
-                Notes = json.ContainsKey("body") ? Convert.ToString(json["body"]) : "", DirectAssetUrl = url,
-                Digest = digest.Substring(7), AssetName = Asset, AssetSize = size };
+            var assets = ((System.Collections.IEnumerable)json["assets"]).Cast<Dictionary<string, object>>().ToList();
+            var zip = assets.Single(a => Convert.ToString(a["name"]) == Asset);
+            var checksums = assets.Single(a => Convert.ToString(a["name"]) == Checksums);
+            string folder = page + "download/" + tag + "/";
+            long size = Convert.ToInt64(zip["size"]);
+            long manifestSize = Convert.ToInt64(checksums["size"]);
+            if (Convert.ToString(zip["browser_download_url"]) != folder + Asset ||
+                Convert.ToString(checksums["browser_download_url"]) != folder + Checksums ||
+                size <= 0 || size > (256L << 20) || manifestSize <= 0 || manifestSize > 65536)
+                throw new InvalidDataException("VODKA 下载地址或大小无效");
+            var release = new UpstreamRelease { Repo = Repo, Tag = tag, Stable = true, Title = Convert.ToString(json["name"]),
+                Notes = json.ContainsKey("body") ? Convert.ToString(json["body"]) : "", HostBase = page,
+                PageUrl = page + "tag/" + tag, DirectAssetUrl = folder + Asset, AssetName = Asset, AssetSize = size };
+            release.AllAssets.Add(Asset);
+            return release;
+        }
+
+        static string Checksum(string source, string tag, int timeout)
+        {
+            return PackageDigest(Updater.GetText(Releases(source) + "download/" + tag + "/" + Checksums, timeout), tag);
         }
 
         public static List<UpstreamRelease> Previous(string current)
         {
             if (PairedVersion(current) == null) throw new IOException("无法识别当前 VODKA 正式版，无法选择旧版本。");
-            string proxy = Paths.ReadConfig("github_proxy") ?? "";
             Exception last = null;
-            var prefixes = new[] { proxy, "", "https://gh-proxy.com/" }.Concat(Updater.Endpoints(proxy).Select(r => r.Prefix)).Distinct();
-            foreach (string prefix in prefixes)
+            foreach (string source in Sources)
             {
                 try
                 {
-                    string json = Updater.GetText(prefix + "https://api.github.com/repos/" + Repo + "/releases?per_page=100", 6000);
+                    string json = Updater.GetText(Api(source) + "?limit=100", 10000);
                     var records = new JavaScriptSerializer().Deserialize<List<Dictionary<string, object>>>(json);
                     var releases = new SortedDictionary<System.Version, UpstreamRelease>();
                     foreach (var record in records)
                     {
-                        if (!IsPrevious(current, Convert.ToString(record["tag_name"]))) continue;
-                        UpstreamRelease release;
-                        try { release = ParseRelease(record); }
+                        try
+                        {
+                            if (!IsPrevious(current, Convert.ToString(record["tag_name"]))) continue;
+                            var release = ParseRelease(record, source);
+                            // Resolve only the selected checksum at download time.
+                            releases[PairedVersion(release.Tag)] = release;
+                        }
                         catch (InvalidDataException) { continue; }
                         catch (InvalidOperationException) { continue; }
                         catch (KeyNotFoundException) { continue; }
-                        releases[PairedVersion(release.Tag)] = release;
                     }
+                    if (releases.Count == 0 && current != "v0.4.15")
+                        throw new IOException("此站点未返回可用的旧版本");
                     return releases.Values.Reverse().ToList();
                 }
                 catch (Exception ex) { last = ex; }
             }
-            throw new IOException("无法获取 VODKA 旧版本，请检查更新代理后重试。", last);
+            throw new IOException("无法从 VODKA 官方站点获取旧版本。", last);
         }
 
         public static UpstreamRelease Latest(Endpoint preferred, int timeout, string requestedTag = null)
         {
-            if (requestedTag != null && !ValidTag(requestedTag)) throw new IOException("无效的 VODKA 版本号");
-            string api = "https://api.github.com/repos/" + Repo + "/releases/" +
-                         (requestedTag == null ? "latest" : "tags/" + requestedTag);
-            Exception last = null;
-            string custom = Paths.ReadConfig("github_proxy") ?? "";
-            var prefixes = new[] { preferred == null ? custom : preferred.Prefix, "" }
-                               .Concat(Updater.Endpoints(custom).Select(r => r.Prefix)).Distinct();
+            if (requestedTag != null && (!ValidTag(requestedTag) || requestedTag.Contains("-")))
+                throw new IOException("无效的 VODKA 版本号");
+            // A GitHub proxy cannot route these hosts. Keep the original public
+            // signature for callers sharing their update path with other tracks.
+            string suffix = requestedTag == null ? "/latest" : "/tags/" + requestedTag;
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            int budget = timeout;
-            timeout = Math.Min(timeout, 3500);
-            foreach (string prefix in prefixes)
+            Exception last = null;
+            foreach (string source in Sources)
             {
-                if (clock.ElapsedMilliseconds >= budget) break;
+                int remaining = timeout - (int)clock.ElapsedMilliseconds;
+                if (remaining <= 0) break;
                 try
                 {
                     var json = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(
-                        Updater.GetText(prefix + api, timeout));
-                    var release = ParseRelease(json);
-                    if (requestedTag != null && requestedTag != release.Tag)
-                        throw new IOException("无法识别 VODKA 版本");
+                        Updater.GetText(Api(source) + suffix, Math.Min(remaining, Math.Max(1000, timeout / 2))));
+                    var release = ParseRelease(json, source);
+                    if (requestedTag != null && release.Tag != requestedTag)
+                        throw new InvalidDataException("VODKA 返回的版本号与所选版本不符");
+                    remaining = timeout - (int)clock.ElapsedMilliseconds;
+                    if (remaining <= 0) throw new TimeoutException();
+                    release.Digest = Checksum(source, release.Tag, Math.Min(remaining, 5500));
                     return release;
                 }
-                catch (Exception ex)
-                {
-                    last = ex;
-                }
-                try
-                {
-                    string baseUrl = "https://github.com/" + Repo + "/releases/";
-                    string page = "";
-                    string tag = requestedTag;
-                    if (tag == null) {
-                        page = Updater.GetText(prefix + baseUrl + "latest", timeout);
-                        Match tagMatch = Regex.Match(page, @"/skuza-oss/vodka/releases/expanded_assets/(v[0-9][\w.-]*)");
-                        tag = tagMatch.Groups[1].Value;
-                        if (!ValidTag(tag)) throw new IOException("无法读取正式发行标签");
-                    }
-                    string html = Updater.GetText(prefix + baseUrl + "expanded_assets/" + tag, timeout);
-                    string path = "/" + Repo + "/releases/download/" + tag + "/" + Asset;
-                    foreach (Match row in Regex.Matches(html, @"<li\b[^>]*>.*?</li>", RegexOptions.Singleline))
-                    {
-                        if (!row.Value.Contains("href=\"" + path + "\""))
-                            continue;
-                        Match hash = Regex.Match(row.Value, @"sha256:([0-9a-fA-F]{64})\b");
-                        if (!hash.Success)
-                            throw new IOException("发行文件缺少 SHA256");
-                        Match title = Regex.Match(page, "property=\"og:title\" content=\"Release ([^\"]+?) ·");
-                        return new UpstreamRelease { Repo = Repo,
-                                                     Tag = tag,
-                                                     Stable = true,
-                                                     AssetName = Asset,
-                                                     Notes = page.Length > 0 ? Updater.NotesFromPage(page) : Updater.ReleaseNotes(Repo, tag, prefix),
-                                                     Title = title.Success
-                                                                 ? WebUtility.HtmlDecode(title.Groups[1].Value)
-                                                                 : "VODKA " + tag,
-                                                     DirectAssetUrl = "https://github.com" + path,
-                                                     Digest = hash.Groups[1].Value };
-                    }
-                    throw new IOException("上游没有发布 " + Asset);
-                }
-                catch (Exception ex)
-                {
-                    last = ex;
-                }
+                catch (Exception ex) { last = ex; }
             }
-            throw new IOException("无法读取 VODKA 正式发行版", last);
+            throw new IOException("无法从 VODKA 官方站点读取正式发行版", last);
         }
 
         // Keep the mandatory Agility SDK beside vodka.exe. Reuse only the exact vendor binary.
@@ -230,53 +233,50 @@ namespace LarpZhLauncher
             File.Delete(package);
         }
 
-        // Some GitHub proxies close long transfers early. Resume at the last byte written,
+        // Resume interrupted transfers at the last byte written,
         // validate Content-Range before appending, and hash the completed file before extraction.
         static void DownloadPackage(UpstreamRelease release, string path, Action<long, long> progress)
         {
             long size = release.AssetSize;
+            if (!ValidTag(release.Tag) || release.Tag.Contains("-") || size <= 0 || size > (256L << 20))
+                throw new InvalidDataException("VODKA 正式发行记录无效");
+            string digest = release.Digest;
             Exception last = null;
             using (var output = File.Create(path))
             {
-                foreach (var route in Updater.Routes())
+                foreach (string source in Sources.OrderByDescending(s => Releases(s) == release.HostBase))
                 {
+                    // Reuse the selected release's checksum across retries, including
+                    // cross-host resumes. Never accept a newly computed digest of the ZIP.
+                    if (string.IsNullOrEmpty(digest))
+                    {
+                        try { digest = Checksum(source, release.Tag, 10000); }
+                        catch (Exception ex) { last = ex; continue; }
+                    }
+                    string url = Releases(source) + "download/" + release.Tag + "/" + Asset;
                     int failures = 0;
-                    while (size == 0 || output.Position < size)
+                    while (output.Position < size)
                     {
                         long start = output.Position;
-                        long end = size == 0 ? 0 : Math.Min(start + 1024 * 1024 - 1, size - 1);
+                        long end = size - 1;
                         try
                         {
-                            var request = (HttpWebRequest)WebRequest.Create(route.Prefix + release.UpdateUrl);
+                            var request = (HttpWebRequest)WebRequest.Create(url);
                             request.UserAgent = "larp-launcher/" + AppInfo.Version;
                             request.Timeout = 40000;
                             request.ReadWriteTimeout = 45000;
-                            request.AddRange(start, end);
-                            FastGithubAcceleration.Apply(request);
+                            if (start > 0) request.AddRange(start, end);
                             using (var response = (HttpWebResponse)request.GetResponse()) using (
                                 var stream = response.GetResponseStream())
                             {
                                 if (response.StatusCode == HttpStatusCode.OK)
                                 {
-                                    if (size == 0 && response.ContentLength > 0)
-                                        size = response.ContentLength;
-                                    if (size == 0)
-                                        throw new IOException("无法读取下载大小");
                                     if (response.ContentLength >= 0 && response.ContentLength != size)
                                         throw new IOException("下载源返回的文件大小错误");
                                     output.SetLength(0);
-                                    end = size - 1;
                                 }
                                 else
                                 {
-                                    if (size == 0)
-                                    {
-                                        string header = response.Headers["Content-Range"] ?? "";
-                                        Match total = Regex.Match(header, @"^bytes 0-0/(\d+)$");
-                                        if (!total.Success || !long.TryParse(total.Groups[1].Value, out size) ||
-                                            size <= 0)
-                                            throw new IOException("下载源未提供文件大小");
-                                    }
                                     string range = string.Format(CultureInfo.InvariantCulture, "bytes {0}-{1}/{2}",
                                                                  start, end, size);
                                     if (response.StatusCode != HttpStatusCode.PartialContent ||
@@ -304,14 +304,14 @@ namespace LarpZhLauncher
                                 break;
                         }
                     }
-                    if (size <= 0 || output.Position != size)
+                    if (output.Position != size)
                         continue;
                     output.Flush();
                     output.Position = 0;
                     using (var sha = System.Security.Cryptography.SHA256.Create())
                     {
                         string actual = BitConverter.ToString(sha.ComputeHash(output)).Replace("-", "");
-                        if (string.Equals(actual, release.Digest, StringComparison.OrdinalIgnoreCase))
+                        if (string.Equals(actual, digest, StringComparison.OrdinalIgnoreCase))
                             return;
                     }
                     last = new IOException("VODKA 发行包 SHA256 校验失败");

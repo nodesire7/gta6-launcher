@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace LarpZhLauncher
 {
@@ -21,6 +22,86 @@ namespace LarpZhLauncher
         const string OverlayResource = "MoreBetterZhOverlay";
         const string OverlayName = "zh-CN.tsv";
         const string TargetExe = "larp-zh.exe";
+
+        // GTA HUB publishes the full archive in numbered volumes. The standalone
+        // drop-in ZIP only works on one specific prior release.
+        internal static string FullArchive(UpstreamRelease release)
+        {
+            if (release == null || release.AllAssets == null ||
+                !Regex.IsMatch(release.Tag ?? "", @"\A[vV]?\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?\z") ||
+                release.Tag.IndexOf("dropin", StringComparison.OrdinalIgnoreCase) >= 0) return null;
+            string name = "LarpMoreBetter-" + release.Tag.TrimStart('v', 'V');
+            if (!release.AllAssets.Contains(name + ".SHA256SUMS.txt")) return null;
+            string archive = name + ".zip";
+            if (release.AllAssets.Contains(archive)) return archive;
+            int parts = release.AllAssets.FindAll(a => a != null && a.StartsWith(archive + ".", StringComparison.Ordinal)).Count;
+            if (parts == 0 || parts > 999 || (name == "LarpMoreBetter-0.8.1" && parts != 4)) return null;
+            for (int n = 1; n <= parts; n++)
+                if (!release.AllAssets.Contains(archive + "." + n.ToString("D3"))) return null;
+            return archive;
+        }
+
+        internal static void DownloadFull(UpstreamRelease release, string file, Action<long, long> progress)
+        {
+            string archive = FullArchive(release);
+            if (archive == null || string.IsNullOrEmpty(release.HostBase))
+                throw new IOException("More Better 缺少完整安装包、分卷或校验清单。");
+            string root = release.HostBase + "download/" + release.Tag + "/";
+            string sums = Updater.GetText(root + Path.ChangeExtension(archive, "SHA256SUMS.txt"), 30000);
+            var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (string line in sums.TrimStart('\uFEFF').Split('\n'))
+            {
+                Match m = Regex.Match(line.Trim(), @"^([0-9a-fA-F]{64})[ \t]+\*?(\S+)$");
+                if (!m.Success) continue;
+                string name = m.Groups[2].Value;
+                if (hashes.ContainsKey(name)) throw new IOException("More Better 校验清单重复：" + name);
+                hashes.Add(name, m.Groups[1].Value);
+            }
+            if (!hashes.ContainsKey(archive)) throw new IOException("缺少完整包 SHA256：" + archive);
+            bool known = archive == "LarpMoreBetter-0.8.1.zip";
+            const string sha081 = "4366518eda1362ad040477a591da75699098dbb70355e000490974cc29d7c724";
+            if (known && !string.Equals(hashes[archive], sha081, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("More Better v0.8.1 完整包校验值不符。");
+
+            var parts = release.AllAssets.Contains(archive) ? new List<string> { archive }
+                : release.AllAssets.FindAll(a => a != null && a.StartsWith(archive + ".", StringComparison.Ordinal));
+            parts.Sort(StringComparer.Ordinal);
+            foreach (string name in parts)
+                if (!hashes.ContainsKey(name)) throw new IOException("缺少分卷 SHA256：" + name);
+
+            string joined = Path.GetFullPath(file) + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            string part = joined + ".part";
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(joined));
+                long done = 0, total = known ? 227701264L : release.AssetSize;
+                using (var output = new FileStream(joined, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    foreach (string name in parts)
+                    {
+                        Updater.Download(new Endpoint { Prefix = "" }, root + name, part, 600000,
+                            delegate(long bytes, long size) {
+                                if (progress != null) progress(done + bytes, total);
+                            });
+                        if (!string.Equals(Updater.Hash(part), hashes[name], StringComparison.OrdinalIgnoreCase))
+                            throw new IOException("More Better SHA256 校验失败：" + name);
+                        using (var input = File.OpenRead(part)) input.CopyTo(output);
+                        done = output.Position;
+                        File.Delete(part);
+                    }
+                }
+                if ((known && done != total) || !string.Equals(Updater.Hash(joined), hashes[archive], StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("More Better 完整包 SHA256 校验失败：" + archive);
+                if (File.Exists(file)) File.Replace(joined, file, null);
+                else File.Move(joined, file);
+                if (progress != null) progress(done, done);
+            }
+            finally
+            {
+                try { File.Delete(part); } catch { }
+                try { File.Delete(joined); } catch { }
+            }
+        }
 
         static string CacheDir()
         {

@@ -1,16 +1,16 @@
 # larp 简体中文整合包 — GTA VI（GTA 6）PC 兼容层
 
 <p align="center">
-  <img src="assets/launcher-main.png" alt="GTA6 中文启动器" width="620"><br>
-  <sub>启动器界面 —— 与游戏内 <code>F10</code> 设置菜单同一套像素网格、同一套配色</sub>
+  <img src="assets/launcher-dawn.png" alt="GTA6 中文启动器" width="620"><br>
+  <sub>VODKA v0.9.0 Dawn 中文界面 · 显示设置</sub>
 </p>
 
 | 项目 | 信息 |
 |---|---|
 | **汉化 / 整合** | **A-FEI-** |
 | **资源网盘** | **[GBTGame 网盘 — pan.gbtgame.me](https://pan.gbtgame.me)**（[二维码](assets/gbtgame-qr.png)） |
-| **上游项目** | [gamingwithhomie/larp](https://github.com/gamingwithhomie/larp)（原版 `larp` / VIctory 分支） |
-| **本分支** | `zh-cn`，基于上游 `v1.1.11`（`main` @ `0ef11a7`） |
+| **上游项目** | [LarpCity](https://git.larpcity.xyz/larpcity/larp) · [VODKA](https://git.vodka.build/skuza/vodka) · [全部线路](#routes) |
+| **原始汉化基线** | `zh-cn`，基于上游 `v1.1.11`（`main` @ `0ef11a7`） |
 | **许可** | GPL-3.0-or-later |
 
 > ⚠️ **本仓库不含任何游戏文件。** 你需要自己拥有游戏本体（解包后含 `game_scarlett_master.exe` 的目录）。本汉化只提供中文启动器、中文文档和打包工具，不提供游戏资源。
@@ -54,7 +54,30 @@ F10 → 语言 → 简体中文                    # 游戏内，立即生效
 
 ---
 
-## 三、启动器的界面：照搬游戏内 F10 菜单
+## 三、Dawn 界面与线路切换
+
+在顶部打开「线路」，选择要使用的运行时。首次使用时点击「安装线路」，已安装时可检查更新。点「更新来源」旁的链接可查看原始发行页。独立站点直接查询，启动器自身的更新则来自本仓库的 GitHub Releases。
+
+设置页会跟随当前线路切换。VODKA 主线支持命名配置，可在设置页右上角创建、导入或导出。存档备份与恢复位于「存档」，运行库、日志和性能测试位于「系统」。
+
+<a id="routes"></a>
+
+### 七条线路与更新来源
+
+| 线路 | 发行页 | 默认目录 | 安装说明 |
+|---|---|---|---|
+| Larp | [LarpCity](https://git.larpcity.xyz/larpcity/larp/releases) | `Larp` | 自动选择 Windows NVIDIA 包 |
+| Larp AMD | [GTA HUB 只读归档](https://git.gtahub.st/github/iceboerg00--larp-amd/releases/tag/amd-4.7.4) | `Larp-AMD` | iceboerg00 的 4.7.4 归档，保留本地更高版本 |
+| VODKA RDNA | [VGLALALA](https://git.gtahub.st/VGLALALA/vodka-rdna/releases) | `VODKA-RDNA` | AMD，优先稳定版 |
+| VIctory Bogdy | [VIctory](https://git.victorybogdy.com/victory-bogdy/victory-bogdy/releases) | `Larp-Victory` | AMD，按上游脚本启动 |
+| 低显存 | [Delusion 2](https://github.com/DelusionalWizard/Delusion/releases/tag/v2.0.0-rc.1) | `Delusion` | 解压后需手动运行 `Setup.cmd` 编译引擎。独立管理存档和设置，保留旧版 `Larp-Delusion` |
+| More Better | [larp-more-better](https://git.gtahub.st/larp-more-better/larp-more-better/releases) | `Larp-MoreBetter` | 自动合并并校验分卷。保留 0.7 中文版，手动安装 0.8.1 原版时使用独立目录 |
+| VODKA | [skuza](https://git.vodka.build/skuza/vodka/releases) · [备用站](https://git.gtahub.st/skuza/vodka/releases) | `VODKA` | RTX，v0.9.0 支持[独立中文运行时](../tools/launcher/vodka-zh/README.md) |
+
+[WorldSmith 修改器](https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI/releases)可从「修改器」页管理。
+
+<details>
+<summary>旧版启动器界面与操作记录</summary>
 
 上游没有 exe 启动器，但它的**游戏内菜单**有一套很明确的视觉规范。我直接从源码里把这套参数挖出来照做，而不是随便画个窗口：
 
@@ -95,21 +118,11 @@ F10 → 语言 → 简体中文                    # 游戏内，立即生效
 
 **主页面上每条已装的线路各有一条「启动 · 线路名」**（右边显示它的版本号和当前主机档位），选中直接按 Enter 就启动那一条，不需要先切来切去；所有线路共用下面那行「主机模拟」开关（Series X / Series S，Enter 切换）。启动某条线路时，它的 cache / data / 日志 / 设置会一起成为当前运行时。
 
-**显卡与线路页**会读出本机显卡（NVIDIA / AMD / Intel + 型号 + 显存），据此推荐线路，并让三条线各自装在独立目录、随时切换：
-
-| 线路 | 上游（均为 GPL-3.0） | 目录 | 适合 |
-|---|---|---|---|
-| LarpCity larp | [larpcity/larp](https://github.com/gamingwithhomie/larp) | `Larp\` | NVIDIA，本汉化基线 |
-| CNF larp-amd | [iceboerg00/larp-amd](https://github.com/iceboerg00/larp-amd) | `Larp-AMD\` | Radeon |
-| DelusionFix | [DelusionalWizard/DelusionFix](https://github.com/DelusionalWizard/DelusionFix) | `Larp-Delusion\` | 修 bug、8GB 显存优化、带 GPU 修复工具 |
-
-切换线路只改启动器用哪个目录，**装包、启动、看日志、改设置都会跟着走**。没装的线路点一下就自动下载安装（同样从真实文件列表选包）。另外可以一键把 [WorldSmith 修改器](https://github.com/worldsmithh/WorldSmithTrainerVI)（`worldsmith.dll`）装进**所有已安装线路**的 `mods\`，三条线的加载器都认它（实测官方 / AMD / DelusionFix 启动日志里都是 `mod loaded mod_name=worldsmith`）。装好下载会自动校验 PE 头，避免连接中断导致的半截 DLL（那种会报 Windows 错误 193、按 F8 没反应）。进游戏按 **F8**（手柄 **RB + 十字键左**）打开。
-
-**版本与更新页**会读 `Larp\BUILD.txt` 显示当前运行时版本，并从 GitHub 的 `releases.atom` 查上游最新版；查询前会**并发测速**（GitHub 官方 + ghproxy.net / gh-proxy.com / ghfast.top / github.moeyy.xyz / hub.gitmirror.com），用最快的那条。检测到新版可以直接点「下载并更新到最新版」。要下载哪个文件**不是按名字拼的**：先读该 release 的真实文件列表，筛出 `-UPDATE.zip` 再按渠道（Windows / AMD / Linux）挑，挑不出来就弹「选择更新包」让你手动点。上游改过命名（v1.2.0 把 `-windows-nvidia-` 改成了 `-windows-`），按模板拼名字必然 404。更新只覆盖包里带的文件（`bin\`、启动脚本、`BUILD.txt`），**不碰 `cache\`、`data\`、`zh-cn\`**，并先用包内 BUILD.txt 记录的 SHA-256 校验新的 `larp.exe`；这次更新若会让着色器缓存失效（`Cache: FULL`）会先弹确认。想加自己的代理，在 `%APPDATA%\larp-launcher\config.ini` 里写 `github_proxy=https://你的代理/`。
-
 **没有任何系统弹窗**：选择游戏目录是一个面板内的文件夹浏览器（分页 + 上一级 + 就选这个文件夹），修着色器堆/加 Defender 白名单是面板内的选项页，出错提示也是面板内的一页，确认后回到原来的位置。
 
 启动器只做三件事：找到 Larp 运行时、记住游戏目录（写进 `Larp\game-dir.txt`，与上游 `configure.cmd` 同一份约定）、按上游 `bin\launch.ps1` **完全相同的规则**设好 `LARP_*` 并启动 `bin\larp.exe`。**兼容层本身一行没改。**
+
+</details>
 
 ---
 
@@ -123,7 +136,7 @@ F10 → 语言 → 简体中文                    # 游戏内，立即生效
 2. Windows 10 / 11 x64，显卡驱动更新到最新。
 
 ### 第 1 步 — 下载并解压
-从 **[GBTGame 网盘](https://pan.gbtgame.me)** 或 [上游 Releases](https://github.com/gamingwithhomie/larp/releases/latest) 下载整包，解压到**任意位置**（建议 NVMe SSD）：
+从 **[GBTGame 网盘](https://pan.gbtgame.me)** 或 [上游 Releases](https://git.larpcity.xyz/larpcity/larp/releases) 下载整包，解压到**任意位置**（建议 NVMe SSD）：
 
 | 你的显卡 | 下载哪个 |
 |---|---|

@@ -23,7 +23,7 @@ namespace LarpZhLauncher
                     installed = TrackInstalled(t), title = TitleOf(t), recommended = t.Id == Tracks.Recommended(_gpu).Id,
             officialKeys = TrackRoot(t) != null && InputProfile.OfficialKeys(TrackRoot(t))
                 }).ToList();
-                return new { tracks, installDir = Paths.ExeDir, game = _gameDir, track = Paths.ReadConfig("track") ?? CurrentTrack.Id,
+                return new { tracks, delusion = DelusionRuntime.Status(InstallBase()), installDir = Paths.ExeDir, game = _gameDir, track = Paths.ReadConfig("track") ?? CurrentTrack.Id,
                     save = Paths.ReadConfig(SaveDirectory.Key), saveAvailable = Directory.Exists(Paths.ReadConfig(SaveDirectory.Key)), console = Paths.ConsoleName(_seriesS) };
             }
             if (action == "coop-require")

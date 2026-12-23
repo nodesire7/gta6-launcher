@@ -137,6 +137,7 @@ $cscArgs = @(
     (Join-Path $here "VodkaRdnaRuntime.cs"),
     (Join-Path $here "FastGithubAcceleration.cs"),
     (Join-Path $here "VictoryRuntime.cs"),
+    (Join-Path $here "DelusionRuntime.cs"),
     (Join-Path $here "MoreBetterZh.cs"),
     (Join-Path $here "VodkaZh.cs"),
     (Join-Path $here "SaveDirectory.cs"),

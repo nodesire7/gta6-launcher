@@ -1,7 +1,9 @@
 # GTA6 中文启动器（独立仓库）
 
 本仓库只包含 **GTA6 中文启动器** 的源码、资源与发行版。
-游戏运行时（Larp / Larp-AMD / DelusionFix / VODKA / More Better 等）由启动器从各自上游在线下载，不在本仓库中。
+游戏运行时（Larp / Larp-AMD / Delusion / VODKA / More Better 等）由启动器从各自上游在线下载，不在本仓库中。
+
+![Dawn 中文界面与显示设置](zh-cn/assets/launcher-dawn.png)
 
 ## 下载
 
@@ -10,7 +12,8 @@
 
 ## 功能概览
 
-- 多线路：官方 NVIDIA / AMD / 低配显存 / VODKA / More Better（larp-more-better），各自独立安装与更新。
+- 采用 VODKA v0.9.0 的 Dawn 界面，支持命名配置、显存估算和 VIrage 性能测试。
+- 支持[七条启动线路](zh-cn/README.md#routes)。在「线路」页选择线路后，可直接打开对应的上游发行页。
 - 图形与引擎设置（含 VODKA、More Better 各自的设置表），**每条线路的设置独立保存**，切换线路时设置页随之切换。
 - 运行库下载与 SHA-256 校验（DLSS / Frame Generation / DLSS 5 神经渲染 / Reflex 2 Frame Warp 等）。
 - 联机（Menyoo 联机组件 / Steam 大厅 / GBT 联机）、模组、修改器（WorldSmith）、车库等。
@@ -31,4 +34,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\launcher\build.ps1
 ```
 
 产物：`tools\launcher\bin\GTA6中文启动器.exe`。
+要在离线时使用 VODKA v0.9.0 游戏内中文，请按[中文运行时构建说明](tools/launcher/vodka-zh/README.md)准备文件，并将 `-VodkaZhRuntime090 <文件路径>` 传给构建脚本。
+
 构建过程会从上游下载 GPL 源码与校验过的运行库（SDL、ViceHook、WorldSmith 热修数据等），请保持网络可用。

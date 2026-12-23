@@ -658,7 +658,7 @@ const COMMUNITY_LINKS: &[(&str, &str)] = &[
     ("virage", "https://github.com/VIrage-bench/VIrage"),
     ("gbtgame-netdisk", "https://pan.gbtgame.me"),
     ("meritline", "https://github.com/iamdopamine/Meritline/releases"),
-    ("larpcity-releases", "https://github.com/larpcity/larp/releases"),
+    ("larpcity-releases", "https://git.larpcity.xyz/larpcity/larp/releases"),
     ("nvidia-driver", "https://www.nvidia.com/en-us/geforce/drivers/"),
 ];
 
@@ -889,6 +889,7 @@ $lnk = Join-Path $desktop 'GTA6 快速开始.lnk'
 $shell = New-Object -ComObject WScript.Shell
 $shortcut = $shell.CreateShortcut($lnk)
 $shortcut.TargetPath = $exe
+$shortcut.IconLocation = $exe + ',0'
 $shortcut.Arguments = '--quick-play'
 $shortcut.WorkingDirectory = Split-Path -Parent $exe
 $shortcut.Description = 'GTA6 快速开始'
@@ -942,9 +943,11 @@ fn main() {
                 room_ports: Arc::default(),
             });
             let window = &app.config().app.windows[0];
-            tauri::WebviewWindowBuilder::from_config(app, window)?
+            let main_window = tauri::WebviewWindowBuilder::from_config(app, window)?
                 .data_directory(webview_data)
                 .build()?;
+            #[cfg(windows)]
+            platform::windows::set_taskbar_icon(&main_window);
             Ok(())
         })
         .on_window_event(|window, event| {
