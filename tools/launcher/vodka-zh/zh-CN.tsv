@@ -591,3 +591,53 @@ invalid step {}	无效的选项序号 {0}	p
 {}x maximum	最高 {0} 倍	p
 Frame time	帧时间
 Real frame time	实际帧时间
+Smooth frame pacing	平滑帧间隔
+Keeps frames evenly spaced when the game runs below the frame rate limit. May add a little input delay.	帧率低于上限时，让每帧的间隔保持均匀。可能会略微增加输入延迟。
+Texture sharpness	纹理锐度
+Sharp keeps fine texture detail when upscaling. Choose Soft if metal grating or fabric shimmers. Applies after a restart.	“清晰”能在超分辨率下保留纹理细节。如果金属网格或布料闪烁，请改用“柔和”。重启游戏后生效。
+Sharp	清晰
+Soft	柔和
+16x anisotropic filtering	16x 各向异性过滤
+Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game's own, lower levels. Applies after a restart, which prepares some shaders again.	从低角度看道路、地面和墙壁时保持清晰。关闭后使用游戏原有的较低级别。重启后生效，届时会重新准备部分着色器。
+Full-detail reflections	全细节反射
+Reflections in water and glass look sharper. Costs some FPS. Applies after a restart.	让水面和玻璃上的反射更清晰，会略微降低帧率。重启游戏后生效。
+Colour filter	色彩滤镜
+Reduces the yellow cast in the picture. 0% leaves it unchanged; 100% gives the strongest correction.	减轻画面偏黄。0% 保持原样，100% 时校正效果最强。
+Neural Rendering passes	神经渲染通道数
+Extra passes cost GPU time and VRAM. Cards with 8 GB or low available memory run at 1x even when you choose 2x or 3x.	增加通道会消耗更多 GPU 时间和显存。显存为 8 GB 或可用显存不足时，即使选择 2x 或 3x 也会以 1x 运行。
+Neural Rendering style	神经渲染风格
+Natural keeps the game's exposure and colours. Standard and cinematic add stronger contrast and shadow darkening.	“自然”保留原始曝光和色彩。“标准”和“电影”会增强对比度并加深阴影。
+Natural	自然
+Standard	标准
+Cinematic	电影
+Neural Rendering strength	神经渲染强度
+Blends the neural picture with the game's own picture in linear light. Lower values keep more of the original lighting.	在线性光空间中混合神经渲染结果和游戏原始画面。数值越低，保留的原始光照越多。
+Neural Rendering detail	神经渲染细节
+Fine surface detail and micro-contrast added by DLSS 5. Lower values reduce sharpening without lowering resolution.	调节 DLSS 5 添加的表面细节和微对比度。降低数值可以减弱锐化，分辨率保持不变。
+Neural Rendering local tone	神经渲染局部色调
+Local contrast and tone mapping strength applied by DLSS 5 (default 0%). Updates live without recreating the model.	调节 DLSS 5 的局部对比度与色调映射强度，默认为 0%。实时生效，无需重建模型。
+Neural Rendering skin detail	神经渲染皮肤细节
+Detail strength on character skin: Auto follows the model default, or set 0% to 100% live without recreating the model.	调节角色皮肤细节。“自动”使用模型默认值，也可在 0% 至 100% 之间实时调整，无需重建模型。
+Neural Rendering auto mask	神经渲染自动遮罩
+Lets DLSS 5 automatically mask characters and foreground elements (default on). Updates live.	让 DLSS 5 自动为角色和前景元素生成遮罩。默认开启，实时生效。
+Neural Rendering preset	神经渲染预设
+Model variant: Auto lets the driver choose, A is the main model, and B is the lighter, faster model.	“自动”由驱动程序选择模型。A 是主模型，B 更轻量、运行更快。
+Size of the performance overlay. Large sizes shrink to fit your screen.	调整性能面板大小。面板过大时会自动缩小以适应屏幕。
+Performance overlay key	性能面板快捷键
+Cycle the performance overlay between Off, Simple and Full. Choose Off to disable the shortcut.	在关闭、精简和完整三种显示模式之间循环切换。将快捷键设为“关闭”可禁用此快捷键。
+Choose which corner of the screen shows the performance overlay.	选择性能面板显示在屏幕的哪个角落。
+Lower values show more of the game behind the performance overlay, settings and notices. Text stays solid.	数值越低，性能面板、设置和通知的背景越透明。文字保持不透明。
+Aircraft bumper yaw	飞机肩键偏航
+Classic PC flight layout. Xbox LB/RB or DualSense L1/R1 yaw. Hold X or Square for the weapon wheel. A or Cross fires and confirms. Controller remapping requires Extra PC keys.	经典 PC 飞行布局。用 Xbox 的 LB/RB 或 DualSense 的 L1/R1 偏航，按住 X 或方块键打开武器轮盘，按 A 或叉键开火和确认。修改手柄映射需开启额外 PC 按键。
+Aircraft tenkeyless	无小键盘飞行控制
+With Aircraft bumper yaw on, use keyboard look keys for pitch and roll (I/K and J/L by default).	开启“飞机肩键偏航”后，可用键盘的视角按键控制俯仰和翻滚，默认分别为 I/K 和 J/L。
+Aircraft roll left	飞机向左翻滚
+Aircraft roll right	飞机向右翻滚
+Bind both directions to replace the shared movement axis while piloting.	同时绑定两个方向，即可在驾驶飞机时替代共用的移动轴。
+Aircraft fire override	飞机独立开火键
+Fires while piloting independently of the yaw keys.	驾驶飞机时使用独立的开火键，不受偏航键影响。
+VRAM used	已用显存
+ / {} GiB target	 / {0} GiB 目标	p
+ / {} GiB budget	 / {0} GiB 预算	p
+{} is used by the performance overlay.	{0} 已被性能面板占用。	p
+Limiter bar hidden. Change Performance overlay key from {} to show it again.	限制条已隐藏。将性能面板快捷键从 {0} 改为其他键即可重新显示。	p

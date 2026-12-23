@@ -9,7 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 
 BASE = Path(r"F:\Code\larp\tools\launcher\vodka\launcher")
 sys.path.insert(0, str(BASE / "tests"))
-from steam_desktop_ui import isolated_page  # noqa: E402
+from steam_desktop_ui import isolated_page, select_track  # noqa: E402
 
 
 def open_keybinds(page):
@@ -46,8 +46,8 @@ def main():
                 assert text in content, text
             # switch to More Better: its own native hotkeys
             page.locator("#tab-Play").click()
-            page.wait_for_selector("#gbt-track", timeout=20000)
-            page.select_option("#gbt-track", "morebetter")
+            page.wait_for_selector("#gbt-track-trigger", timeout=20000)
+            select_track(page, "morebetter")
             page.wait_for_function(
                 "() => document.querySelector('#gbt-track-root')?.textContent?.includes('Larp-MoreBetter')",
                 timeout=20000,

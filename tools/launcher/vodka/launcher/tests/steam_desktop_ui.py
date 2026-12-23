@@ -23,6 +23,19 @@ import win32service
 from desktop_lobby_e2e import invoke, local_port
 
 
+def select_track(page, route):
+    """Select the actual Dawn option. Its index follows the native track model."""
+    trigger = page.locator("#gbt-track-trigger")
+    expect(trigger).to_be_enabled(timeout=30_000)
+    select = page.locator("#gbt-track")
+    if select.input_value() == route:
+        return
+    index = select.locator(f'option[value="{route}"]').evaluate("option => option.index")
+    trigger.click()
+    page.locator(f'#dropdown-list [role="option"][data-index="{index}"]').click()
+
+
+
 @contextmanager
 def isolated_page(pw, install, exe):
     profile = install / "profile"
@@ -67,7 +80,7 @@ def isolated_page(pw, install, exe):
             browser = pw.chromium.connect_over_cdp(url)
             context = browser.contexts[0]
             page = context.pages[0] if context.pages else context.wait_for_event("page")
-            page.wait_for_selector("#pane .play-stack", state="attached", timeout=45_000)
+            page.wait_for_selector("#pane .settings-shell, #pane .play-stack", state="attached", timeout=45_000)
             boot = invoke(page, "bootstrap", {})
             assert Path(boot["configPath"]).resolve().is_relative_to(profile)
             assigned = win32service.GetThreadDesktop(thread_id)
@@ -175,7 +188,7 @@ def check(page, context):
     for track, capacity in (("nvidia", 2), ("amd", 7), ("lowvram", 12), ("vodka", 16)):
         page.locator('[data-tab="Play"]').click()
         picker = page.locator("#gbt-track")
-        picker.select_option(track)
+        select_track(page, track)
         expect(picker).to_be_enabled(timeout=25_000)
         expect(picker).to_have_value(track)
         page.locator('[data-tab="Multiplayer"]').click()

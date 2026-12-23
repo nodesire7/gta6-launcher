@@ -147,7 +147,7 @@ export async function sharedSave(call: Call, previous: string | null) {
 export function workRequest(call: Call, track: string): Request {
   return (op,params={})=>call('workspace',JSON.stringify({op,track,...params}))
 }
-export async function openTool(name:string,call:Call,track:string,title:string,root:string|null,keyToken:(e:KeyboardEvent)=>string|null, bindings:string) {
+export async function openTool(name:string,call:Call,track:string,title:string,root:string|null,keyToken:(e:KeyboardEvent)=>string|null, bindings:string, appVersion:string) {
   const request=workRequest(call,track)
   if(name==='docs') { await request('docs'); return }
   if(name==='auto-path') { await request('reset-paths'); return }
@@ -159,7 +159,7 @@ export async function openTool(name:string,call:Call,track:string,title:string,r
   await sheet.run(async()=>{
     if(name==='about') {
       const image=element('img','gbt-qr');image.src=qr;image.alt='GBTGame 资源网盘二维码'
-      sheet.body.append(image,element('p','setting-label','汉化与整合 · A-FEI-'),element('p','setting-desc','pan.gbtgame.me'),element('p','setting-desc','VODKA 界面与运行时 · skuza / 社区贡献者\nWorldSmith · worldsmithh\nGPL-3.0 · v2.28.26'))
+      sheet.body.append(image,element('p','setting-label','汉化与整合 · A-FEI-'),element('p','setting-desc','pan.gbtgame.me'),element('p','setting-desc','VODKA 界面与运行时 · skuza / 社区贡献者\nWorldSmith · worldsmithh\nGPL-3.0 · v' + appVersion))
     } else if(name==='proxy') {
       const value=field(await request<string>('proxy'))
       value.placeholder='https://…/'

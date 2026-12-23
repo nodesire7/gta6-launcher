@@ -1,0 +1,125 @@
+.page-head:has(#setup-recheck:not([hidden])) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.system-hardware {
+  display: grid;
+  grid-template-columns: 1.7fr repeat(3, minmax(0, 1fr)) 1.2fr;
+  padding: 16px 18px;
+  gap: 14px;
+  border-radius: var(--radius-md);
+  background: var(--raise);
+  overflow-wrap: anywhere;
+}
+.system-hardware dt {
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.system-hardware dd {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 650;
+  user-select: text;
+}
+.system-page .card-head {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.system-page .card-head .btn { margin-inline-start: auto; }
+.system-page .card-head + .runtime-row { border-top: none; }
+.system-page .runtime-row {
+  padding-block: 13px;
+  overflow-wrap: anywhere;
+}
+.system-page .setup-row .runtime-actions {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.system-page .component-status, #passed-checks summary {
+  font-size: 13px;
+  color: var(--fg-muted);
+  font-weight: 600;
+}
+.system-page .component-status[data-status="Verified"], #passed-checks summary svg { color: var(--ok); }
+.system-page .component-status[data-status="Installed"] { color: var(--warn); }
+.system-page .component-more { font-size: 22px; }
+.system-page .component-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  max-width: min(290px, 90vw);
+  border: 1px solid var(--line);
+  background: var(--raise);
+  color: var(--fg);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 20%);
+  border-radius: var(--radius-md);
+}
+.system-page .component-menu:popover-open { display: grid; }
+.system-page .component-menu .btn {
+  justify-content: flex-start;
+  text-align: start;
+}
+#passed-checks summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 13px;
+  cursor: pointer;
+  list-style: none;
+}
+#passed-checks summary::-webkit-details-marker { display: none; }
+#passed-checks summary:focus-visible { outline: 2px solid var(--accent); }
+#passed-checks summary svg { width: 15px; height: 15px; }
+#passed-checks summary span { margin-inline-start: auto; color: var(--fg); }
+#passed-checks[open] .checks-show, #passed-checks:not([open]) .checks-hide { display: none; }
+.system-page .runtime-row + #passed-checks { border-top: 1px solid var(--line); }
+.system-page .runtimes-dir { flex-wrap: wrap; }
+@media (max-width: 900px) {
+  .system-hardware { grid-template-columns: repeat(3, 1fr); }
+}
+
+.saves-page .save-current {
+  padding: 0 18px;
+  background: var(--raise);
+  border-radius: var(--radius-md);
+}
+.saves-page #saves-heading.save-current { padding-block: 16px; }
+.saves-page .runtime-row { padding-block: 13px; }
+.saves-page .card-head { flex-wrap: wrap; }
+.saves-page .card-head + .runtime-row { border-top: none; }
+.saves-page .runtime-info, .saves-page .runtime-detail, .save-confirm { overflow-wrap: anywhere; }
+.saves-page .save-empty {
+  padding-block: 14px;
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+.save-path {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  user-select: text;
+}
+.save-warning, .runtime-detail.save-warning { color: var(--warn); }
+.saves-page article .runtime-files-note {
+  color: var(--fg-muted);
+  font: 13px/1.45 var(--font-sans);
+}
+.saves-page .save-error, .saves-page .save-undo {
+  justify-content: space-between;
+  padding-block: 10px;
+}
+.saves-page .save-undo { border-top: 1px solid var(--line); }
+.saves-page .save-undo span { user-select: text; }
+.saves-page .save-current > p { padding-bottom: 12px; }
+
+.console-toolbar .pill-bar { display: flex; gap: 4px; flex-wrap: wrap; }
+.console-shell .filter-pill[aria-pressed="true"] { color: var(--accent); background: var(--surface); }
+.console-shell .filter-pill-count { margin-inline-start: 4px; }
+#runtime-section .component-status { display: inline-flex; align-items: center; gap: 5px; }
+#runtime-section .component-status svg { width: 15px; height: 15px; }
+.saves-page .save-current .page-head { flex-wrap: wrap; }
+.saves-page .save-path { display: block; overflow-wrap: anywhere; }

@@ -7,17 +7,43 @@ use tempfile::NamedTempFile;
 
 const HELPER: &[u8] = include_bytes!("../../../../obj/GbtTools.exe");
 
+// Keep the verified file open without write/delete sharing while the launcher
+// runs. Polling track state must not read and hash the bundled runtime every time.
 fn helper() -> Result<PathBuf> {
+    static VERIFIED: std::sync::Mutex<Option<(PathBuf, fs::File)>> = std::sync::Mutex::new(None);
+    let mut cached = VERIFIED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((path, _)) = &*cached {
+        return Ok(path.clone());
+    }
     let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA").context("LOCALAPPDATA")?).join("GBTGame/Launcher");
     fs::create_dir_all(&dir)?;
     let hash = Sha256::digest(HELPER);
     let path = dir.join(format!("tools-{hash:x}.exe"));
-    if fs::read(&path).is_ok_and(|bytes| Sha256::digest(bytes) == hash) { return Ok(path); }
-    let mut staged = NamedTempFile::new_in(&dir)?;
-    staged.write_all(HELPER)?;
-    if let Err(err) = staged.persist(&path) {
-        ensure!(fs::read(&path).is_ok_and(|bytes| Sha256::digest(bytes)==hash), "安装工具失败: {err}");
-    }
+    let verify = || -> Result<fs::File> {
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            options.share_mode(1); // FILE_SHARE_READ
+        }
+        let mut file = options.open(&path)?;
+        let mut actual = Sha256::new();
+        std::io::copy(&mut file, &mut actual)?;
+        ensure!(actual.finalize() == hash, "启动器内置工具校验失败");
+        Ok(file)
+    };
+    let file = match verify() {
+        Ok(file) => file,
+        Err(_) => {
+            let mut staged = NamedTempFile::new_in(&dir)?;
+            staged.write_all(HELPER)?;
+            let result = staged.persist(&path);
+            let error = result.err();
+            verify().with_context(|| format!("安装工具失败 {error:?}"))?
+        }
+    };
+    *cached = Some((path.clone(), file));
     Ok(path)
 }
 

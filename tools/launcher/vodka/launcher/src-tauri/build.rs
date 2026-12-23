@@ -4,7 +4,11 @@ fn emit_shipped_shaders() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let mut code = String::new();
-    for (symbol, file) in [("SHIPPED_SHADERS", "shipped-shaders.txt"), ("RELEASE_SHADERS", "release-shaders-0.7.0.txt")] {
+    for (symbol, file) in [
+        ("SHIPPED_SHADERS", "shipped-shaders.txt"),
+        ("RELEASE_SHADERS", "release-shaders-0.7.0.txt"),
+        ("RELEASE_SHADERS_V090", "release-shaders-0.9.0.txt"),
+    ] {
         let list = manifest_dir.join("../..").join(file);
         println!("cargo:rerun-if-changed={}", list.display());
         let manifest = fs::read_to_string(list).unwrap();

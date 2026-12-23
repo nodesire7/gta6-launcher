@@ -14,6 +14,8 @@ use anyhow::{Context, Result, bail, ensure};
 #[path = "../../../crates/larp-hle/src/modules/xgamesave/layout.rs"]
 pub(crate) mod save_layout;
 
+pub(crate) mod backup;
+
 pub(crate) const TITLE: &str = "7952987A";
 
 use save_layout::linked;
@@ -202,12 +204,13 @@ fn validate_staged_saves(saves: &Path) -> Result<()> {
     Ok(())
 }
 
-fn copy_tree(from: &Path, to: &Path) -> Result<u64> {
+fn copy_tree(from: &Path, to: &Path) -> Result<(u64, u64)> {
     // A mapped drive and its UNC path need not canonicalize alike. Never
     // descend into our own randomly named staging folder through an alias.
     let staging_name = to.parent().and_then(Path::file_name);
     let mut pending = vec![(from.to_owned(), to.to_owned())];
     let mut copied = 0;
+    let mut bytes = 0;
     while let Some((dir, dest)) = pending.pop() {
         fs::create_dir(&dest)?;
         for entry in fs::read_dir(dir)? {
@@ -228,13 +231,15 @@ fn copy_tree(from: &Path, to: &Path) -> Result<u64> {
                 );
                 pending.push((entry.path(), target));
             } else {
-                fs::copy(entry.path(), target)
+                let size = fs::copy(entry.path(), target)
                     .with_context(|| format!("Copying {}", entry.path().display()))?;
+                ensure!(size == metadata.len(), "Save changed during copy: {}", entry.path().display());
                 copied += 1;
+                bytes += size;
             }
         }
     }
-    Ok(copied)
+    Ok((copied, bytes))
 }
 
 pub(crate) fn import_saves(source: &Path, data_dir: &Path) -> Result<String> {
@@ -262,7 +267,7 @@ pub(crate) fn import_saves(source: &Path, data_dir: &Path) -> Result<String> {
     fs::create_dir_all(&title)?;
     let staging = tempfile::tempdir_in(&title)?;
     let staged = staging.path().join("saves");
-    let copied = copy_tree(&from, &staged).context("Copying the saves")?;
+    let (copied, _) = copy_tree(&from, &staged).context("Copying the saves")?;
     validate_staged_saves(&staged)?;
     ensure!(
         story_slots(&staged).0 > 0,

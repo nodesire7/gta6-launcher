@@ -8,7 +8,7 @@ from playwright.sync_api import expect, sync_playwright
 
 BASE = Path(r"F:\Code\larp\tools\launcher\vodka\launcher")
 sys.path.insert(0, str(BASE / "tests"))
-from steam_desktop_ui import isolated_page  # noqa: E402
+from steam_desktop_ui import isolated_page, select_track  # noqa: E402
 
 
 def main():
@@ -35,11 +35,11 @@ def main():
         exe = Path(shutil.copyfile(exe_src, root / "launcher-test.exe"))
         with isolated_page(pw, root, exe) as (page, context):
             page.locator("#tab-Play").click()
-            page.wait_for_selector("#gbt-track", timeout=20000)
+            page.wait_for_selector("#gbt-track-trigger", timeout=20000)
             option = page.locator('#gbt-track option[value="victory"]')
             assert option.count() == 1
             assert "v2.5.0" in (option.inner_text() or ""), option.inner_text()
-            page.select_option("#gbt-track", "victory")
+            select_track(page, "victory")
             page.wait_for_function(
                 "() => document.querySelector('#gbt-track-root')?.textContent?.includes('Larp-Victory')",
                 timeout=20000,

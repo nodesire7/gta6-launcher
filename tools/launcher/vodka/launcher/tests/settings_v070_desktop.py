@@ -9,7 +9,7 @@ import time
 
 from playwright.sync_api import expect, sync_playwright
 
-from steam_desktop_ui import isolated_page, invoke
+from steam_desktop_ui import isolated_page, select_track, invoke
 
 
 def wait_for(read, expected):
@@ -85,7 +85,7 @@ def exercise(page, install):
 
     page.locator('[data-tab="Play"]').click()
     for route, folder in (("nvidia", "Larp"), ("amd", "Larp-AMD"), ("lowvram", "Larp-Delusion")):
-        page.locator("#gbt-track").select_option(route)
+        select_track(page, route)
         expect(page.locator("#gbt-track")).to_be_enabled()
         page.locator('[data-tab="Settings"]').click()
         setting_tab("game")
@@ -94,7 +94,7 @@ def exercise(page, install):
         assert not entry.is_editable()
         assert invoke(page, "bootstrap", {})["config"]["paths"]["cacheDir"] == explicit
         page.locator('[data-tab="Play"]').click()
-    page.locator("#gbt-track").select_option("vodka")
+    select_track(page, "vodka")
     expect(page.locator("#gbt-track")).to_be_enabled()
     page.locator('[data-tab="Settings"]').click()
     cache = install / "new-cache"

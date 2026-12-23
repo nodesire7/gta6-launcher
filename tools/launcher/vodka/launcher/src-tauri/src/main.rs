@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod benchmark;
 mod bindings;
 mod save_import;
 mod config;
@@ -13,6 +14,7 @@ mod gbt_coop;
 mod room_ports;
 mod pcsetup;
 mod process;
+mod profiles;
 mod mods;
 mod runtimes;
 mod settings;
@@ -40,6 +42,7 @@ struct Launcher {
     operations: Arc<Mutex<()>>,
     settings_io: Arc<Mutex<()>>,
     runner: process::Runner,
+    benchmark: Arc<benchmark::Control>,
     lobby: Arc<lobby::Lobby>,
     online_enabled: Arc<AtomicBool>,
     steam: Arc<Mutex<steam_lobby::Directory>>,
@@ -118,6 +121,34 @@ fn check_path(key: String, path: PathBuf) -> Reply<()> {
 fn save_config(state: State<'_, Launcher>, config: Config) -> Reply<()> {
     let _lock = state.settings_io.lock().unwrap();
     reply(config.save(&Config::profile(&state.base, &state.install)))
+}
+
+fn check_profile_track(config: &Config) -> Result<()> {
+    let selected = gbt::call("state", "", Path::new(""), "")?;
+    ensure!(selected["track"] == "vodka" && config.selected_launch_track == "vodka", "profile-busy");
+    if !config.paths.data_dir.as_os_str().is_empty() {
+        let folder = selected["save"].as_str().context("profile-data")?;
+        ensure!(config.paths.data_dir == Path::new(folder), "profile-data");
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn edit_profile(state: State<'_, Launcher>, config: Config, action: profiles::Action) -> Reply<(Config, Values)> {
+    let _operation = state.operations.try_lock().map_err(|_| "profile-busy")?;
+    let _settings = state.settings_io.lock().unwrap();
+    if state.runner.busy() { return Err("profile-busy".into()); }
+    reply(check_profile_track(&config))?;
+    let install = Config::profile(&state.base, &state.install);
+    profiles::edit(&install, &state.base, config, action).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn export_profile(state: State<'_, Launcher>, config: Config, path: PathBuf) -> Reply<()> {
+    let _operation = state.operations.try_lock().map_err(|_| "profile-busy")?;
+    let _settings = state.settings_io.lock().unwrap();
+    reply(check_profile_track(&config))?;
+    reply(profiles::export(&state.base, config, &path))
 }
 
 #[tauri::command]
@@ -623,6 +654,8 @@ async fn install_update(app: AppHandle, state: State<'_,Launcher>, tag: String) 
 }
 
 const COMMUNITY_LINKS: &[(&str, &str)] = &[
+    ("website", "https://vodka.build/"),
+    ("virage", "https://github.com/VIrage-bench/VIrage"),
     ("gbtgame-netdisk", "https://pan.gbtgame.me"),
     ("meritline", "https://github.com/iamdopamine/Meritline/releases"),
     ("larpcity-releases", "https://github.com/larpcity/larp/releases"),
@@ -794,89 +827,54 @@ fn open_logs(state: State<'_, Launcher>) -> Reply<()> {
 #[used]
 static BUILD_ID: &str = concat!("VODKA-BUILD-ID:", env!("VODKA_BUILD_ID"), ";");
 
-fn copy_tree_into(from: &Path, to: &Path) -> Result<u64> {
-    fs::create_dir_all(to)?;
-    let mut bytes = 0;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let source = entry.path();
-        let target = to.join(entry.file_name());
-        if source.is_dir() {
-            bytes += copy_tree_into(&source, &target)?;
-        } else {
-            bytes += fs::copy(&source, &target)?;
-        }
-    }
-    Ok(bytes)
-}
-
-fn save_backup_stamp() -> String {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_secs().to_string())
-        .unwrap_or_else(|_| "0".to_owned())
+fn selected_save_data() -> Result<PathBuf> {
+    let state = gbt::call("state", "", Path::new(""), "")?;
+    let data = state["save"].as_str().context("请先选择共享存档目录")?;
+    config::data_dir(Path::new(data))
 }
 
 #[tauri::command]
-fn list_save_backups(state: State<'_, Launcher>) -> Reply<Vec<String>> {
-    reply((|| {
-        let root = state.base.join("save-backups");
-        if !root.is_dir() {
-            return Ok(Vec::new());
-        }
-        let mut names: Vec<String> = fs::read_dir(&root)?
-            .filter_map(|entry| entry.ok())
-            .filter(|entry| entry.path().is_dir())
-            .filter_map(|entry| entry.file_name().into_string().ok())
-            .collect();
-        names.sort();
-        Ok(names)
-    })())
+async fn list_save_backups(state: State<'_, Launcher>) -> Reply<Vec<String>> {
+    let base = state.base.clone();
+    async_runtime::spawn_blocking(move || {
+        reply(save_import::backup::list(&base, selected_save_data().ok().as_deref()))
+    }).await.map_err(|error| error.to_string())?
+}
+
+// Resolve the selected directory again while holding the operation lock.
+// An old webview must never restore into an arbitrary or since-changed path.
+async fn change_save_backup(
+    state: State<'_, Launcher>,
+    data_dir: PathBuf,
+    work: impl FnOnce(&Path, &Path) -> Result<String> + Send + 'static,
+) -> Reply<String> {
+    let state = state.inner().clone();
+    async_runtime::spawn_blocking(move || {
+        reply((|| {
+            let _operation = state.operations.try_lock().map_err(|_| anyhow::anyhow!("请等待当前操作完成"))?;
+            ensure!(!state.runner.busy(), "请先关闭游戏再操作存档");
+            let _settings = state.settings_io.lock().unwrap();
+            let selected = selected_save_data()?;
+            ensure!(
+                config::data_dir(&data_dir)?.canonicalize()? == selected.canonicalize()?,
+                "当前共享存档目录已改变，请刷新后重试"
+            );
+            work(&state.base, &selected)
+        })())
+    }).await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
-fn backup_saves(state: State<'_, Launcher>, data_dir: PathBuf) -> Reply<String> {
-    reply((|| {
-        ensure!(data_dir.is_dir(), "存档目录不存在");
-        let root = state.base.join("save-backups");
-        fs::create_dir_all(&root)?;
-        let stamp = save_backup_stamp();
-        let mut name = stamp.clone();
-        let mut target = root.join(&name);
-        let mut attempt = 1;
-        while target.exists() {
-            name = format!("{stamp}-{attempt}");
-            target = root.join(&name);
-            attempt += 1;
-        }
-        let bytes = copy_tree_into(&data_dir, &target)?;
-        Ok(format!("{}|{}", target.to_string_lossy(), bytes))
-    })())
+async fn backup_saves(state: State<'_, Launcher>, data_dir: PathBuf) -> Reply<String> {
+    change_save_backup(state, data_dir, save_import::backup::snapshot).await
 }
 
 #[tauri::command]
-fn restore_saves(state: State<'_, Launcher>, data_dir: PathBuf, name: String) -> Reply<String> {
-    reply((|| {
-        ensure!(!name.is_empty() && !name.contains('/') && !name.contains('\\') && !name.contains(".."), "备份名称无效");
-        let source = state.base.join("save-backups").join(&name);
-        ensure!(source.is_dir(), "找不到这个备份");
-        ensure!(data_dir.is_dir(), "存档目录不存在");
-        let root = state.base.join("save-backups");
-        let stamp = save_backup_stamp();
-        let safety = root.join(format!("auto-before-restore-{stamp}"));
-        copy_tree_into(&data_dir, &safety)?;
-        for entry in fs::read_dir(&data_dir)? {
-            let entry = entry?;
-            let path = entry.path();
-            if path.is_dir() {
-                fs::remove_dir_all(&path)?;
-            } else {
-                fs::remove_file(&path)?;
-            }
-        }
-        copy_tree_into(&source, &data_dir)?;
+async fn restore_saves(state: State<'_, Launcher>, data_dir: PathBuf, name: String) -> Reply<String> {
+    change_save_backup(state, data_dir, move |base, data| {
+        save_import::backup::restore(base, data, &name)?;
         Ok(name)
-    })())
+    }).await
 }
 
 #[tauri::command]
@@ -937,6 +935,7 @@ fn main() {
                 operations: Arc::default(),
                 settings_io: Arc::default(),
                 runner: process::Runner::default(),
+                benchmark: Arc::default(),
                 lobby: Arc::default(),
                 online_enabled: Arc::default(),
                 steam: Arc::default(),
@@ -951,12 +950,15 @@ fn main() {
         .on_window_event(|window, event| {
             if matches!(event, WindowEvent::CloseRequested { .. }) {
                 let state = window.state::<Launcher>();
+                state.benchmark.stop();
                 let _ = state.runner.stop();
                 state.close_lobby();
             }
         })
         .invoke_handler(tauri::generate_handler![
             bootstrap,
+            benchmark_history, open_benchmark_run, delete_benchmark_run,
+            start_benchmark, stop_benchmark, save_benchmark_report,
             create_quick_play_shortcut,
             list_save_backups,
             backup_saves,
@@ -967,6 +969,8 @@ fn main() {
             hardware_info,
             check_path,
             save_config,
+            edit_profile,
+            export_profile,
             load_settings,
             save_settings,
             settings_definitions,
@@ -1003,4 +1007,101 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("LARP Launcher failed to start");
+}
+
+#[tauri::command]
+fn benchmark_history(state: State<'_, Launcher>, cache_dir: PathBuf) -> benchmark::Overview {
+    benchmark::overview(&state.base, &state.benchmark, &cache_dir)
+}
+
+#[tauri::command]
+fn open_benchmark_run(state: State<'_, Launcher>, id: String) -> Reply<()> {
+    reply(benchmark::run_directory(&state.base, &id).and_then(|dir| open_directory(&dir)))
+}
+
+#[tauri::command]
+async fn delete_benchmark_run(state: State<'_, Launcher>, id: String) -> Reply<()> {
+    let state = state.inner().clone();
+    async_runtime::spawn_blocking(move || {
+        let _operation = state.operations.try_lock().map_err(|_| "请等待当前操作完成")?;
+        reply(benchmark::delete_run(&state.base, &id, &state.benchmark))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+struct ActiveBenchmark<'a>(&'a benchmark::Control);
+
+impl Drop for ActiveBenchmark<'_> {
+    fn drop(&mut self) {
+        self.0.active.store(false, Ordering::Release);
+    }
+}
+
+#[test]
+fn benchmark_unwind_clears_active() {
+    let control = benchmark::Control::default();
+    control.active.store(true, Ordering::Release);
+    let result = std::panic::catch_unwind(|| {
+        let _active = ActiveBenchmark(&control);
+        panic!("runner stopped unexpectedly");
+    });
+    assert!(result.is_err());
+    assert!(!control.active.load(Ordering::Acquire));
+}
+
+#[tauri::command]
+async fn start_benchmark(
+    state: State<'_, Launcher>,
+    config: Config,
+    request: benchmark::Request,
+) -> Reply<()> {
+    let state = state.inner().clone();
+    async_runtime::spawn_blocking(move || {
+        let _operation = state.operations.try_lock().map_err(|_| "请等待当前操作完成")?;
+        let root = process::runtime_dir(&config.paths.larp_exe).map_err(|e| e.to_string())?;
+        if !process::supports_benchmark(&root) {
+            return Err("VIrage 需要 VODKA v0.9.0 或更新版本的主线运行库".into());
+        }
+        if state.runner.busy() {
+            return Err("Close the game before starting VIrage.".into());
+        }
+        // The operation lock serializes starts and run deletion.
+        let cancel = state.benchmark.reset();
+        state.benchmark.active.store(true, Ordering::Release);
+        let _active = ActiveBenchmark(&state.benchmark);
+        reply(benchmark::run(&state.base, &config, &request, &cancel))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn stop_benchmark(state: State<'_, Launcher>) {
+    state.benchmark.stop();
+}
+
+#[tauri::command]
+async fn save_benchmark_report(app: AppHandle, png: Vec<u8>) -> Reply<bool> {
+    use tauri_plugin_dialog::DialogExt;
+
+    if !png.starts_with(b"\x89PNG\r\n\x1a\n") || png.len() > 16 * 1024 * 1024 {
+        return Err("Invalid benchmark report image".into());
+    }
+    async_runtime::spawn_blocking(move || {
+        let Some(file) = app
+            .dialog()
+            .file()
+            .add_filter("PNG", &["png"])
+            .set_file_name("vodka-virage-benchmark.png")
+            .blocking_save_file()
+        else {
+            return Ok(false);
+        };
+        let path = file.into_path().map_err(|error| error.to_string())?;
+        reply(settings::atomic_write(&path, &png))?;
+        Ok(true)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }

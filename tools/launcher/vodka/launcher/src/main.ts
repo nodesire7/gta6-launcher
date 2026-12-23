@@ -1,11 +1,21 @@
+import { bindProfiles, connectProfiles, forkDefaultProfile, profileError, profileMenu, runProfileAction, type ProfileOperation } from './profiles'
 import { ShaderStats } from './shaderStats'
 import netdiskQr from '../../../../../zh-cn/assets/gbtgame-qr.svg?url'
 import { esc } from './ui'
 import { renderMeritline, renderMods, type MeritStatus, type ModChange, type ModList } from './mods'
 import './mods.css'
-import { runtimePlan, vendor } from './runtimePlan'
+import './system-pages.css'
+import { runtimePlan, vendor, frameGenProvider, launchHook, warnNeuralRendering } from './runtimePlan'
 import { updateFrameMetrics } from './frameMetrics'
-import { evaluateConfigFit, fitSignature, trimEdits } from './budget'
+import { evaluateConfigFit, fitSignature, trimEdits, int8Advice, suggestInt8 } from './budget'
+import { installDropdowns, syncDropdowns, dropdownTarget } from './dropdown'
+import { bindingKeyId } from './pages/settings/key'
+import { createSelector } from './pages/settings/selector'
+import { groups, categories, type Group } from './pages/settings/sections'
+import { drawArt } from './pages/settings/art'
+import { renderFitBar } from './pages/settings/fit'
+import { filterRow, searchTerms } from './pages/settings/search'
+import './pages/settings/settings.css'
 import { localizeWindow } from './localize-view'
 import { LobbyView } from './coop-lobby'
 import { sharedSave, decide, choosePreviousVodka, openTool, workRequest, trackProgress } from './track-tools'
@@ -17,6 +27,17 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open } from '@tauri-apps/plugin-dialog'
 import {
   allowsNative,
+  aspectRatios,
+  displayAspect,
+  resolutionAspect,
+  resolutionChoices,
+  resolutionGroups,
+  resolutionForAspect,
+  vodka090Fields,
+  vodka090LaunchFields,
+  hdrSliderFields,
+  percentageKeys,
+  percentageSlider,
   outputSize,
   renderDimensions,
   advancedEngineFields,
@@ -100,20 +121,57 @@ import type {
 import './theme.css'
 import './style.css'
 import './shell.css'
+import './redesign.css'
+import './brand-dawn.css'
+import './pages/first-run.css'
+import './launcher.css'
+import { benchmarkPage, connectBenchmark } from './pages/benchmark'
+import { closeDropdown } from './dropdown'
 
-const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'Play', label: 'Play', icon: icons.play },
-  { id: 'Setup', label: 'PC Setup', icon: icons.setup },
-  { id: 'Settings', label: 'Settings', icon: icons.settings },
-  { id: 'Runtimes', label: 'Runtimes', icon: icons.runtimes },
-  { id: 'Mods', label: 'Mods', icon: icons.folder },
-  { id: 'Trainers', label: 'Trainers', icon: icons.spark },
-  { id: 'Multiplayer', label: 'Multiplayer', icon: icons.multiplayer },
-  { id: 'Console', label: 'Console', icon: icons.console },
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'Settings', label: 'Settings' },
+  { id: 'Saves', label: 'Saves' },
+  { id: 'Mods', label: 'Mods' },
+  { id: 'Setup', label: 'System' },
+  { id: 'Play', label: '线路' },
+  { id: 'Trainers', label: 'Trainers' },
+  { id: 'Multiplayer', label: 'Multiplayer' },
 ]
+
+let editingProfile = false
+let benchmarkActive = false
+let playAfterShaders = false
+function primaryTab(): Tab {
+  return tab === 'Console' || tab === 'Runtimes' || tab === 'Benchmark' ? 'Setup' : tab
+}
+
+function sectionTabs(): void {
+  const sub = el('section-tabs')!
+  const system: [Tab, string][] = [['Setup', 'Health'], ['Runtimes', 'Runtimes']]
+  if (vodkaAtLeast('v0.9.0')) system.push(['Benchmark', 'Benchmark'])
+  system.push(['Console', 'Logs'])
+  sub.hidden = primaryTab() !== 'Setup'
+  if (sub.hidden) return
+  const labels = system.map(([id,label]) => id + t(label)).join('|')
+  if (sub.dataset.labels !== labels) {
+    sub.dataset.labels = labels
+    sub.innerHTML = `<div class="tab-track" role="tablist" aria-label="${tx('System')}"><span class="ul"></span>${system.map(([id, label]) =>
+      `<button type="button" role="tab" class="tab" id="system-${id}" data-tab="${id}" data-sub="${label}" aria-controls="pane">${tx(label)}</button>`).join('')}</div>`
+  }
+  for (const button of sub.querySelectorAll<HTMLButtonElement>('[data-tab]')) {
+    button.setAttribute('aria-selected', String(button.dataset.tab === tab))
+    button.tabIndex = button.dataset.tab === tab ? 0 : -1
+  }
+}
 
 const TITLE_CASE: Values = {
   default: 'Auto',
+  auto: 'Auto',
+  pageup: 'Page Up',
+  pagedown: 'Page Down',
+  scrolllock: 'Scroll Lock',
+  printscreen: 'Print Screen',
+  '1x': '1×',
   borderless: 'Borderless',
   windowed: 'Windowed',
   dlss: 'DLSS',
@@ -147,7 +205,7 @@ const app = document.querySelector<HTMLDivElement>('#app')!
 /* Application State */
 let boot: Bootstrap
 let config: Config
-let tab: Tab = 'Play'
+let tab: Tab = 'Settings'
 let hardware: Hardware | undefined
 let values: Values = {}
 let definitions = new Map<string, Definition>()
@@ -226,9 +284,13 @@ function trackFrameRateOptions(): ReturnType<typeof frameRateOptions> {
 async function loadSettingsSchema(track: string): Promise<void> {
   try {
     const list = await invoke<Definition[]>('settings_definitions', { track })
+    if (track !== trackState.track) return
     definitions = new Map(list.map(def => [def.key, def]))
-  } catch {
-    // Keep the previous schema when the backend cannot answer.
+  } catch (error) {
+    if (track !== trackState.track) return
+    // A failed query must not expose another track's settings.
+    definitions = track === 'vodka' ? new Map(boot.definitions.map(def => [def.key, def])) : new Map()
+    setNotice(error, true)
   }
 }
 
@@ -253,8 +315,32 @@ function trackCall<T>(action: string, arg = ''): Promise<T> {
   return invoke<T>('gbt_action', { action, arg, game: config.paths.gameDir || '' })
 }
 async function readTracks(): Promise<void> {
-  trackState = await trackCall<TrackState>('state')
+  const next = await trackCall<TrackState>('state')
+  if (trackState && (next.track !== trackState.track || (next.saveAvailable ? next.save : '') !== config.paths.dataDir)) {
+    // Flush slider changes before changing either destination, including external switches.
+    await flushSettingWrites()
+    ++settingsRequest
+    values = {}
+    presetUndo = undefined
+    beforePro = undefined
+    vramTrimUndo = undefined
+    globalSearch = ''
+    changedOnly = false
+  }
+  trackState = next
   if (!trackState.tracks.some(track => track.id === trackState.track)) trackState.track = trackState.tracks[0].id
+  const previous = config.selectedLaunchTrack
+  if (previous && previous !== trackState.track) {
+    const byTrack = config.trackLaunches ??= {}
+    byTrack[previous] = structuredClone(config.launch)
+    config.launch = byTrack[trackState.track] ?? { ...boot.defaultLaunch, console: config.launch.console }
+    delete byTrack[trackState.track]
+    shaderResult = undefined
+    settingsTab = 'graphics'
+    globalSearch = ''
+    changedOnly = false
+  }
+  config.selectedLaunchTrack = trackState.track
   const previousBinding = config.paths.bindings
   const previousGame = config.paths.gameDir
   config.paths.gameDir = trackState.game || ''
@@ -293,35 +379,38 @@ async function readTracks(): Promise<void> {
 }
 let trackSyncBusy = false
 let trackSyncAt = 0
+let trackSyncTimer: number | undefined
 
-/**
- * Re-read the installed runtimes and their versions. Called when the window
- * regains focus, when a tab is opened and on a slow timer, so runtimes
- * installed outside the launcher (or by another launcher instance) are
- * recognised without restarting the exe.
- */
+// Focus and visibility events often arrive together after a manual install.
+// Coalesce the burst, but always scan once after the last event.
 async function syncTrackState(): Promise<void> {
-  if (trackSyncBusy || trackBusy || modsBusy || runtimeBusy || updateInstalling || starting || stopping) return
+  window.clearTimeout(trackSyncTimer)
+  if (editingProfile || benchmarkActive || modsBusy || runtimeBusy || updateInstalling || starting || stopping) return
   const now = Date.now()
-  if (now - trackSyncAt < 1500) return
+  const wait = 1500 - (now - trackSyncAt)
+  if (trackSyncBusy || trackBusy || wait > 0) {
+    trackSyncTimer = window.setTimeout(() => void syncTrackState(), Math.max(500, wait))
+    return
+  }
   trackSyncAt = now
   trackSyncBusy = true
   try {
     const previous = JSON.stringify(trackState)
     const previousTrack = trackState.track
+    const previousDataDir = config.paths.dataDir
     await readTracks()
     if (JSON.stringify(trackState) === previous && trackState.track === previousTrack) return
-    if (trackState.track !== previousTrack) {
+    if (trackState.track !== previousTrack || config.paths.dataDir !== previousDataDir) {
       if (config.paths.dataDir) {
         await invoke<void>('activate_track_settings', { dataDir: config.paths.dataDir, track: trackState.track }).catch(() => undefined)
       }
       await loadSettingsSchema(trackState.track)
-      void refreshSettings()
+      await refreshSettings()
     }
     await saveConfig()
     updateChrome()
     void refreshReady()
-    if (tab === 'Play' || tab === 'Setup') renderPane()
+    if (tab === 'Play' || tab === 'Setup' || tab === 'Settings') renderPane()
   } catch {
     // A runtime being extracted can vanish for a moment; try again next time.
   } finally {
@@ -333,11 +422,17 @@ async function chooseSharedSave(): Promise<void> {
   await flushSettingWrites()
   const path = await sharedSave(trackCall,trackState.save)
   if (!path) throw new Error('已取消选择存档目录')
+  if (path !== config.paths.dataDir) {
+    presetUndo = undefined
+    beforePro = undefined
+    vramTrimUndo = undefined
+  }
   trackState.save = config.paths.dataDir = path
   await invoke<void>('activate_track_settings', { dataDir: path, track: trackState.track }).catch(() => undefined)
   ++saveSourceRequest
   savesExtra = null
   saveSources = null
+  if (tab === 'Saves') void refreshSaveSources().then(() => { if (tab === 'Saves') renderPane() })
   trackState.saveAvailable = true
   ++settingsRequest
   values = {}
@@ -469,6 +564,7 @@ async function trackAction(name: string, id = ''): Promise<void> {
   try {
     if (name === 'gbt-save') await chooseSharedSave()
     else if (name === 'gbt-select') {
+      await Promise.all([flushSettingWrites(), configQueue])
       const previous = trackState.track
       if (id !== previous && config.paths.dataDir) {
         await invoke<void>('capture_track_settings', { dataDir: config.paths.dataDir, track: previous })
@@ -545,7 +641,7 @@ async function trackAction(name: string, id = ''): Promise<void> {
       }
     } else {
       const selected = trackState.tracks.find(t => t.id === trackState.track)!
-      await openTool(name.slice('gbt-tool-'.length), trackCall, selected.id, selected.name, selected.root, domKeyToToken, selected.id === 'vodka' ? config.paths.bindings : '')
+      await openTool(name.slice('gbt-tool-'.length), trackCall, selected.id, selected.name, selected.root, domKeyToToken, selected.id === 'vodka' ? config.paths.bindings : '', boot.appVersion)
       if (name === 'gbt-tool-input') await refreshBindings()
       if (name === 'gbt-tool-auto-path') {
         config.paths.cacheDir = ''
@@ -562,7 +658,7 @@ async function trackAction(name: string, id = ''): Promise<void> {
         await invoke<void>('activate_track_settings', { dataDir: config.paths.dataDir, track: trackState.track }).catch(() => undefined)
       }
       await loadSettingsSchema(trackState.track)
-      void refreshSettings()
+      await refreshSettings()
     }
     await saveConfig()
     await refreshReady()
@@ -588,12 +684,14 @@ let pathStates: Record<keyof Paths, PathCheckState> = {
 type NoticeAction = { label: string; action: string; primary?: boolean }
 let notice: { text: string; error: boolean; actions?: NoticeAction[] } | undefined
 let logLines: StoredLogLine[] = []
-let logFilter: LogFilter = 'all'
+type ConsoleFilter = LogFilter | 'launcher' | 'problems'
+let logFilter: ConsoleFilter = 'all'
+let logSearch = ''
 let autoScroll = true
-let search = ''
 let globalSearch = ''
+let changedOnly = false
+let vramOpen = false
 let settingsTab: SettingsTab = 'graphics'
-let untestedOpen = false
 let paletteOpen = false
 let tokensOpen = false
 let colorSaveTimer: number | undefined
@@ -691,7 +789,7 @@ function neuralRenderingGpu(gpu: string): boolean {
   const model = workstation.replace(/ (?:Laptop|Mobile)(?: GPU)?$/i, '')
   return /^(?:A400|A500|A1000(?: 6GB)?|A2000(?: (?:8|12)GB)?|A3000(?: 12GB)?|A4000|A4500|A5000|A5500|A6000)$/i.test(model)
     || /^(?:2000|3000|3500|4000(?: SFF)?|5000|6000) Ada(?: Generation)?$/i.test(model)
-    || /^PRO (?:500|1000|2000|3000|4000|4500|5000|6000) Blackwell(?: Generation)?$/i.test(model)
+    || /^PRO (?:500|1000|2000|3000|4000|4500|5000(?: (?:48|72)GB)?|6000) Blackwell(?: Generation)?$/i.test(model)
 }
 
 function isIntelGpu(): boolean {
@@ -703,14 +801,43 @@ function selectedRuntimes() {
     upscaler: settingValue('upscaler'), generator: settingValue('frame_generator'),
     generation: settingValue('frame_generation'), rr: settingValue('ray_reconstruction'),
     int8: config.launch.dlssInt8 !== 'off', unlocker: config.launch.useMfgUnlocker,
-    frameWarp: settingValue('frame_warp'),
+    frameWarp: settingValue('frame_warp'), customUnlocker: !!config.launch.mfgUnlocker,
+    neuralRendering: settingValue('neural_rendering') === 'on', legacy: !vodkaAtLeast('v0.9.0'),
   })
+}
+
+function selectedFrameGenProvider(multiplier = settingValue('frame_generation'), generator = settingValue('frame_generator')) {
+  return frameGenProvider(hardware?.arch, config.launch.dlssInt8 !== 'off', multiplier, generator)
+}
+
+function smartFrameGeneration() {
+  const ready = (id: string) => packages.some(pkg => pkg.id === id && pkg.status === 'Verified')
+  const provider = selectedFrameGenProvider('2x', 'dlss')
+  const unlock = provider === 'unlocker' && ready('streamline') && (ready('mfg') || !!config.launch.mfgUnlocker)
+    && settingValue('neural_rendering') !== 'on'
+  const dlss = ready('streamline') && (provider === 'native' || provider === 'int8' || unlock)
+  // FSR frame generation and Reflex Frame Warp are mutually exclusive.
+  if (!dlss && settingValue('frame_warp') === 'on') return undefined
+  return {
+    launch: { useMfgUnlocker: unlock },
+    settings: { frame_generator: dlss ? 'dlss' : 'fsr', frame_generation: '2x' },
+  }
+}
+
+function modernRuntimeNotes(): string {
+  const warn = warnNeuralRendering(settingValue('neural_rendering') === 'on', selectedFrameGenProvider(),
+    settingValue('frame_generation'), config.launch.useMfgUnlocker)
+  const issues = selectedRuntimes().pending.filter(pkg => ['streamline', 'mfg', 'dlss-int8'].includes(pkg.id))
+  const hint = 'With MFG Unlocker, openNR (DLSS 5) pauses automatically to prevent a known GPU hang. On RTX 40, use native 2×. On RTX 20/30, use DLSS INT8 or FSR Frame Generation.'
+  return (warn ? `<p class="experimental-warning">${esc(t(hint))}</p>` : '') +
+    (issues.length ? `<div class="quick-runtime"><span>${esc(issues.map(pkg => pkg.title).join(' · '))}</span>
+      <button class="btn sm" data-action="install-dlss-fg">${esc(t('Install'))}</button></div>` : '')
 }
 
 function frameGenerationOptions(): SegmentedOption[] {
   const gen = settingValue('frame_generator')
   const xessNonIntel = gen === 'xess' && !isIntelGpu()
-  const fsrOnly2x = gen === 'fsr'
+  const fsrOnly2x = gen === 'fsr' || (gen === 'default' && !isNvidiaGpu() && vodkaAtLeast('v0.9.0'))
   if (!xessNonIntel && !fsrOnly2x) return segmentedTitleControls.frame_generation
   const reason = fsrOnly2x
     ? 'FSR Frame Generation supports 2× only.'
@@ -823,7 +950,7 @@ async function chooseModFolder(clear: boolean): Promise<void> {
 }
 
 function isBusyProcess(): boolean {
-  return starting || !!process?.active
+  return editingProfile || benchmarkActive || starting || !!process?.active
 }
 
 function settingValue(key: string): string {
@@ -831,7 +958,10 @@ function settingValue(key: string): string {
 }
 
 function isTitleModified(key: string): boolean {
-  return settingValue(key) !== 'default'
+  const saved = settingValue(key)
+  if (!vodkaAtLeast('v0.9.0')) return saved !== 'default'
+  const same = segmentedTitleControls[key]?.find(option => option.value === 'default')?.matches
+  return saved !== 'default' && !same?.includes(saved) && !(key === 'first_person' && saved === 'off')
 }
 
 function isLaunchModified(key: keyof LaunchOptions): boolean {
@@ -871,6 +1001,12 @@ function dlssFgStackState(): {
 
 /** Contextual dimming rules inspired by Downhill Revived (`when` + `offHint`). */
 function getFieldDimState(key: string): { disabled: boolean; offHint?: string } {
+  if (key === 'ultrawide' && vodkaAtLeast('v0.9.0') && config.launch.resolution !== 'default') {
+    return { disabled: true, offHint: 'An explicit resolution sets aspect and UI itself.' }
+  }
+  if (selectedVodka() && hdrSliderFields.includes(key) && settingValue('hdr') !== 'on') {
+    return { disabled: true, offHint: 'Turn on HDR10 above to adjust this.' }
+  }
   if (['first_person_fov', 'panel_scale', 'dsInput'].includes(key) && !vodkaAtLeast('v0.7.0')) {
     return { disabled: true, offHint: '此选项需要 VODKA v0.7.0 或更高版本。' }
   }
@@ -900,7 +1036,8 @@ function getFieldDimState(key: string): { disabled: boolean; offHint?: string } 
     }
     if (key === 'frame_warp_reach' && !enabled) return { disabled: true }
   }
-  if (key === 'neural_rendering' || key === 'neural_rendering_scale') {
+  const isNrChild = key.startsWith('neural_rendering_')
+  if (key === 'neural_rendering' || isNrChild) {
     // A stale preference must always be switchable off; the runtime validates
     // the selected adapter, model signature and driver itself.
     const nrEnabled = settingValue('neural_rendering') === 'on'
@@ -910,29 +1047,34 @@ function getFieldDimState(key: string): { disabled: boolean; offHint?: string } 
     if (!['default', 'dlss', 'fsr', 'xess'].includes(up)) {
       return { disabled: true, offHint: 'Choose DLSS, FSR or XeSS to adjust this.' }
     }
-    if (key === 'neural_rendering_scale' && !nrEnabled) return { disabled: true }
+    if (isNrChild && !nrEnabled) return { disabled: true, offHint: t('Turn on {0} first.', t('Neural Rendering')) }
   }
   if (key === 'upscaler_mode' || key === 'upscaler_sharpening') {
     if (up === 'off') return { disabled: true, offHint: 'Only when Upscaler is enabled.' }
   }
+  if (key === 'dlssInt8' && vodkaAtLeast('v0.9.0') && frameGenProvider(hardware?.arch, true, fg, gen) === 'int8') return { disabled: false }
   if (key === 'dlssPreset' || key === 'ray_reconstruction' || key === 'dlssInt8') {
     if (up === 'off' || up === 'fsr' || up === 'xess') {
       return { disabled: true, offHint: 'Only when Upscaler is set to DLSS or Auto.' }
     }
   }
   if (key === 'upscaler_sharpener') {
-    if (up === 'off' || up === 'fsr' || up === 'xess') {
-      return { disabled: true, offHint: 'Only when Upscaler is set to DLSS or Auto (FSR/XeSS handle sharpening).' }
+    if (up === 'off' || up === 'xess' || (up === 'fsr' && !vodkaAtLeast('v0.9.0'))) {
+      return { disabled: true, offHint: vodkaAtLeast('v0.9.0') ? 'Only when Upscaler is set to DLSS, FSR or Auto.' : 'Only when Upscaler is set to DLSS or Auto (FSR/XeSS handle sharpening).' }
     }
     const sharp = settingValue('upscaler_sharpening')
     if (sharp === 'off') {
-      return { disabled: true, offHint: 'Turn on Upscaler Sharpening above to choose RCAS or CAS.' }
+      return { disabled: true, offHint: 'Only when Upscaler Sharpening is on.' }
     }
   }
   if (key === 'frame_generator') {
     if (fgOff) return { disabled: true, offHint: 'Turn on Frame Generation above to choose DLSS, FSR, or XeSS.' }
   }
   if (key === 'useMfgUnlocker') {
+    if (vodkaAtLeast('v0.9.0')) {
+      const hook = launchHook(hardware?.arch, config.launch.dlssInt8 !== 'off', fg, gen, settingValue('neural_rendering') === 'on')
+      return { disabled: hook !== 'unlocker' }
+    }
     if (fgOff) return { disabled: true, offHint: 'Turn on Frame Generation above to use MFG-Unlocker.' }
     if (gen === 'fsr' || gen === 'xess') return { disabled: true, offHint: 'Only used with DLSS Frame Generation.' }
   }
@@ -1090,6 +1232,11 @@ function updateSyncPill(): void {
 }
 
 function saveConfig(flashLabel?: string, cacheDir?: string): Promise<void> {
+  if (vodkaAtLeast('v0.9.0') && config.activeProfile === 'Default' &&
+      (Object.keys(boot.defaultLaunch) as (keyof LaunchOptions)[]).some(key =>
+        !['mfgUnlocker','ultimateEdition','viceCityPack','gameLanguage','disableNativeMods','autoMinimize','autoRuntimes','gpuCrashDiagnostics'].includes(key) && isLaunchModified(key))) {
+    forkDefaultProfile()
+  }
   const snapshot = structuredClone(config)
   savingCount++
   updateSyncPill()
@@ -1127,9 +1274,15 @@ function flushSettingWrites(flashLabel?: string): Promise<void> {
   settingsRequest++
   updateSyncPill()
   const dataDir = config.paths.dataDir
-  const write = settingsQueue.then(() => invoke<Values>('save_settings', { dataDir, changes: batch, track: trackState.track }))
+  const track = trackState.track
+  const request = settingsRequest
+  if (vodkaAtLeast('v0.9.0') && keys.some(key => key !== 'language' && batch[key] !== 'default') && forkDefaultProfile()) {
+    void saveConfig().catch(error => setNotice(error, true))
+  }
+  const write = settingsQueue.then(() => invoke<Values>('save_settings', { dataDir, changes: batch, track }))
   settingsQueue = write
     .then(result => {
+      if (request !== settingsRequest || track !== trackState.track || dataDir !== config.paths.dataDir) return
       values = result
       if (flashLabel) flashSaved(`Saved · ${flashLabel}`)
     })
@@ -1150,7 +1303,7 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
   pendingSettingWrites[key] = nextValue
 
   // Clamp 3x/4x down to 2x when switching to a generator that caps this GPU at 2x.
-  if (key === 'frame_generator' && (nextValue === 'fsr' || (nextValue === 'xess' && !isIntelGpu()))) {
+  if (key === 'frame_generator' && (nextValue === 'fsr' || (nextValue === 'default' && !isNvidiaGpu() && vodkaAtLeast('v0.9.0')) || (nextValue === 'xess' && !isIntelGpu()))) {
     const fg = settingValue('frame_generation')
     if (fg === '3x' || fg === '4x') {
       values.frame_generation = '2x'
@@ -1158,8 +1311,16 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
     }
   }
 
-  const readable = label ?? definitions.get(key)?.label ?? key
-  const valLabel = nextValue === 'default' ? 'Auto' : formatChoiceLabel(nextValue)
+  if (vodkaAtLeast('v0.9.0') && (key === 'frame_generator' || key === 'frame_generation')) {
+    const provider = selectedFrameGenProvider()
+    if (provider !== 'none' && config.launch.useMfgUnlocker !== (provider === 'unlocker')) {
+      config.launch.useMfgUnlocker = provider === 'unlocker'
+      void saveConfig().catch(() => undefined)
+    }
+  }
+
+  const readable = label ?? t(definitions.get(key)?.label ?? key)
+  const valLabel = nextValue === 'default' ? t('Auto') : t(formatChoiceLabel(nextValue))
   const flashMsg = `${readable}: ${valLabel}`
 
   if (debounceMs > 0) {
@@ -1220,6 +1381,8 @@ function getTopbarSubtitle(): string {
   switch (tab) {
     case 'Play':
       return trackState?.tracks.find(track => track.id === trackState.track)?.name ?? 'VODKA'
+    case 'Saves': return t('Saves')
+    case 'Benchmark': return 'VIrage'
     case 'Setup':
       return 'Checks your PC for the usual causes of crashes and low FPS, and fixes them in one click.'
     case 'Settings':
@@ -1289,14 +1452,18 @@ function updatePaletteTrigger(): void {
 }
 
 function updateChrome(): void {
+  const profiles = el<HTMLFieldSetElement>('profile-controls')
+  if (profiles) profiles.disabled = profileEditBlocked()
+  const pane = el('pane')
+  if (pane) pane.inert = editingProfile
   const merit = tab === 'Mods' ? el('meritline') : null
   if (merit && merit.dataset.busy !== String(modOperationBusy())) merit.outerHTML = meritCard()
   const modsPage = tab === 'Mods' ? el('pane')?.querySelector<HTMLElement>('.mods-page') : null
   if (modsPage && modsPage.dataset.busy !== String(modsLocked())) {
     modsPage.outerHTML = renderMods(mods, config.paths.modsDir, config.launch.disableNativeMods, modsLocked())
   }
-  for (const btn of document.querySelectorAll<HTMLButtonElement>('.nav-item[data-tab]')) {
-    const selected = btn.dataset.tab === tab
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('.nv[data-tab]')) {
+    const selected = btn.dataset.tab === primaryTab()
     btn.setAttribute('aria-selected', String(selected))
     btn.tabIndex = selected ? 0 : -1
   }
@@ -1376,12 +1543,28 @@ function updateChrome(): void {
         : t('Play')
     quickLaunch.innerHTML = `${isRunning ? icons.stop : icons.play}<span>${esc(label)}</span>`
     quickLaunch.classList.toggle('is-running', isRunning)
-    quickLaunch.disabled = modsBusy || trackBusy || stopping || starting || runtimeBusy || updateInstalling || (!isRunning && !ready)
-    quickLaunch.title = !isRunning && !ready ? 'Finish setup on the Play page first' : ''
+    quickLaunch.disabled = editingProfile || benchmarkActive || modsBusy || trackBusy || stopping || starting || runtimeBusy || updateInstalling || (!isRunning && !ready)
+    quickLaunch.title = !isRunning && !ready ? '请先在线路页完成设置' : ''
+    const more = el<HTMLButtonElement>('launch-more')!
+    more.hidden = isRunning
+    more.disabled = editingProfile || benchmarkActive || starting || runtimeBusy || trackBusy || updateInstalling
+    const prepare = el<HTMLButtonElement>('prepare-play')!
+    prepare.disabled = more.disabled || !ready || trackState.track === 'victory' || !trackState.tracks.find(item => item.id === trackState.track)?.installed
+    const preparing = isRunning && process?.kind === 'shaders'
+    el('shader-progress')!.hidden = !preparing
+    el('play-after-label')!.hidden = !preparing
+    el<HTMLInputElement>('play-after')!.checked = playAfterShaders
+    const selected = trackState.tracks.find(item => item.id === trackState.track)
+    el('rail-status-detail')!.textContent = [selected?.name, selected?.version, config.launch.console === 'series-s' ? 'Series S' : 'Series X', formatChoiceLabel(outputSize(config.launch.console, trackResolution(), hardware, config.launch.ultrawide))].filter(Boolean).join(' · ')
+    if (benchmarkActive && statusText) statusText.textContent = t('Benchmark')
+    if (isRunning) el('launch-menu')?.hidePopover()
   }
 
   for (const control of app.querySelectorAll<HTMLButtonElement | HTMLSelectElement>('[data-action^="gbt-"], #gbt-track')) {
     control.disabled = trackBusy || isBusyProcess() || runtimeBusy || updateInstalling
+  }
+  for (const button of app.querySelectorAll<HTMLButtonElement>('.saves-page button[data-action]')) {
+    button.disabled = saveChangesBlocked()
   }
   updateHeroButtons()
   updateShaderDrawer()
@@ -1422,12 +1605,20 @@ function renderSegmentedHtml(
   options: SegmentedOption[],
   disabled = false,
 ): string {
+  if (vodkaAtLeast('v0.9.0') && key === 'upscaler_sharpener' && (settingValue('upscaler') === 'fsr' || !isNvidiaGpu())) {
+    options = options.filter(opt => opt.value !== 'cas')
+    if (current === 'cas') current = 'default'
+  }
+  if (key === 'neural_rendering_passes' && hardware?.vramBytes && hardware.vramBytes <= 8 * 2 ** 30) {
+    options = options.map(opt => opt.value === 'default' ? opt : { ...opt, disabled: true, title: friendlyDescriptions[key] })
+    current = 'default'
+  }
   return `<div class="segmented" role="radiogroup" aria-label="${esc(key)}">${options
     .map(opt => {
       const pressed = opt.matches ? opt.matches.includes(current) : current === opt.value
       const needsRtx = vendor(hardware) === 'amd' && (key === 'upscaler' || key === 'frame_generator') && opt.value === 'dlss'
       const isDisabled = disabled || needsRtx || Boolean(opt.disabled)
-      const titleAttr = opt.title ? ` title="${esc(opt.title)}"` : ''
+      const titleAttr = opt.title ? ` title="${esc(t(opt.title))}"` : ''
       return `<button type="button" class="seg-btn" data-seg-kind="${kind}" data-seg-key="${esc(key)}" data-seg-value="${esc(opt.value)}" aria-pressed="${pressed}"${titleAttr}${isDisabled ? ' disabled' : ''}>${esc(t(opt.label))}</button>`
     })
     .join('')}</div>`
@@ -1437,11 +1628,24 @@ function formatSliderReadout(
   key: string,
   val: string,
 ): { text: string; isDefault: boolean; index: number; min: number; max: number; pct: number } {
-  if (key === 'first_person_fov') return fovSlider(definitions.get(key)?.choices ?? [], val, t('Default'))
+  if (percentageKeys.has(key)) {
+    const def = definitions.get(key)
+    return percentageSlider(def?.choices ?? [], val, def?.defaultDetail ?? '100%')
+  }
+  if (key === 'first_person_fov') {
+    return fovSlider(definitions.get(key)?.choices ?? [], val, t('Default'))
+  }
+  if (hdrSliderFields.includes(key)) {
+    const def = definitions.get(key)
+    const nits = key === 'hdr_peak_brightness' || key === 'hdr_paper_white'
+    const format = (choice: string) => nits ? t('{0} nits', choice) : choice
+    const defaultLabel = def?.defaultDetail ? t('Auto ({0})', format(def.defaultDetail)) : t('Default')
+    return fovSlider(def?.choices ?? [], val, defaultLabel, format)
+  }
   if (key === 'upscaler_sharpening') {
     const steps = ['off', '0.1', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7', '0.8', '0.9', '1']
-    if (val === 'default') return { text: 'Auto (0.2)', isDefault: true, index: 2, min: 0, max: 10, pct: 20 }
-    if (val === 'off') return { text: 'Off', isDefault: false, index: 0, min: 0, max: 10, pct: 0 }
+    if (val === 'default') return { text: t('Auto (0.2)'), isDefault: true, index: 2, min: 0, max: 10, pct: 20 }
+    if (val === 'off') return { text: t('Off'), isDefault: false, index: 0, min: 0, max: 10, pct: 0 }
     const idx = Math.max(0, steps.indexOf(val))
     const numeric = Number.parseFloat(val)
     return {
@@ -1454,7 +1658,7 @@ function formatSliderReadout(
     }
   }
   if (val === 'default') {
-    return { text: 'Auto (2.40)', isDefault: true, index: 15, min: 0, max: 30, pct: 50 }
+    return { text: t('Auto (2.40)'), isDefault: true, index: 15, min: 0, max: 30, pct: 50 }
   }
   const num = Number.parseInt(val, 10)
   const clamped = Number.isFinite(num) ? Math.min(30, Math.max(0, num)) : 15
@@ -1472,21 +1676,84 @@ function formatSliderReadout(
 function defaultResolutionLabel(): string {
   const profile = config.launch.console
   const size = outputSize(profile, 'default', hardware, config.launch.ultrawide)
-  return t('Default ({0} · {1})', formatChoiceLabel(size), isSeriesS() ? 'Series S' : 'Series X')
+  return t('Auto ({0})', formatChoiceLabel(size))
 }
 
-function renderResolutionSelectHtml(id: string): string {
-  const resDef = definitions.get('resolution')
-  const choices = resDef?.choices ?? ['1280x720', '1600x900', '1920x1080', '2560x1440', '3840x2160']
-  const current = config.launch.resolution
-  const opts: [string, string][] = [
-    ['default', defaultResolutionLabel()],
-    ...choices.map(c => [c, formatChoiceLabel(c)] as [string, string]),
-  ]
+function trackResolutionChoices(): string[] {
+  const choices = definitions.get('resolution')?.choices ?? resolutionChoices
+  return selectedVodka() && !vodkaAtLeast('v0.9.0') ? choices.filter(size => resolutionChoices.includes(size)) : choices
+}
+
+// A rollback may leave a newer size in this track’s profile. Preview and
+// launch with Auto until the installed runtime supports that size again.
+function trackResolution(): string {
+  const saved = config.launch.resolution
+  return trackResolutionChoices().includes(saved) ? saved : 'default'
+}
+
+function renderAspectRatioRow(): string {
+  const { console: profile, resolution, ultrawide } = config.launch
+  const { displayWidth: width, displayHeight: height } = hardware ?? {}
+  const iniAuto = ultrawide && !!width && !!height && (width < 640 || width > 7680 || height < 360 || height > 4320)
+  const aspect = !iniAuto && width && height
+    ? resolutionAspect(outputSize(profile, 'default', hardware, ultrawide)) : undefined
+  const current = resolutionAspect(resolution) ?? 'default'
+  const auto = aspect ? t('Auto ({0})', aspect) : t('Auto')
+  const disabled = getFieldDimState('resolution').disabled
+  return `<div class="setting-row ${disabled ? 'is-dimmed' : ''}" data-row-key="aspectRatio">
+    <div class="setting-info">
+      <div class="setting-label-row">
+        <label class="setting-label" for="option-aspectRatio">${esc(t('Aspect ratio'))}</label>
+      </div>
+    </div>
+    <div class="setting-control-cell wide">
+      <div class="select-wrap">
+        <select id="option-aspectRatio" class="select-native" data-option="aspectRatio"${disabled ? ' disabled' : ''}>
+          <option value="default"${current === 'default' ? ' selected' : ''}>${esc(auto)}</option>
+          ${aspectRatios.map(a => `<option value="${a}"${current === a ? ' selected' : ''}>${a}</option>`).join('')}
+        </select>
+        <span class="select-chevron">${icons.chevron}</span>
+      </div>
+    </div>
+  </div>`
+}
+
+function resolutionHints(size: string): string {
+  const { displayWidth: width, displayHeight: height } = hardware ?? {}
+  if (!width || !height) return ''
+  const { console: profile, ultrawide } = config.launch
+  if (size === 'default' && ultrawide && (width < 640 || width > 7680 || height < 360 || height > 4320)) return ''
+  const output = outputSize(profile, size, hardware, ultrawide)
+  const [w, h] = output.split('x').map(Number)
+  const picture = resolutionAspect(output)
+  const screen = displayAspect(hardware)
+  const hints = []
+  if (picture && screen && picture !== screen) hints.push(esc(t('Black bars: {0} picture on a {1} display', picture, screen)))
+  if (w > width || h > height) hints.push(esc(t('Larger than display (downsampled)')))
+  return hints.map(text => `<p class="setting-desc">${text}</p>`).join('')
+}
+
+function resolutionOptions(current: string, filter?: string): string {
+  const groups = resolutionGroups(trackResolutionChoices(), hardware)
+  const options = (sizes: string[]) => sizes.map(size =>
+    `<option value="${esc(size)}"${current === size ? ' selected' : ''}>${esc(formatChoiceLabel(size))}</option>`,
+  ).join('')
+  if (filter) return options(groups.find(group => group.aspect === filter)?.sizes ?? [])
+  return groups.map(group => `<optgroup label="${group.aspect}">${options(group.sizes)}</optgroup>`).join('')
+}
+
+function renderResolutionSelectHtml(id: string, disabled = false): string {
+  const current = trackResolution()
+  const filter = id !== 'quick-resolution' ? resolutionAspect(current) : undefined
+  const options = vodkaAtLeast('v0.9.0')
+    ? resolutionOptions(current, filter)
+    : trackResolutionChoices().map(size =>
+        `<option value="${esc(size)}"${current === size ? ' selected' : ''}>${esc(formatChoiceLabel(size))}</option>`).join('')
   return `
     <div class="select-wrap">
-      <select id="${id}" class="select-native" data-option="resolution">
-        ${opts.map(([v, l]) => `<option value="${esc(v)}"${current === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}
+      <select id="${id}" class="select-native" aria-label="${esc(t('Resolution'))}" data-option="resolution"${disabled ? ' disabled' : ''}>
+        <option value="default"${current === 'default' ? ' selected' : ''}>${esc(defaultResolutionLabel())}</option>
+        ${options}
       </select>
       <span class="select-chevron">${icons.chevron}</span>
     </div>`
@@ -1578,11 +1845,21 @@ function consoleProfileEdit(id: string): { launch: Partial<LaunchOptions>; setti
   return { launch: { console: pro ? 'series-x' : id }, settings }
 }
 
+let beforePro: Values | undefined
+
 function applyConsoleProfile(id: string): void {
   if (!['series-s', 'series-x', 'ps5-pro'].includes(id)) return
   if (id === 'ps5-pro' && (usingForeignSettings() || trackState.track === 'victory')) return
   const edit = consoleProfileEdit(id)
+  if (id !== 'ps5-pro' && beforePro) {
+    // The edit owns only keys that still match Pro. Preserve later manual changes.
+    for (const key of Object.keys(edit.settings)) {
+      const previous = beforePro[key]
+      if (previous && previous !== 'default') edit.settings[key] = previous
+    }
+  }
   capturePresetUndo(edit)
+  if (id === 'ps5-pro' && activeConsoleProfile() !== 'ps5-pro') beforePro = presetUndo?.settings
   Object.assign(config.launch, edit.launch)
   const settings = edit.settings
   const keys = Object.keys(settings)
@@ -1665,7 +1942,13 @@ function applyQualityPreset(id: string): void {
   const settings = qualityPresetEdit(id)
   if (!preset || !Object.keys(settings).length) return
   if (usingForeignSettings() || trackState.track === 'victory') return
-  capturePresetUndo({ launch: {}, settings })
+  const fg = vodkaAtLeast('v0.9.0') ? smartFrameGeneration() : undefined
+  if (fg) Object.assign(settings, fg.settings)
+  capturePresetUndo({ launch: fg?.launch ?? {}, settings })
+  if (fg) {
+    Object.assign(config.launch, fg.launch)
+    void saveConfig().catch(() => undefined)
+  }
   for (const [key, value] of Object.entries(settings)) {
     pendingSettingWrites[key] = value
     if (value === 'default') delete values[key]
@@ -1682,19 +1965,6 @@ function renderQualityPresetButtonsHtml(): string {
 
 function renderPresetUndoButtonHtml(): string {
   return `<button type="button" class="link-btn" data-preset-undo${presetUndo && presetUndoTrack === trackState.track ? '' : ' disabled'}>${esc(t('Undo'))}</button>`
-}
-
-function renderQualityPresetRowHtml(): string {
-  return `<div class="setting-row" data-row-key="quality-preset">
-    <div class="setting-info">
-      <div class="setting-label-row"><span class="setting-label">${esc(t('Quality preset'))}</span></div>
-      <p class="setting-desc">${esc(t('Starting point for upscaling mode, draw distance, crowds and traffic. Frame generation stays under your control.'))}</p>
-    </div>
-    <div class="setting-control-cell">
-      ${renderQualityPresetButtonsHtml()}
-      ${renderPresetUndoButtonHtml()}
-    </div>
-  </div>`
 }
 
 function vodkaAtLeast(minimum: string): boolean {
@@ -1716,7 +1986,7 @@ function nativeAvailable(): boolean {
   if (isSeriesS() && !vodkaAtLeast('v0.6.2')) return false
   return allowsNative(
     config.launch.console,
-    config.launch.resolution,
+    trackResolution(),
     settingValue('upscaler'),
     hasNvidiaAdapter(),
     hardware,
@@ -1744,10 +2014,11 @@ function renderUpscalerModeSelectHtml(id: string, disabled = false): string {
   const def = definitions.get('upscaler_mode')
   const choices = choicesFor('upscaler_mode', def?.choices ?? ['native', 'ultra quality', 'quality', 'balanced', 'performance', 'ultra performance'])
   const current = displayChoice('upscaler_mode')
-  const { console: profile, resolution } = config.launch
+  const profile = config.launch.console
+  const resolution = trackResolution()
   const backend = settingValue('upscaler')
   const opts = ['default', ...choices].map(mode => {
-    const label = mode === 'default' ? t('Auto') : formatChoiceLabel(mode)
+    const label = mode === 'default' ? t('Auto') : t(formatChoiceLabel(mode))
     const size = vodkaAtLeast('v0.6.2')
       ? renderDimensions(profile, resolution, mode, backend, hasNvidiaAdapter(), vodkaAtLeast('v0.6.3'), hardware, config.launch.ultrawide)
       : ''
@@ -1763,12 +2034,6 @@ function renderUpscalerModeSelectHtml(id: string, disabled = false): string {
 }
 
 let vramTrimUndo: { signature: string; undo: ReturnType<typeof trimEdits>['undo'] } | undefined
-
-const vramFitPartNames: Record<string, string> = {
-  console: '主机档位', resolution: '分辨率', upscaler_mode: '超分模式',
-  ray_reconstruction: '光线重建', neural_rendering: '神经渲染',
-  frame_generation: '帧生成', frame_warp: '帧扭曲',
-}
 
 function vramFitInputs(): Values {
   return { ...values, ...pendingSettingWrites }
@@ -1793,63 +2058,6 @@ function vramChoiceLabel(value: string): string {
   if (value === 'series-s') return 'Series S'
   if (value === 'series-x') return 'Series X'
   return value === 'default' ? t('Auto') : t(formatChoiceLabel(value))
-}
-
-function vramReasonText(reason: { key: string; params: string[] }): string {
-  if (reason.key.startsWith('DLSS preset {0}')) {
-    return `DLSS 预设 ${reason.params[0] ?? ''} 在 Turing / Ampere 上开销较高，建议改用预设 K。`
-  }
-  if (reason.key.startsWith('Likely too much')) return '按上游模型估算可能超出显存预算，可能出现卡顿或贴图变糊。'
-  if (reason.key.startsWith('Fits.')) return '接近预算：繁忙场景中的远处贴图可能变糊。'
-  return reason.key
-}
-
-function renderVramFitCard(): string {
-  if (!vramFitAvailable()) return ''
-  const fit = currentVramFit()
-  if (!fit.budget_gb) return ''
-
-  const inputs = vramFitInputs()
-  const signature = fitSignature(hardware, config, inputs)
-  if (vramTrimUndo && vramTrimUndo.signature !== signature) vramTrimUndo = undefined
-
-  const targets = new Map<string, string>()
-  for (const action of fit.trim_actions) targets.set(action.key, action.value)
-  const canTrim = fit.verdict === 'over' && fit.trim_actions.length > 0
-  let after = ''
-  if (canTrim) {
-    const edit = trimEdits(config, inputs, fit.trim_actions)
-    const next = evaluateConfigFit(
-      hardware,
-      { ...config, launch: { ...config.launch, ...edit.apply.launch } },
-      { ...inputs, ...edit.apply.settings },
-    )
-    after = `应用后按同一模型估算约 ${next.estimated_gb.toFixed(1)} GB。`
-  }
-
-  const verdict = fit.verdict === 'over' ? '超出显存预算' : fit.verdict === 'tight' ? '接近预算上限' : '在显存预算内'
-  const reasons = fit.verdict === 'fits'
-    ? '<p>当前设置预估在预算内。</p>'
-    : fit.reasons.map(reason => `<p>${esc(vramReasonText(reason))}</p>`).join('')
-  const changes = [...targets].map(([key, value]) =>
-    `<span>${esc(vramControlLabel(key))} → ${esc(vramChoiceLabel(value))}</span>`).join('')
-  const breakdown = fit.segments.map(part =>
-    `<li>${esc(vramFitPartNames[part.id] ?? part.labelKey)} · ${part.gb.toFixed(1)} GB</li>`).join('')
-  const buttons = [
-    canTrim ? `<button type="button" class="btn sm primary" data-action="vram-trim">Trim to fit · 应用 ${targets.size} 项调整</button>` : '',
-    vramTrimUndo ? '<button type="button" class="btn sm" data-action="vram-undo">撤销裁剪</button>' : '',
-  ].join('')
-
-  return `<section class="vram-fit-card vram-fit-${fit.verdict}" aria-label="显存估算">
-    <div class="vram-fit-head">
-      <strong>显存估算 · ${esc(verdict)}</strong>
-      <span>约 ${fit.estimated_gb.toFixed(1)} GB / 预算约 ${fit.budget_gb.toFixed(1)} GB（显卡 ${fit.total_vram_gb.toFixed(1)} GB）</span>
-    </div>
-    <div class="vram-fit-reasons">${reasons}<span class="vram-fit-note">按上游 VODKA 模型估算，不代表实测占用，也不是精确值。</span></div>
-    ${breakdown ? `<details class="vram-fit-details"><summary>估算构成</summary><ul>${breakdown}</ul></details>` : ''}
-    ${changes ? `<p class="vram-fit-changes"><strong>将调整：</strong>${changes}</p><p>${esc(after)}</p>` : ''}
-    ${buttons ? `<div class="vram-fit-actions">${buttons}</div>` : ''}
-  </section>`
 }
 
 async function applyVramTrim(): Promise<void> {
@@ -1997,7 +2205,8 @@ function renderFirstRunSetup(): string {
         : ''
 
   return `
-    <section class="onboarding-card" aria-label="First-time setup">
+    <section class="onboarding-card guided-setup" aria-labelledby="setup-title">
+      <div class="page-head"><h1 id="setup-title">Set up VODKA</h1></div>
       <ol class="setup-steps">
         <li class="setup-step ${step1Done ? 'done' : 'now'}">
           <span class="step-num">${step1Done ? icons.check : '1'}</span>
@@ -2037,6 +2246,7 @@ function renderFirstRunSetup(): string {
 }
 
 function renderMfgBannerOnPlay(): string {
+  if (vodkaAtLeast('v0.9.0')) return modernRuntimeNotes()
   if (!isNvidiaGpu()) return ''
   const stack = dlssFgStackState()
   const fgVal = settingValue('frame_generation')
@@ -2153,7 +2363,7 @@ function renderQuickGraphicsInner(): string {
       ${!usingForeignSettings() && trackState.track !== 'victory'
         ? row(
             t('Quality preset'),
-            t('Starting point for upscaling mode, draw distance, crowds and traffic.'),
+            t(vodkaAtLeast('v0.9.0') ? 'Smart Frame Generation' : 'Starting point for upscaling mode, draw distance, crowds and traffic.'),
             renderQualityPresetButtonsHtml() + renderPresetUndoButtonHtml(),
           )
         : ''}
@@ -2246,33 +2456,6 @@ function renderPlay(): string {
           <span class="live-stat-val" id="telemetry-elapsed">00:00</span>
         </div>
       </section>
-        <div class="callout" id="shader-result" hidden>
-          <p class="callout-text" id="shader-result-text" role="status"></p>
-          <button type="button" class="btn sm ghost" data-action="dismiss-shader-result">${esc(t('Dismiss'))}</button>
-        </div>
-        <div class="shader-drawer" id="shader-drawer" aria-label="Shader preparation" hidden>
-          <div class="shader-drawer-top">
-            <div class="shader-drawer-title">
-              <span class="dot live"></span>
-              <span>Preparing Shaders</span>
-              <span class="shader-drawer-msg" id="shader-msg">Starting…</span>
-            </div>
-            <div class="shader-drawer-right">
-              <span class="shader-pct" id="shader-pct">…</span>
-              <button type="button" class="btn sm" id="shader-cancel" data-action="stop-process">Cancel</button>
-            </div>
-          </div>
-          <div class="progress-track indeterminate" id="shader-track" role="progressbar" aria-label="Shader preparation progress">
-            <div class="progress-fill" id="shader-fill"></div>
-          </div>
-          <dl class="shader-counters">
-            <div class="shader-counter"><dt id="shader-counter-label">Processed</dt><dd id="shader-c-translated">—</dd></div>
-            <div class="shader-counter"><dt>Cached</dt><dd id="shader-c-cached">—</dd></div>
-            <div class="shader-counter"><dt>Pipelines</dt><dd id="shader-c-pipelines">—</dd></div>
-            <div class="shader-counter"><dt>Elapsed</dt><dd id="shader-c-elapsed">00:00</dd></div>
-          </dl>
-        </div>
-
       <section class="quick-card" aria-label="Quick graphics settings">
         <div class="section-head">
           <h2 class="section-title">${esc(t('Quick settings'))}</h2>
@@ -2293,17 +2476,30 @@ function renderPlay(): string {
 
 function renderTitleSettingRow(def: Definition): string {
   const isRes = def.launchOnly && def.key === 'resolution'
-  const current = isRes ? config.launch.resolution : displayChoice(def.key)
-  const modified = isRes ? isLaunchModified('resolution') : isTitleModified(def.key)
+  const current = isRes ? trackResolution() : displayChoice(def.key)
+  const modified = isRes ? current !== 'default' : isTitleModified(def.key)
   const dim = getFieldDimState(def.key)
   const id = 'setting-' + def.key
   const foreign = usingForeignSettings()
-  const desc = dim.disabled && dim.offHint ? dim.offHint : (foreign ? def.description : friendlyDescriptions[def.key] ?? def.description)
+  let label = def.key === 'color_filter' && !foreign ? 'Yellow-cast reduction' : def.label
+  if (def.key === 'panel_position' && vodkaAtLeast('v0.9.0')) {
+    const panel = settingValue('panel_key')
+    if (panel !== 'default') label = t(label).replace('F9 ', panel === 'off' ? '' : formatChoiceLabel(panel) + ' ')
+  }
+  const modern = vodkaAtLeast('v0.9.0')
+  const desc = dim.disabled && dim.offHint ? dim.offHint
+    : isRes && modern ? 'Choose an aspect ratio to narrow the list. Auto uses the display and console profile.'
+    : foreign ? def.description : friendlyDescriptions[def.key] ?? def.description
+  const restart = modern && ['texture_sharpness', 'anisotropic_filtering', 'full_reflections', 'rt_local_shadows'].includes(def.key)
 
   let controlHtml = ''
   let cellClass = 'setting-control-cell'
 
-  if (!foreign && !isRes && (def.key === 'upscaler_sharpening' || def.key === 'gamma' || def.key === 'first_person_fov')) {
+  if (isRes) {
+    cellClass += ' wide'
+    controlHtml = renderResolutionSelectHtml(id, dim.disabled)
+  } else if (!foreign && (def.key === 'upscaler_sharpening' || def.key === 'gamma' || def.key === 'first_person_fov' ||
+      (selectedVodka() && (percentageKeys.has(def.key) || hdrSliderFields.includes(def.key))))) {
     const sl = formatSliderReadout(def.key, current)
     controlHtml = `
       <div class="slider-control">
@@ -2315,6 +2511,12 @@ function renderTitleSettingRow(def: Definition): string {
   } else if (!foreign && def.key === 'upscaler_mode') {
     cellClass += ' wide'
     controlHtml = renderUpscalerModeSelectHtml(id, dim.disabled)
+  } else if (selectedVodka() && titleSwitchOff[def.key]) {
+    controlHtml = `<label class="switch">
+      <input type="checkbox" role="switch" id="${id}" data-title-switch="${esc(def.key)}"
+        aria-label="${tx(label)}"${current === 'on' ? ' checked' : ''}${dim.disabled ? ' disabled' : ''}>
+      <span class="switch-track" aria-hidden="true"></span>
+    </label>`
   } else if (!foreign && !isRes && segmentedTitleControls[def.key]) {
     const segOptions = def.key === 'frame_generation'
       ? frameGenerationOptions()
@@ -2341,16 +2543,15 @@ function renderTitleSettingRow(def: Definition): string {
     )
   } else {
     cellClass += ' wide'
-    const defaultLabel = isRes
-      ? defaultResolutionLabel()
-      : def.defaultDetail
-        ? `${t('Auto')} (${t(formatChoiceLabel(def.defaultDetail))})`
-        : t('Auto')
+    const detail = def.defaultDetail && t(formatChoiceLabel(def.defaultDetail))
+    const defaultLabel = detail && detail !== t('Auto') && detail.length <= 14
+      ? t('Auto ({0})', detail)
+      : t('Auto')
     const opts: [string, string][] = [
       ['default', defaultLabel],
       ...choicesFor(def.key, def.choices).map(choice => [choice, t(formatChoiceLabel(choice))] as [string, string]),
     ]
-    const attr = isRes ? 'data-option="resolution"' : `data-setting="${esc(def.key)}"`
+    const attr = `data-setting="${esc(def.key)}"`
     controlHtml = `
       <div class="select-wrap">
         <select id="${id}" class="select-native" ${attr}${dim.disabled ? ' disabled' : ''}>
@@ -2364,10 +2565,12 @@ function renderTitleSettingRow(def: Definition): string {
     <div class="setting-row ${modified ? 'is-modified' : ''} ${dim.disabled ? 'is-dimmed' : ''}" data-row-key="${esc(def.key)}">
       <div class="setting-info">
         <div class="setting-label-row">
-          <label class="setting-label" for="${id}">${esc(t(def.label))}</label>
+          <label class="setting-label" for="${id}">${esc(t(label))}</label>
+          ${restart ? `<span class="kb-pad-tag">${esc(t('Restart required'))}</span>` : ''}
           <span class="mod-dot" title="${esc(t('Modified from default'))}"></span>
         </div>
         <p class="setting-desc">${esc(t(desc))}</p>
+        ${isRes && modern ? resolutionHints(current) : ''}
       </div>
       <div class="${cellClass}">
         <button type="button" class="btn sm icon-only ghost revert-btn"
@@ -2379,6 +2582,7 @@ function renderTitleSettingRow(def: Definition): string {
 }
 
 function renderLaunchFieldRow(field: LaunchFieldMeta): string {
+  if (vodkaAtLeast('v0.9.0')) field = vodka090LaunchFields[field.key] ?? field
   const id = field.control === 'dll' ? 'path-mfgUnlocker' : 'option-' + field.key
   const val = field.key === 'console' ? activeConsoleProfile() : config.launch[field.key]
   const modified = isLaunchModified(field.key)
@@ -2387,7 +2591,7 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
   let desc = dim.disabled && dim.offHint ? dim.offHint : field.description
   let extraAction = ''
 
-  if (field.key === 'useMfgUnlocker' && !dim.disabled) {
+  if (field.key === 'useMfgUnlocker' && !dim.disabled && !vodkaAtLeast('v0.9.0')) {
     const stack = dlssFgStackState()
     if (stack.checked) {
       if (stack.streamlineReady && stack.mfgReady) {
@@ -2448,7 +2652,7 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
     controlHtml = `
       ${extraAction}
       <label class="switch">
-        <input id="${id}" type="checkbox" data-option="${esc(field.key)}"${val ? ' checked' : ''}${dim.disabled ? ' disabled' : ''}>
+        <input id="${id}" type="checkbox" role="switch" data-option="${esc(field.key)}"${val ? ' checked' : ''}${dim.disabled ? ' disabled' : ''}>
         <span class="switch-track"></span>
       </label>`
   } else {
@@ -2527,51 +2731,18 @@ function renderPathSettingRow(key: keyof Paths): string {
     </div>`
 }
 
+function supportsField(key: string): boolean {
+  return !vodka090Fields.has(key) || vodkaAtLeast('v0.9.0')
+}
+
 function renderFieldByKey(key: string): string {
+  if (!supportsField(key)) return ''
+  if (key === 'aspectRatio') return renderAspectRatioRow()
   const def = definitions.get(key)
   if (def) return renderTitleSettingRow(def)
   const lf = launchFields.find(f => f.key === key)
   if (lf) return renderLaunchFieldRow(lf)
   return ''
-}
-
-function renderUpscalingCallout(): string {
-  const nvidia = isNvidiaGpu()
-  const stack = dlssFgStackState()
-
-  if (!nvidia) {
-    return `
-      <div class="callout" role="note">
-        <div class="callout-body">
-          <span class="callout-icon">${icons.info}</span>
-          <p class="callout-text">
-            <strong>Recommended Setup:</strong> Enable <strong>FSR Quality</strong> and <strong>FSR 2× Frame Generation</strong> for smooth 60+ FPS on AMD and Intel GPUs.
-          </p>
-        </div>
-        <div class="callout-actions">
-          <button type="button" class="btn sm primary" data-action="apply-best-preset">Apply FSR 2× Setup</button>
-        </div>
-      </div>`
-  }
-
-  const needsInstall = stack.checked && (!stack.streamlineReady || !stack.mfgReady)
-  return `
-    <div class="callout" role="note">
-      <div class="callout-body">
-        <span class="callout-icon">${icons.spark}</span>
-        <p class="callout-text">
-          <strong>Native DLSS Frame Gen (RTX 20/30/40/50):</strong> Built-in <strong>MFG-Unlocker v1.7.3</strong> unlocks NVIDIA Streamline DLSS Frame Generation (2×–4×) + Reflex with far cleaner image quality than FSR Frame Gen.
-        </p>
-      </div>
-      <div class="callout-actions">
-        ${
-          needsInstall
-            ? `<button type="button" class="btn sm primary" data-action="install-dlss-fg">${icons.download}<span>Install DLSS FG + MFG</span></button>`
-            : ''
-        }
-        <button type="button" class="btn sm ${needsInstall ? '' : 'primary'}" data-action="apply-best-preset">Apply Best RTX Setup</button>
-      </div>
-    </div>`
 }
 
 function renderDlssRuntimeCallouts(): string {
@@ -2580,13 +2751,13 @@ function renderDlssRuntimeCallouts(): string {
   const fg = settingValue('frame_generation')
   const fgActive = fg !== 'default' && fg !== 'off'
   const wantsXess = settingValue('upscaler') === 'xess' || (fgActive && settingValue('frame_generator') === 'xess')
-  const nrId = /GeForce\s+RTX\s+50\d\d/i.test(hardware?.gpu ?? '') ? 'dlss-nr' : 'dlss-nr-compat'
+  const nrId = hardware?.arch === 'blackwell' || /GeForce\s+RTX\s+50\d\d/i.test(hardware?.gpu ?? '') ? 'dlss-nr' : 'dlss-nr-compat'
   const features = [
     { enabled: wantsXess, id: 'xess', label: 'Intel XeSS 3.0.2' },
     { enabled: dlssAvailable && settingValue('ray_reconstruction') === 'on', id: 'dlss-rr', label: 'DLSS Ray Reconstruction' },
     { enabled: isNvidiaGpu() && settingValue('frame_warp') === 'on', id: 'dlss-latewarp', label: 'NVIDIA Reflex 2 Frame Warp' },
     { enabled: settingValue('neural_rendering') === 'on' && (hardware?.vendorId === 0x10de || vendor(hardware) === 'nvidia'), id: nrId, label: 'DLSS 5 Neural Rendering' },
-    { enabled: dlssAvailable && config.launch.dlssInt8 !== 'off', id: 'dlss-int8', label: 'DLSS INT8 Accelerator' },
+    { enabled: !vodkaAtLeast('v0.9.0') && dlssAvailable && config.launch.dlssInt8 !== 'off', id: 'dlss-int8', label: 'DLSS INT8 Accelerator' },
   ]
   const unavailable = !config.paths.larpExe
   const disabled = unavailable || runtimeBusy || isBusyProcess() || updateInstalling
@@ -2761,7 +2932,7 @@ async function refreshBindings(notify = false): Promise<void> {
   } finally {
     if (revision === bindingsRevision) {
       bindingsLoading = false
-      if (tab === 'Settings' && settingsTab === 'keybinds') drawSettingsTabContent()
+      if (tab === 'Settings' && (settingsTab === 'keybinds' || settingsTab === 'controls')) drawSettingsTabContent()
     }
   }
 }
@@ -2801,7 +2972,7 @@ function persistBindings(label = t('Saved'), reset = false): Promise<void> {
     updateSyncPill()
     if (reset && revision === bindingsRevision) {
       bindingsLoading = false
-      if (tab === 'Settings' && settingsTab === 'keybinds') drawSettingsTabContent()
+      if (tab === 'Settings' && (settingsTab === 'keybinds' || settingsTab === 'controls')) drawSettingsTabContent()
     }
   })
   return bindingsQueue
@@ -2823,7 +2994,7 @@ function commitCapturedKey(token: string): void {
     const row = unifiedInput.rows?.find(r => r.id === id)
     if (!row) return
     const current = parseUnifiedKeys(row.value)
-    const existingIdx = current.findIndex(k => k.toLowerCase() === token.toLowerCase())
+    const existingIdx = current.findIndex(k => bindingKeyId(k) === bindingKeyId(token))
     if (index === null) {
       if (existingIdx === -1) current.push(token)
     } else if (existingIdx !== -1 && existingIdx !== index) {
@@ -2840,7 +3011,11 @@ function commitCapturedKey(token: string): void {
   const { action, index } = capturingBind
   capturingBind = null
   const current = [...(bindingsState.keys[action] ?? [])]
-  const existingIdx = current.findIndex(k => k.toLowerCase() === token.toLowerCase())
+  if (index === null && current.length && boot.singleKeyActions.includes(action)) {
+    drawSettingsTabContent()
+    return
+  }
+  const existingIdx = current.findIndex(k => bindingKeyId(k) === bindingKeyId(token))
   // Replacing a slot with a key that already belongs to the same action
   // removes only the old slot. Never overwrite an unrelated third key.
   if (index === null) {
@@ -2862,13 +3037,13 @@ function renderAppearanceSection(): string {
   const resolved = resolveEffectiveTokens(config.theme)
   const chips = PALETTE_PRESETS.map(p => {
     const pressed = p.id === active && !custom
-    return `<button type="button" class="theme-chip" data-preset="${p.id}" aria-pressed="${pressed}" title="${esc(p.tagline)}">
+    return `<button type="button" class="theme-chip" data-preset="${p.id}" aria-pressed="${pressed}" title="${tx(p.name)} · ${tx(p.tagline)}">
       <span class="theme-chip-dots" aria-hidden="true">
         <span style="background:${p.tokens.bg}"></span>
         <span style="background:${p.tokens.surface}"></span>
         <span style="background:${p.tokens.accent}"></span>
       </span>
-      <span>${esc(p.name)}</span>
+      <span class="theme-chip-name">${tx(p.name)}</span>
     </button>`
   }).join('')
 
@@ -2885,7 +3060,7 @@ function renderAppearanceSection(): string {
     <div class="adv-section">
       <h3 class="adv-section-title">${esc(t('Appearance & Language'))}</h3>
       <div class="flat-rows">
-        <div class="setting-row">
+        <div class="setting-row" data-row-key="launcher-language">
           <div class="setting-info">
             <div class="setting-label-row">
               <label class="setting-label" for="launcher-language">${esc(t('Launcher Language'))}</label>
@@ -2894,7 +3069,7 @@ function renderAppearanceSection(): string {
           </div>
           <div class="setting-control-cell wide">${langSelectHtml}</div>
         </div>
-        <div class="setting-row">
+        <div class="setting-row" data-row-key="autoCheckUpdates">
           <div class="setting-info">
             <div class="setting-label-row">
               <label class="setting-label" for="auto-check-updates">${esc(t('Check for launcher updates automatically'))}</label>
@@ -2911,7 +3086,7 @@ function renderAppearanceSection(): string {
             </div>
           </div>
         </div>
-        <div class="setting-row">
+        <div class="setting-row" data-row-key="autoCheckUpstream">
           <div class="setting-info">
             <div class="setting-label-row">
               <label class="setting-label" for="auto-check-upstream">${esc(t('Check for upstream updates automatically'))}</label>
@@ -2928,7 +3103,7 @@ function renderAppearanceSection(): string {
             </div>
           </div>
         </div>
-        <div class="setting-row">
+        <div class="setting-row" data-row-key="uiScale">
           <div class="setting-info">
             <div class="setting-label-row">
               <span class="setting-label">${esc(t('Interface size'))}</span>
@@ -2937,7 +3112,7 @@ function renderAppearanceSection(): string {
           </div>
           <div class="setting-control-cell">${renderUiScaleControl()}</div>
         </div>
-        <div class="setting-row">
+        <div class="setting-row" data-row-key="theme">
           <div class="setting-info">
             <div class="setting-label-row">
               <span class="setting-label">${esc(t('Color Theme'))}</span>
@@ -2945,10 +3120,10 @@ function renderAppearanceSection(): string {
             <p class="setting-desc">${esc(t('Applies to the VODKA launcher and all in-game overlays (F9 performance HUD, F10 menu, pipeline progress). Default: Ember.'))}</p>
           </div>
           <div class="setting-control-cell">
-            <div class="theme-presets-inline">${chips}</div>
+            <div class="theme-presets-inline" role="group" aria-label="${tx('Color Theme')}">${chips}</div>
           </div>
         </div>
-        <div class="setting-row">
+        <div class="setting-row" data-row-key="palette">
           <div class="setting-info">
             <div class="setting-label-row">
               <span class="setting-label">${esc(t('Palette Studio'))}</span>
@@ -3040,9 +3215,10 @@ function renderNativeHotkeys(): string {
       : track === 'nvidia'
         ? '打开游戏内设置菜单（语言、画面与实时控制编辑器，F10 → 控制 可切换 Classic / Modern / Custom 键位方案）'
         : '打开游戏内设置菜单与实时控制编辑器（图形、质量、控制等全部标签页）'
+    const panelKey = vodkaAtLeast('v0.9.0') ? settingValue('panel_key') : 'default'
     rows.push(
       ['F10', f10],
-      ['F9', '性能面板：帧率、帧时间、低帧、显存、管线数等；重复按切换显示档位/隐藏'],
+      [panelKey === 'default' ? 'F9' : t(formatChoiceLabel(panelKey)), '性能面板：帧率、帧时间、低帧、显存、管线数等；重复按切换显示档位/隐藏'],
     )
     if (track === 'nvidia') {
       rows.push(
@@ -3070,6 +3246,7 @@ function renderNativeHotkeys(): string {
   }
   const note = track === 'victory'
     ? 'F10 / F1 / F3 由 VIctory Bogdy 引擎固定；游戏操作键（bindings.ini）与 Bogdy Menu 热键可在下方修改。'
+    : vodkaAtLeast('v0.9.0') ? '可在「显示」中更改性能面板快捷键。其他游戏按键在下方设置。'
     : t('These shortcuts are built into the selected engine and fixed by the upstream project; they cannot be rebound in the launcher. Editable game keys are in the binding section below.')
   return `<section class="quick-card gbt-section">
     <div class="section-head"><h2 class="section-title">${esc(t('In-game native hotkeys'))}</h2></div>
@@ -3091,9 +3268,15 @@ function renderKeybindsTab(): string {
   const aimSliderPct = Math.max(0, Math.min(100, ((b.aimSensitivity - 0.0001) / (0.01 - 0.0001)) * 100))
   const stickSliderPct = Math.max(0, Math.min(100, ((b.sensitivity - 0.01) / (0.5 - 0.01)) * 100))
 
+  const aircraftSwitch = (key: 'aircraftBumperYaw' | 'aircraftTenkeyless', label: string, desc: string) =>
+    `<div class="setting-row" data-row-key="${key}"><div class="setting-info">
+       <label class="setting-label" for="kb-${key}">${esc(t(label))}</label>
+       <p class="setting-desc">${esc(t(desc))}</p></div>
+       <label class="switch"><input id="kb-${key}" type="checkbox" data-kb-bool="${key}"${b[key] ? ' checked' : ''}><span class="switch-track"></span></label></div>`
   const groupsHtml = keybindGroups
     .map(group => {
       const rowsHtml = group.actions
+        .filter(action => vodkaAtLeast('v0.9.0') || !['AircraftRollLeft', 'AircraftRollRight', 'AircraftFire'].includes(action.key))
         .map(action => {
           const bound = b.keys[action.key] ?? []
           const single = boot.singleKeyActions.includes(action.key)
@@ -3156,7 +3339,12 @@ function renderKeybindsTab(): string {
       return `
         <div class="adv-section">
           <h3 class="adv-section-title">${esc(group.title)}</h3>
-          <div class="flat-rows">${rowsHtml}</div>
+          <div class="flat-rows">
+            ${vodkaAtLeast('v0.9.0') && group.actions.some(a => a.key === 'AircraftYawLeft')
+              ? aircraftSwitch('aircraftBumperYaw', 'Aircraft Bumper Yaw', 'Classic PC flight layout for keyboard, Xbox and DualSense. Controller remapping requires Extra PC keys.') +
+                aircraftSwitch('aircraftTenkeyless', 'Aircraft Tenkeyless', 'While piloting, use keyboard look keys for pitch and roll (I/K and J/L by default).') : ''}
+            ${rowsHtml}
+          </div>
         </div>`
     })
     .join('')
@@ -3179,10 +3367,10 @@ function renderKeybindsTab(): string {
       </div>
     </div>
 
-    <div class="adv-section">
+    ${selectedVodka() ? '' : `<div class="adv-section">
       <h3 class="adv-section-title">DualSense Controller</h3>
       <div class="flat-rows">${dualsenseFields.map(renderFieldByKey).join('')}</div>
-    </div>
+    </div>`}
 
     <div class="adv-section">
       <h3 class="adv-section-title">Mouse, Aim &amp; Sprint</h3>
@@ -3350,7 +3538,7 @@ async function refreshUnifiedInput(showError = false): Promise<void> {
   if (!config.paths.gameDir) {
     unifiedInput = undefined
     unifiedInputError = '请先设置游戏目录'
-    if (tab === 'Settings' && settingsTab === 'keybinds') drawSettingsTabContent()
+    if (tab === 'Settings' && (settingsTab === 'keybinds' || settingsTab === 'controls')) drawSettingsTabContent()
     return
   }
   unifiedInputLoading = true
@@ -3368,7 +3556,7 @@ async function refreshUnifiedInput(showError = false): Promise<void> {
   } finally {
     unifiedInputLoading = false
   }
-  if (tab === 'Settings' && settingsTab === 'keybinds') drawSettingsTabContent()
+  if (tab === 'Settings' && (settingsTab === 'keybinds' || settingsTab === 'controls')) drawSettingsTabContent()
 }
 
 function unifiedLabelParts(label: string): [string, string] {
@@ -3417,7 +3605,7 @@ function persistUnifiedChanges(): Promise<void> {
       unifiedInputError = error instanceof Error ? error.message : String(error)
       setNotice(error, true)
     }
-    if (tab === 'Settings' && settingsTab === 'keybinds') drawSettingsTabContent()
+    if (tab === 'Settings' && (settingsTab === 'keybinds' || settingsTab === 'controls')) drawSettingsTabContent()
   })
   return unifiedSaveQueue
 }
@@ -3450,7 +3638,7 @@ async function unifiedAction(op: 'unified-input-toggle' | 'unified-input-reset' 
     const official = trackState.tracks.find(t => t.id === trackState.track)?.officialKeys === true
     if (!official) void refreshBindings(true)
   }
-  if (tab === 'Settings' && settingsTab === 'keybinds') drawSettingsTabContent()
+  if (tab === 'Settings' && (settingsTab === 'keybinds' || settingsTab === 'controls')) drawSettingsTabContent()
 }
 
 function renderUnifiedBindRow(action: { id: string; pad: string }, row: UnifiedRow | undefined): string {
@@ -3588,22 +3776,57 @@ function renderUnifiedSection(): string {
   return html
 }
 
-function drawSettingsTabContent(): void {
-  const host = el('settings-content')
-  if (!host) return
+const tx = (key: string, ...args: (string | number)[]) => esc(t(key, ...args))
+const selector = createSelector({
+  get definitions() { return definitions },
+  get bindingsState() { return bindingsState },
+  get config() { return config },
+  get boot() { return boot },
+  get legacy() { return !selectedVodka() },
+  formatSliderReadout, selectedFrameGenProvider, settingValue, getFieldDimState,
+  currentFit: currentVramFit, isIntelGpu, isNvidiaGpu,
+})
 
-  // Update underline tabs active state
-  for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-settings-tab]')) {
-    const active = btn.dataset.settingsTab === settingsTab
-    btn.setAttribute('aria-selected', String(active))
+function activeCategories() {
+  return selectedVodka() ? categories : settingsTabs
+}
+
+function sectionGroups(id: SettingsTab): Group[] {
+  if (usingForeignSettings()) {
+    return id === 'graphics' || id === 'upscaling' || id === 'advanced' ? [['', foreignKeys(id)]] : []
   }
-
-  // Update Reset Tab button label/visibility
-  const resetBtn = el<HTMLButtonElement>('reset-tab-btn')
-  if (resetBtn) {
-    resetBtn.hidden = settingsTab === 'game' || trackState.track === 'victory'
+  if (trackState.track === 'victory') return []
+  const sections: Group[] = selectedVodka() ? [...(groups[id] ?? [])]
+    : id === 'graphics' ? [['', graphicsTabFields], ['Effects', postfxFields], ['World & Performance', worldFields]]
+    : id === 'upscaling' ? [['', upscalingTabFields]]
+    : id === 'advanced' ? [['Performance', advancedEngineFields], ['Overrides', advancedOverrideFields]]
+    : id === 'game' ? [['General', gameTabLaunchFields]] : []
+  if (id === 'advanced') {
+    const raw = [...definitions.values()].filter(def => def.advanced)
+    for (const group of advancedGroups) {
+      sections.push([group, raw.filter(def => advancedGroup(def) === group).map(def => def.key)])
+    }
   }
+  return sections
+}
 
+function groupedFields(id: SettingsTab, filtering = false): string {
+  return sectionGroups(id).map(([label, keys]) => {
+    const rows = keys.filter(key => {
+      if (!selectedVodka()) return true
+      if (key === 'rain_fix' && settingValue(key) === 'default') return false
+      if (filtering) return true
+      if (hdrSliderFields.includes(key) && settingValue('hdr') !== 'on') return false
+      if (key === 'panel_scale' && !config.launch.perfOverlay) return false
+      return key !== 'useMfgUnlocker' || !getFieldDimState(key).disabled
+    }).map(renderFieldByKey).join('')
+    if (!rows) return ''
+    const heading = label && label !== 'Preset' ? `<h3 class="adv-section-title">${tx(label)}</h3>` : ''
+    return `<div class="adv-section">${heading}<div class="flat-rows">${rows}</div></div>`
+  }).join('')
+}
+
+function fillSettingsSection(host: HTMLElement): void {
   if (trackState.track === 'victory' && settingsTab !== 'game') {
     const notice = `<div class="callout" role="note"><div class="callout-body"><span class="callout-icon">${icons.info}</span><p class="callout-text">VIctory Bogdy 由本启动器直接下载并启动引擎。图形与引擎设置由游戏内菜单管理（<kbd>F10</kbd> 设置菜单、<kbd>F1</kbd> 画面选项、<kbd>F3</kbd> 统计面板）；Bogdy Menu 的原生热键可在「按键绑定」页修改。</p></div></div>`
     if (settingsTab !== 'keybinds') {
@@ -3613,103 +3836,26 @@ function drawSettingsTabContent(): void {
     if (!unifiedInput && !unifiedInputLoading) void refreshUnifiedInput()
     const unifiedOn = unifiedInput?.enabled !== false
     if (!unifiedOn && !bindingsState && !bindingsLoading && !bindingsError) void refreshBindings()
-    host.innerHTML = notice + renderNativeHotkeys() + renderUnifiedSection() + (unifiedOn ? '' : toolCard('当前线路输入设置', [['input', '键盘、鼠标与手柄映射']]) + renderKeybindsTab()) + renderVictoryHotkeys()
+    host.innerHTML = notice + '<div class="custom-bindings">' + renderNativeHotkeys() + renderUnifiedSection() + (unifiedOn ? '' : toolCard('当前线路输入设置', [['input', '键盘、鼠标与手柄映射']]) + renderKeybindsTab()) + renderVictoryHotkeys() + '</div>'
     void fillVictoryHotkeys()
     return
   }
 
-  const globalQuery = globalSearch.trim().toLowerCase()
-  if (globalQuery) {
-    const keys = usingForeignSettings()
-      ? [...definitions.keys()]
-      : [
-          ...graphicsTabFields,
-          ...postfxFields,
-          ...worldFields,
-          ...upscalingTabFields,
-          ...gameTabLaunchFields,
-          ...advancedEngineFields,
-          ...advancedOverrideFields,
-        ]
-    const matches = keys.filter(key => {
-      const def = definitions.get(key)
-      const field = launchFields.find(item => item.key === key)
-      const text = [
-        key,
-        def?.label,
-        def?.description,
-        friendlyDescriptions[key],
-        field?.label,
-        field?.description,
-        def?.label ? t(def.label) : '',
-        def?.description ? t(def.description) : '',
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-      return text.includes(globalQuery)
-    })
-    host.innerHTML = matches.length
-      ? `<div class="flat-rows">${matches.map(renderFieldByKey).join('')}</div>`
-      : `<div class="empty-state">没有匹配的设置</div>`
-    return
-  }
-
-  if (usingForeignSettings()) {
-    if (settingsTab === 'graphics') {
-      host.innerHTML = `<div class="flat-rows">${foreignKeys('graphics').map(renderFieldByKey).join('')}</div>`
-      return
-    }
-    if (settingsTab === 'upscaling') {
-      host.innerHTML = `<div class="flat-rows">${foreignKeys('upscaling').map(renderFieldByKey).join('')}</div>`
-      return
-    }
-    if (settingsTab === 'advanced') {
-      host.innerHTML = `<div class="flat-rows">${foreignKeys('advanced').map(renderFieldByKey).join('')}</div>`
-      return
-    }
-  }
-
-  if (settingsTab === 'graphics') {
-    host.innerHTML = `
-      ${renderVramFitCard()}
-      ${renderQualityPresetRowHtml()}
-      <div class="flat-rows">${graphicsTabFields.map(renderFieldByKey).join('')}</div>
-      <div class="adv-section">
-        <h3 class="adv-section-title">${esc(t('Post-Processing & Screen Effects'))}</h3>
-        <div class="flat-rows">${postfxFields.map(renderFieldByKey).join('')}</div>
-      </div>
-      <div class="adv-section">
-        <h3 class="adv-section-title">${esc(t('World & Performance'))}</h3>
-        <div class="flat-rows">${worldFields.map(renderFieldByKey).join('')}</div>
-      </div>`
-    return
-  }
-
-  if (settingsTab === 'upscaling') {
-    host.innerHTML = `
-      ${renderUpscalingCallout()}
-      ${renderDlssRuntimeCallouts()}
-      ${renderVramFitCard()}
-      <div class="flat-rows">${upscalingTabFields.map(renderFieldByKey).join('')}</div>`
-    return
-  }
-
-  if (settingsTab === 'keybinds') {
+  if (settingsTab === 'keybinds' || settingsTab === 'controls') {
     if (!unifiedInput && !unifiedInputLoading) void refreshUnifiedInput()
     const unifiedOn = unifiedInput?.enabled !== false
     if (!unifiedOn && !bindingsState && !bindingsLoading && !bindingsError) {
       void refreshBindings()
     }
     const official = trackState.tracks.find(track => track.id === trackState.track)?.officialKeys === true
-    host.innerHTML = renderNativeHotkeys() + renderUnifiedSection() + (unifiedOn ? '' : toolCard('当前线路输入设置', [['input', '键盘、鼠标与手柄映射']]) + (official ? '' : renderKeybindsTab()))
+    host.innerHTML = groupedFields('controls') + '<div class="custom-bindings">' + renderNativeHotkeys() + renderUnifiedSection() + (unifiedOn ? '' : toolCard('当前线路输入设置', [['input', '键盘、鼠标与手柄映射']]) + (official ? '' : renderKeybindsTab())) + '</div>'
     return
   }
 
-  if (settingsTab === 'game') {
+  if (settingsTab === 'launcher' || (!selectedVodka() && settingsTab === 'game')) {
     host.innerHTML = `
       <div class="flat-rows">
-        ${(usingForeignSettings() ? [] : gameTabLaunchFields).map(renderFieldByKey).join('')}
+        ${selectedVodka() ? groupedFields('launcher') : (usingForeignSettings() || trackState.track === 'victory' ? [] : gameTabLaunchFields).map(renderFieldByKey).join('')}
       </div>
       ${renderAppearanceSection()}
       <div class="adv-section">
@@ -3737,7 +3883,7 @@ function drawSettingsTabContent(): void {
               <div class="setting-label-row">
                 <span class="setting-label">存档备份</span>
               </div>
-              <p class="setting-desc">把当前存档目录整体备份到启动器目录的 save-backups 文件夹。恢复前会自动再备份一次当前存档。</p>
+              <p class="setting-desc">备份剧情存档到启动器的 save-backups 文件夹。恢复前会自动备份当前存档，不改设置和其他文件。</p>
             </div>
             <div class="setting-control-cell">
               <button type="button" class="btn sm" data-action="gbt-save-backup">备份存档</button>
@@ -3747,131 +3893,245 @@ function drawSettingsTabContent(): void {
           <div class="setting-row">
             <div class="setting-info">
               <div class="setting-label-row">
-                <span class="setting-label">NVIDIA Driver Shader Profile</span>
+                <span class="setting-label">NVIDIA 驱动着色器配置</span>
               </div>
-              <p class="setting-desc">Applies NVIDIA driver profile tweaks via <code>vodka nvprofile</code> (may ask for admin rights).</p>
+              <p class="setting-desc">通过 <code>vodka nvprofile</code> 调整 NVIDIA 驱动设置，可能需要管理员权限。</p>
             </div>
             <div class="setting-control-cell">
-              <button type="button" class="btn sm" data-process="profile">${icons.spark}<span>Apply NV Profile</span></button>
+              <button type="button" class="btn sm" data-process="profile">${icons.spark}<span>应用 NVIDIA 配置</span></button>
             </div>
           </div>
         </div>
       </div>`
-    updateChrome()
     return
   }
 
-  // Advanced tab: search bar + Engine Tuning + Overrides + Untested 65 engine fields
-  const words = search.toLowerCase().trim().split(/\s+/).filter(Boolean)
-  const matches = (...parts: string[]): boolean => {
-    if (!words.length) return true
-    const hay = parts.flatMap(part=>[part,t(part)]).join(' ').toLowerCase()
-    return words.every(w => hay.includes(w))
+  host.innerHTML = groupedFields(settingsTab)
+  if (settingsTab === 'advanced' && !usingForeignSettings()) {
+    host.insertAdjacentHTML('beforeend', renderPathSettingRow('shaderReplace'))
+    const firstRaw = host.querySelector('.adv-section:has([data-row-key="bvh_quality"])')
+    firstRaw?.insertAdjacentHTML('beforebegin', `<div class="experimental-warning" role="note">
+      <strong>${tx('Untested engine settings')}</strong>${tx('Untested on PC. May cause rendering errors.')}</div>`)
   }
+}
 
-  const filterKeys = (keys: string[], groupLabel: string): string =>
-    keys
-      .map(key => {
-        const def = definitions.get(key)
-        if (def && matches(groupLabel, key, def.label, def.description, ...def.choices)) {
-          return renderTitleSettingRow(def)
-        }
-        const lf = launchFields.find(f => f.key === key)
-        if (lf && matches(groupLabel, key, lf.label, lf.description, ...(lf.choices?.map(c => c[1]) ?? []))) {
-          return renderLaunchFieldRow(lf)
-        }
-        return ''
-      })
-      .join('')
+function showPresetInfo(id?: string) {
+  const info = el('row-info')
+  if (!info) return
+  const preset = QUALITY_PRESETS.find(item => item.id === id)
+  document.querySelector('.setting-row.focused')?.classList.remove('focused')
+  const facts = ['upscaler_mode', 'texture_detail', 'draw_scale', 'crowd_density', 'traffic_density']
+  const settings = preset ? qualityPresetEdit(preset.id) : {}
+  info.innerHTML = `<h2>${tx(preset?.label ?? 'Custom')}</h2><p>${tx(preset?.hint ?? 'Your own mix of the settings below.')}</p>
+    <dl class="costs">${facts.map(key => `<div><dt>${esc(vramControlLabel(key))}</dt><dd>${esc(vramChoiceLabel(settings[key] ?? settingValue(key)))}</dd></div>`).join('')}</dl>`
+}
 
-  const engineHtml = filterKeys(advancedEngineFields, 'engine performance tuning')
-  const overridesHtml =
-    filterKeys(advancedOverrideFields, 'overrides entitlements mfg unlocker') +
-    (matches('shader replacements folder override', 'shaderReplace') ? renderPathSettingRow('shaderReplace') : '')
+function drawPresets(show: boolean) {
+  const host = el('graphics-top')!
+  host.hidden = !show
+  if (!show) { host.replaceChildren(); return }
+  const preset = QUALITY_PRESETS.find(item => qualityPresetMatches(item.id))
+  const fit = currentVramFit()
+  const gpu = compactGpuName(hardware?.gpu)
+  const verdict = fit.verdict === 'over' ? '{0} needs more VRAM than your {1} has'
+    : fit.verdict === 'tight' ? '{0} only just fits your {1}' : '{0} fits your {1}'
+  const title = fit.budget_gb && vramFitAvailable() ? t(verdict, t(preset?.label ?? 'Custom'), gpu) : t('Quality preset')
+  host.innerHTML = `<div class="verdict"><h1>${esc(title)}</h1>${presetUndo && presetUndoTrack === trackState.track ? renderPresetUndoButtonHtml() : ''}</div>
+    <div class="looks" role="radiogroup" aria-label="${tx('Quality preset')}">
+      ${QUALITY_PRESETS.map(item => `<button type="button" class="look" role="radio" id="graphics-${item.id}"
+        data-quality-preset="${item.id}" data-profile="${item.id}" aria-checked="${item === preset}" title="${tx(item.hint)}"
+        tabindex="${item.id === (preset?.id ?? 'balanced') ? 0 : -1}"><canvas width="264" height="264" data-art="${item.id}" aria-hidden="true"></canvas><span>${tx(item.label)}</span></button>`).join('')}
+      <span class="look custom" role="radio" data-profile="custom" aria-disabled="true" aria-checked="${!preset}"><span>${tx('Custom')}</span></span>
+    </div>`
+  drawArt()
+  showPresetInfo(preset?.id)
+}
 
-  const advancedDefs = [...definitions.values()].filter(def => def.advanced)
-  let untestedCount = 0
-  const untestedGroupsHtml = advancedGroups
-    .map(group => {
-      const defs = advancedDefs.filter(
-        def =>
-          advancedGroup(def) === group &&
-          matches('untested engine graphics', group, def.key, def.label, def.description, ...def.choices),
-      )
-      if (!defs.length) return ''
-      untestedCount += defs.length
-      return `<div class="adv-group-title">${esc(group)} · ${defs.length}</div>
-        <div class="flat-rows inset">${defs.map(renderTitleSettingRow).join('')}</div>`
-    })
-    .join('')
-
-  let sections = ''
-  if (engineHtml) {
-    sections += `
-      <div class="adv-section">
-        <h3 class="adv-section-title">Engine &amp; Performance Tuning</h3>
-        <div class="flat-rows">${engineHtml}</div>
-      </div>`
+function drawSettingsTabContent(): void {
+  const host = el('settings-content')
+  if (!host) return
+  const terms = searchTerms(globalSearch)
+  const filtering = changedOnly || !!terms.length
+  const scroller = el('settings-scroll')!
+  const viewKey = `${trackState.track}|${settingsTab}|${changedOnly}|${globalSearch}`
+  const sameView = host.dataset.viewKey === viewKey
+  const previous = sameView && host.querySelector<HTMLElement>('.focused')?.dataset.rowKey
+  const scroll = sameView ? scroller.scrollTop : 0
+  host.dataset.viewKey = viewKey
+  const input = el<HTMLInputElement>('settings-global-search')!
+  if (input.value !== globalSearch) input.value = globalSearch
+  el('search-clear')!.hidden = !globalSearch
+  const changed = new Set<string>()
+  for (const {id} of activeCategories()) {
+    for (const [, keys] of sectionGroups(id)) {
+      for (const key of keys) {
+        if (supportsField(key) && (definitions.has(key) || key in boot.defaultLaunch) && isFieldModified(key)) changed.add(key)
+      }
+    }
+    const btn = el('category-' + id)
+    if (!btn) continue
+    const active = id === settingsTab && !filtering
+    btn.setAttribute('aria-selected', String(active))
+    if (active) {
+      const marker = btn.parentElement!.querySelector<HTMLElement>('.ul')!
+      marker.style.setProperty('--w', btn.offsetWidth + 'px')
+      marker.style.setProperty('--x', btn.offsetLeft + 'px')
+    }
   }
-  if (overridesHtml) {
-    sections += `
-      <div class="adv-section">
-        <h3 class="adv-section-title">Overrides &amp; Entitlements</h3>
-        <div class="flat-rows">${overridesHtml}</div>
-      </div>`
+  el('changed-count')!.textContent = `(${changed.size})`
+  el('changed-filter')!.setAttribute('aria-pressed', String(changedOnly))
+  el('changed-filter')!.hidden = trackState.track === 'victory'
+  el('reset-tab-btn')!.hidden = filtering || trackState.track === 'victory' || (!selectedVodka() && settingsTab === 'game')
+  el('reload-ini')!.hidden = settingsTab !== 'advanced'
+  el('settings-scroll')!.parentElement?.classList.toggle('is-filtering', filtering)
+  drawPresets(!filtering && settingsTab === 'graphics' && !usingForeignSettings() && trackState.track !== 'victory')
+  host.replaceChildren()
+  if (filtering) {
+    for (const {id, label} of activeCategories()) {
+      const block = document.createElement('section')
+      block.className = 'settings-group'
+      block.innerHTML = groupedFields(id, true)
+      for (const row of block.querySelectorAll<HTMLElement>('.setting-row')) {
+        const key = row.dataset.rowKey!
+        if ((changedOnly && !changed.has(key)) || (terms.length && !filterRow(row, key, definitions.get(key), terms, label))) row.remove()
+      }
+      for (const group of block.querySelectorAll('.adv-section')) if (!group.querySelector('.setting-row')) group.remove()
+      if (!block.querySelector('.setting-row')) continue
+      block.insertAdjacentHTML('afterbegin', `<h2>${tx(label)}</h2>`)
+      host.append(block)
+    }
+    if (!host.childElementCount) host.innerHTML = `<div class="empty-state">${terms.length ? tx('No settings match “{0}”.', globalSearch) : tx('All settings are at default.')}</div>`
+  } else {
+    const block = document.createElement('section')
+    block.className = 'settings-group'
+    host.append(block)
+    fillSettingsSection(block)
   }
-  if (untestedGroupsHtml) {
-    const isOpen = words.length > 0 || untestedOpen
-    sections += `
-      <details class="card adv-disclosure" id="advanced-disclosure"${isOpen ? ' open' : ''}>
-        <summary>
-          <span class="card-head-left">
-            <span class="card-title">Untested Title Graphics</span>
-            <span class="card-subtitle">${untestedCount} raw engine settings · host effect untested</span>
-          </span>
-          <span class="chevron">${icons.chevron}</span>
-        </summary>
-        ${untestedGroupsHtml}
-      </details>`
+  const rows = [...host.querySelectorAll<HTMLElement>('.setting-row')]
+  for (const [i,row] of rows.entries()) {
+    const key = row.dataset.rowKey ?? row.dataset.pathRow ?? `custom-${i}`
+    row.dataset.rowKey = key
+    if (key.startsWith('custom-')) {
+      row.id = 'row-' + key
+      row.tabIndex = -1
+    } else selector.prepareRow(row, key)
+    if (key === 'console' && hardware?.vramBytes && hardware.vramBytes < 11.5 * 2 ** 30) {
+      row.querySelector('.setting-info')?.insertAdjacentHTML('beforeend',
+        `<p class="setting-desc">PS5 Pro · ${tx('Needs 12 GB VRAM')}</p>`)
+    }
+    if ((key === 'ray_reconstruction' || key === 'dlssInt8') && vodkaAtLeast('v0.9.0') &&
+        !row.classList.contains('is-dimmed') && suggestInt8(config.launch, hardware, settingValue('ray_reconstruction'), !!config.linux)) {
+      row.querySelector('.setting-info')?.insertAdjacentHTML('beforeend', `<p class="setting-desc">${tx(int8Advice, t('Auto · Precision (INT8)'))}</p>`)
+    }
+    const reset = row.querySelector<HTMLButtonElement>('.revert-btn')
+    if (reset) reset.disabled = false
   }
+  syncDropdowns(host)
+  const active = previous && el('row-' + previous)
+  if (active || el('graphics-top')!.hidden) selector.showRow(active || rows[0])
+  drawVramCard()
+  el('inspector-notes')!.innerHTML = selectedVodka() && (filtering || ['graphics','advanced'].includes(settingsTab))
+    ? (vodkaAtLeast('v0.9.0') ? modernRuntimeNotes() : '') + renderDlssRuntimeCallouts() : ''
+  updateSyncPill()
+  scroller.scrollTop = scroll
+}
 
-  host.innerHTML = `
-    <div class="adv-search-row">
-      <div class="search-wrap">
-        <span class="search-icon">${icons.search}</span>
-        <input type="text" class="input" id="setting-search" value="${esc(search)}"
-          placeholder="Filter advanced &amp; engine settings…" autocomplete="off" spellcheck="false" aria-label="Filter advanced settings">
-        <button type="button" class="search-clear" id="search-clear" data-action="clear-search" aria-label="Clear search"${search ? '' : ' hidden'}>${icons.close}</button>
-      </div>
-      <button type="button" class="btn sm ghost" data-action="reload-settings" title="Reload settings.ini from disk">
-        ${icons.refresh}<span>Reload INI</span>
-      </button>
-    </div>
-    ${renderVramFitCard()}
-    ${sections || `<div class="empty-state">No advanced settings match “${esc(search.trim())}”.</div>`}`
+function drawVramCard(): void {
+  const fit = el('vram-card')
+  if (!fit) return
+  const show = vramFitAvailable() && (changedOnly || globalSearch.trim() || ['graphics', 'display', 'advanced'].includes(settingsTab))
+  const estimate = show ? currentVramFit() : undefined
+  fit.hidden = !estimate?.budget_gb
+  fit.closest('.inspector')?.classList.toggle('vram-open', !fit.hidden && vramOpen)
+  if (vramTrimUndo && vramTrimUndo.signature !== fitSignature(hardware, config, vramFitInputs())) vramTrimUndo = undefined
+  fit.innerHTML = !estimate?.budget_gb ? '' : renderFitBar(estimate, settingValue('texture_detail'), vramOpen) +
+    (vramTrimUndo ? `<button class="link-btn" data-action="vram-undo">${tx('Undo')}</button>` :
+      estimate.verdict === 'over' && estimate.trim_actions.length ? `<button class="link-btn" data-action="vram-trim">${tx('Trim to fit')}</button>` : '')
+}
+
+function profileEditBlocked(): boolean {
+  return !vodkaAtLeast('v0.9.0') || isBusyProcess() || trackBusy || updateInstalling || !!setupBusy || runtimeBusy || !!cacheEdit
+}
+
+async function editProfile(action: ProfileOperation): Promise<void> {
+  if (profileEditBlocked()) return
+  editingProfile = true
+  updateChrome()
+  try {
+    await flushSettingWrites()
+    if (bindingsSaveTimer !== undefined) await persistBindings()
+    await Promise.all([bindingsQueue, settingsQueue, configQueue])
+    if (action.kind === 'export') {
+      await invoke('export_profile', { path: action.path, config })
+      setNotice(t('Profile exported.'))
+      return
+    }
+    const [next, settings] = await invoke<[Config, Values]>('edit_profile', {config, action})
+    ++settingsRequest
+    config = next
+    values = settings
+    beforePro = undefined
+    presetUndo = undefined
+    vramTrimUndo = undefined
+    setNotice()
+    renderPane()
+  } catch (error) {
+    setNotice(action.kind === 'export' ? t('Could not export the profile.') : profileError(error), true)
+  } finally {
+    editingProfile = false
+    updateChrome()
+    const select = el<HTMLSelectElement>('settings-profile')
+    if (select) {
+      select.value = config.activeProfile
+      syncDropdowns(select)
+    }
+  }
 }
 
 function renderSettings(): string {
-  return `
-    <div class="settings-shell">
-      <div class="tabs-row">
-        <div class="underline-tabs" role="tablist" aria-label="Settings categories">
-          ${settingsTabs
-            .map(
-              item => `<button type="button" class="underline-tab" role="tab" data-settings-tab="${item.id}" aria-selected="${settingsTab === item.id}">${esc(t(item.label))}</button>`,
-            )
-            .join('')}
-        </div>
-        <div class="settings-header-right">
-          <input type="search" class="input" id="settings-global-search" style="width:190px" value="${esc(globalSearch)}" placeholder="${esc(t('Search settings'))}" aria-label="${esc(t('Search settings'))}">
-          <span class="sync-pill" id="settings-sync-pill"><span class="dot ok"></span><span>${esc(t('Auto-saved'))}</span></span>
-          <button type="button" class="link-btn quiet" id="reset-tab-btn" data-action="reset-tab">
-            ${icons.revert}<span>${esc(t('Reset tab'))}</span>
-          </button>
-        </div>
+  if (!activeCategories().some(item => item.id === settingsTab)) {
+    settingsTab = settingsTab === 'keybinds' ? 'controls' : 'graphics'
+  }
+  return `<div class="settings-shell">
+    <div class="tabs">
+      <div class="tab-track" role="tablist" aria-label="${tx('Settings categories')}">
+        <span class="ul"></span>
+        ${activeCategories().map(({ id, label }) => `<button type="button" role="tab" class="tab" id="category-${id}"
+          aria-controls="settings-content" data-settings-tab="${id}">${tx(label)}</button>`).join('')}
       </div>
+      <div class="grow"></div>
+      <div class="search-wrap">
+        <span class="search-icon">${icons.search}</span>
+        <input type="text" class="input" id="settings-global-search" value="${esc(globalSearch)}"
+          placeholder="${tx('Find a setting')}" autocomplete="off" spellcheck="false"
+          aria-label="${tx('Search settings')}" aria-keyshortcuts="/ Control+k Control+f">
+        <button type="button" class="search-clear" id="search-clear" data-action="clear-search" aria-label="${tx('Clear search')}">${icons.close}</button>
+      </div>
+      ${vodkaAtLeast('v0.9.0') ? profileMenu() : ''}
+    </div>
+    <div class="settings-scroll" id="settings-scroll">
+    <div id="breadcrumb"></div>
+    <div id="graphics-top" hidden></div>
+    <div class="settings-layout">
       <div class="settings-content" id="settings-content"></div>
-    </div>`
+      <aside class="inspector">
+        <div id="vram-card" hidden></div>
+        <div id="row-info"></div>
+        <div id="inspector-notes"></div>
+        <span id="row-announcement" class="spoken-value" aria-live="polite" aria-atomic="true"></span>
+        <p id="next-launch" hidden>${tx('Applies on next launch')}</p>
+        <div class="settings-tools">
+          <button type="button" class="btn sm" id="changed-filter" data-action="changed-filter" aria-pressed="${changedOnly}">
+            ${tx('Show changed')} <b id="changed-count"></b>
+          </button>
+          <button type="button" class="btn sm ghost" id="reset-tab-btn" data-action="reset-tab">${tx('Reset section')}</button>
+          <button type="button" class="btn sm ghost" id="reload-ini" data-action="reload-settings" hidden>${tx('Reload INI')}</button>
+          <span class="sync-pill" id="settings-sync-pill" role="status"></span>
+        </div>
+      </aside>
+    </div>
+    </div>
+  </div>`
 }
 
 function syncSliderInPlace(key: string): void {
@@ -3889,7 +4149,10 @@ function syncSliderInPlace(key: string): void {
     readout.classList.toggle('is-default', sl.isDefault)
   }
   const row = slider.closest<HTMLElement>('.setting-row')
-  if (row) row.classList.toggle('is-modified', isTitleModified(key))
+  if (row) {
+    row.classList.toggle('is-modified', isTitleModified(key))
+    selector.showRow(row)
+  }
 }
 
 function refreshSettingsViewPreservingFocus(): void {
@@ -3911,7 +4174,7 @@ function refreshSettingsViewPreservingFocus(): void {
           `button[data-seg-key="${CSS.escape(activeKey)}"][data-seg-value="${CSS.escape(activeSegVal)}"]`,
         )
       : el(activeKey)
-    nextFocus?.focus({ preventScroll: true })
+    dropdownTarget(nextFocus)?.focus({ preventScroll: true })
   }
 }
 
@@ -3923,13 +4186,6 @@ function runtimeFolderFor(pkg: Package): string {
   const root = larpRootDir()
   if (!root) return ''
   return pkg.folder ? `${root}\\${pkg.folder}` : root
-}
-
-function renderRuntimeBadgeHtml(status: string): string {
-  if (status === 'Verified') return `${icons.shieldCheck}<span>SHA-256 Verified</span>`
-  if (status === 'Downloading') return `<span class="dot live"></span><span>Downloading</span>`
-  if (status === 'Installed') return `<span class="dot warn"></span><span>Hash Mismatch</span>`
-  return `<span class="dot hollow"></span><span>Missing</span>`
 }
 
 const trainerTools = [
@@ -3974,106 +4230,112 @@ function renderTrainers(): string {
     <section class="card" aria-label="修改器列表">${rows}</section></div>`
 }
 
+function renderRuntimeBadgeHtml(status: string): string {
+  if (runtimeLoading) return tx('Checking…')
+  if (status === 'Verified') return tx('Verified')
+  if (status === 'Downloading') return tx('Downloading')
+  if (status === 'Installed') return tx('Needs repair')
+  return tx('Not installed')
+}
+
+function runtimeDot(status: string): string {
+  return status === 'Verified' ? 'ok' : status === 'Installed' ? 'warn' : status === 'Downloading' ? 'live' : 'hollow'
+}
+
+function renderRuntimeRow(pkg: Package): string {
+  const id = esc(pkg.id)
+  const status = runtimeProgress?.id === pkg.id ? 'Downloading' : pkg.status
+  const unavailable = !config.paths.larpExe || runtimeLoading
+  return `
+    <article class="runtime-row">
+      <div class="runtime-info">
+        <div class="runtime-title-line">
+          <span class="dot ${runtimeDot(status)}" id="rt-dot-${id}"></span>
+          <h3 class="runtime-title" id="package-${id}">${tx(pkg.title)}</h3>
+          ${runtimeHighlights[pkg.id] ? `<span class="runtime-tag">${tx(runtimeHighlights[pkg.id])}</span>` : ''}
+        </div>
+        ${pkg.detail && pkg.detail !== pkg.title ? `<p class="runtime-detail">${tx(pkg.detail)}</p>` : ''}
+        ${pkg.missing.length ? `<p class="runtime-files-note">${tx('Missing: {0}', pkg.missing.join(', '))}</p>` : ''}
+        ${pkg.mismatched.length ? `<p class="runtime-files-note">${tx('SHA-256 differs: {0}', pkg.mismatched.join(', '))}</p>` : ''}
+      </div>
+      <div class="runtime-actions" role="group" aria-labelledby="package-${id}">
+        <span class="component-status" id="badge-${id}" data-status="${esc(status)}">${renderRuntimeBadgeHtml(status)}</span>
+        ${pkg.status !== 'Verified' ? `<button type="button" class="btn sm ${pkg.status === 'Installed' ? 'primary' : ''}" data-runtime="${id}" data-unavailable="${unavailable}">
+          ${pkg.status === 'Installed' ? tx('Repair') : icons.download + tx('Install')}
+        </button>` : ''}
+        <button type="button" class="btn sm ghost icon-only component-more" id="more-${id}" popovertarget="actions-${id}" aria-label="${tx('More actions for {0}', t(pkg.title))}">⋯</button>
+        <div popover="auto" id="actions-${id}" class="component-menu" role="group" aria-labelledby="package-${id}">
+          <button type="button" class="btn sm ghost" data-runtime="import" data-package="${id}" data-unavailable="${unavailable}">${icons.upload}${tx('Import file…')}</button>
+          <button type="button" class="btn sm ghost" data-open-runtime-folder="${id}" title="${esc(runtimeFolderFor(pkg))}"${!larpRootDir() ? ' disabled' : ''}>${icons.folder}${tx('Open folder')}</button>
+        </div>
+      </div>
+      <div class="runtime-progress-slot" id="progress-${id}" hidden role="status">
+        <div class="runtime-progress-meta">
+          <span id="progress-label-${id}"></span>
+          <span id="progress-pct-${id}"></span>
+        </div>
+        <div class="progress-track indeterminate" id="progress-track-${id}">
+          <div class="progress-fill" id="progress-fill-${id}"></div>
+        </div>
+      </div>
+    </article>`
+}
+
 function renderRuntimes(): string {
   const root = larpRootDir()
-  const { verified: verifiedCount, pending, recommended, optional } = selectedRuntimes()
-  const missingCount = pending.length
-  const canInstallAll = missingCount > 0 && !!config.paths.larpExe
+  const { recommended, optional, pending, verified } = selectedRuntimes()
+  const ready = !!root && runtimesChecked && !runtimeLoading
+  return `<div class="system-page" id="runtime-list"><div id="runtime-section" class="runtimes-stack">
+    <div class="card-head">
+      <h2 class="card-title">${tx('Runtimes')}</h2>
+      <button type="button" class="btn sm" id="verify-runtimes" data-action="refresh-runtimes"${!root || runtimeBusy || runtimeLoading ? ' disabled' : ''}>${icons.shieldCheck}${tx('Verify all runtimes')}</button>
+    </div>
+    ${recommended.length ? `<section aria-labelledby="recommended-heading">
+      <div class="card-head">
+        <h2 class="card-title" id="recommended-heading">${tx('Recommended for your GPU')}</h2>
+        <span class="component-status" data-status="${!pending.length && ready ? 'Verified' : ''}">${runtimeLoading ? tx('Checking…') : tx('{0}/{1} Verified', verified, recommended.length)}</span>
+        ${pending.length && ready ? `<button type="button" class="btn sm" data-runtime="all">${icons.download}${tx('Install recommended')}</button>` : ''}
+      </div>
+      ${recommended.map(renderRuntimeRow).join('')}
+    </section>` : ''}
+    ${optional.length ? `<section aria-labelledby="optional-heading">
+      <div class="card-head"><h2 class="card-title" id="optional-heading">${tx('Optional')}</h2></div>
+      ${optional.map(renderRuntimeRow).join('')}
+    </section>` : ''}
+    ${!packages.length ? `<div class="empty-state">${runtimeLoading ? tx('Verifying local runtime SHA-256 digests…')
+      : root ? tx('No components found. Recheck all to try again.') : '请先检查所选线路的安装目录。'}</div>` : ''}
+    ${root ? `<div class="runtimes-dir">
+      <bdi dir="ltr" class="runtimes-dir-text" title="${esc(root)}">${esc(root)}</bdi>
+      <button type="button" class="btn sm icon-only ghost" data-action="copy-runtime-dir" title="${tx('Copy runtime folder path')}" aria-label="${tx('Copy runtime folder path')}">${icons.copy}</button>
+      <button type="button" class="btn sm" data-open-runtime-folder="">${icons.folder}${tx('Open folder')}</button>
+    </div>` : ''}
+  </div></div>`
+}
 
-  const listHtml = packages.length
-    ? [...recommended, ...optional]
-        .map((pkg, index) => {
-          const isDownloading = runtimeBusy && runtimeProgress?.id === pkg.id
-          const status = isDownloading ? 'Downloading' : pkg.status
-          const installLabel = pkg.status === 'Installed' ? 'Repair' : 'Install'
-          const highlight = runtimeHighlights[pkg.id]
-          const folderDisp = pkg.folder ? `${pkg.folder}\\` : '.\\'
-          const dotCls =
-            status === 'Verified'
-              ? 'ok'
-              : status === 'Downloading'
-                ? 'live'
-                : status === 'Installed'
-                  ? 'warn'
-                  : 'hollow'
-          const missingNote = pkg.missing.length ? `Missing: ${pkg.missing.join(', ')}` : ''
-          const mismatchNote = pkg.mismatched.length ? `SHA-256 differs: ${pkg.mismatched.join(', ')}` : ''
-
-          return `
-            ${index === recommended.length ? '<h3 class="adv-section-title">其他可选运行库</h3>' : ''}
-            <article class="runtime-row">
-              <div class="runtime-info">
-                <div class="runtime-title-line">
-                  <span class="dot ${dotCls}" id="rt-dot-${esc(pkg.id)}"></span>
-                  <h2 class="runtime-title">${esc(pkg.title)}</h2>
-                  ${highlight ? `<span class="runtime-tag">${esc(highlight)}</span>` : ''}
-                  <span class="runtime-folder-tag">${esc(folderDisp)}</span>
-                </div>
-                <p class="runtime-detail">${esc(pkg.detail)}</p>
-                ${missingNote ? `<p class="runtime-files-note">${esc(missingNote)}</p>` : ''}
-                ${mismatchNote ? `<p class="runtime-files-note">${esc(mismatchNote)}</p>` : ''}
-              </div>
-              <div class="runtime-actions">
-                <span class="verify-badge" id="badge-${esc(pkg.id)}" data-status="${esc(status)}">${renderRuntimeBadgeHtml(status)}</span>
-                ${
-                  pkg.status !== 'Verified'
-                    ? `<button type="button" class="btn sm primary" data-runtime="${esc(pkg.id)}" data-unavailable="${!config.paths.larpExe}">${icons.download}<span>${installLabel}</span></button>`
-                    : ''
-                }
-                <button type="button" class="btn sm" data-runtime="import" data-package="${esc(pkg.id)}" data-unavailable="${!config.paths.larpExe}" title="Import local verified files">
-                  ${icons.upload}<span>Import</span>
-                </button>
-                <button type="button" class="btn sm ghost" data-open-runtime-folder="${esc(pkg.id)}" ${!root ? 'disabled' : ''} title="Open ${esc(runtimeFolderFor(pkg) || 'runtime folder')}">
-                  ${icons.folder}<span>Folder</span>
-                </button>
-              </div>
-              <div class="runtime-progress-slot" id="progress-${esc(pkg.id)}" hidden>
-                <div class="runtime-progress-meta">
-                  <span id="progress-label-${esc(pkg.id)}"></span>
-                  <span id="progress-pct-${esc(pkg.id)}"></span>
-                </div>
-                <div class="progress-track indeterminate" id="progress-track-${esc(pkg.id)}">
-                  <div class="progress-fill" id="progress-fill-${esc(pkg.id)}"></div>
-                </div>
-              </div>
-            </article>`
-        })
-        .join('')
-    : `<div class="empty-state">${runtimeLoading ? 'Verifying local runtime SHA-256 digests…' : 'Configure vodka.exe first to inspect runtimes.'}</div>`
-
-  return `
-    <div class="runtimes-stack">
-      <section class="runtimes-header-bar runtime-overview">
-        <div class="runtimes-summary">
-          <div class="runtimes-summary-top">
-            <span class="card-title">当前配置推荐的运行库</span>
-            <span class="readiness-pill">
-              <span class="dot ${verifiedCount === recommended.length && recommended.length > 0 ? 'ok' : 'warn'}"></span>
-              <span>${packages.length ? `推荐项已校验 ${verifiedCount}/${recommended.length}` : (runtimeLoading ? '正在校验…' : '尚未校验')}</span>
-            </span>
-          </div>
-          <div class="runtimes-dir">
-            <span class="runtimes-dir-text" title="${esc(root || 'Not configured')}">${esc(root || 'Configure vodka.exe to set runtime directory')}</span>
-            ${root ? `<button type="button" class="btn sm icon-only ghost" data-action="copy-runtime-dir" title="Copy runtime folder path" aria-label="Copy runtime folder path">${icons.copy}</button>` : ''}
-          </div>
-        </div>
-        <div class="runtimes-top-actions">
-          <button type="button" class="btn sm" data-action="refresh-runtimes"${runtimeLoading ? ' disabled' : ''}>
-            ${icons.refresh}<span>Recheck</span>
-          </button>
-          <button type="button" class="btn sm" data-open-runtime-folder="" ${!root ? 'disabled' : ''}>
-            ${icons.folder}<span>Open Folder</span>
-          </button>
-          <button type="button" class="btn primary" data-runtime="all" data-unavailable="${!canInstallAll}">
-            ${icons.download}<span>${missingCount > 0 ? `安装或修复推荐项（${missingCount}）` : recommended.length ? '推荐运行库已校验' : '等待校验'}</span>
-          </button>
-        </div>
-      </section>
-
-      <section class="card" id="runtime-list" aria-label="Runtime packages">
-        ${listHtml}
-      </section>
-    </div>`
+// Use a native popover for Escape, focus order and outside clicks. Position it
+// against the trigger without depending on CSS anchor support in the webview.
+function wireComponentMenus(): void {
+  for (const button of document.querySelectorAll<HTMLButtonElement>('.component-more')) {
+    const menu = button.popoverTargetElement as HTMLElement
+    menu.addEventListener('toggle', () => {
+      if (!menu.matches(':popover-open')) return
+      const canvas = el('canvas')
+      const close = () => { if (menu.isConnected) menu.hidePopover() }
+      canvas?.addEventListener('scroll', close, { once: true })
+      menu.addEventListener('beforetoggle', () => canvas?.removeEventListener('scroll', close), { once: true })
+      const rect = button.getBoundingClientRect()
+      const x = document.dir === 'rtl' ? rect.left : rect.right - menu.offsetWidth
+      menu.style.left = Math.max(4, Math.min(x, innerWidth - menu.offsetWidth - 4)) + 'px'
+      menu.style.top = (rect.bottom + menu.offsetHeight + 4 <= innerHeight
+        ? rect.bottom + 4 : Math.max(4, rect.top - menu.offsetHeight - 4)) + 'px'
+    })
+    menu.addEventListener('click', event => {
+      if ((event.target as Element).closest('button')) {
+        menu.hidePopover()
+        button.focus({ preventScroll: true })
+      }
+    })
+  }
 }
 
 function drawRuntimeProgress(): void {
@@ -4124,19 +4386,34 @@ function drawRuntimeProgress(): void {
  * CONSOLE VIEW
  * ============================================================================ */
 
-function filteredLogs(): StoredLogLine[] {
-  if (logFilter === 'all') return logLines
-  return logLines.filter(line => line.category === logFilter)
+const consoleFilters = [
+  ['all', 'All'], ['game', 'Game'], ['shaders', 'Shaders'], ['launcher', 'Launcher'], ['problems', 'Problems'],
+] as const
+
+function logLevel(line: StoredLogLine): 'error' | 'warn' | '' {
+  if (/\b(?:error|panic(?:ked)?|fatal|failed)\b|错误|失败/i.test(line.text)) return 'error'
+  if (/\bwarn(?:ing)?\b|警告/i.test(line.text)) return 'warn'
+  return ''
 }
 
-function logFilterCounts(): { all: number; game: number; shaders: number } {
-  let game = 0
-  let shaders = 0
-  for (const line of logLines) {
-    if (line.category === 'shaders') shaders++
-    else game++
+function filteredLogs(lines = logLines): StoredLogLine[] {
+  const query = logSearch.trim().toLowerCase()
+  if (!query && logFilter === 'all') return lines
+  return lines.filter(line => {
+    const category = line.source === 'launcher' ? 'launcher' : line.category
+    return (logFilter === 'all' || (logFilter === 'problems' ? !!logLevel(line) : category === logFilter))
+      && (!query || formatPlainLog(line).toLowerCase().includes(query))
+  })
+}
+
+const logCounts: Record<ConsoleFilter, number> = { all: 0, game: 0, shaders: 0, launcher: 0, problems: 0 }
+
+function countLogLines(lines: StoredLogLine[], change: 1 | -1): void {
+  logCounts.all += change * lines.length
+  for (const line of lines) {
+    logCounts[line.source === 'launcher' ? 'launcher' : line.category] += change
+    if (logLevel(line)) logCounts.problems += change
   }
-  return { all: logLines.length, game, shaders }
 }
 
 function formatPlainLog(line: StoredLogLine): string {
@@ -4147,6 +4424,7 @@ function createLogRowElement(line: StoredLogLine): HTMLDivElement {
   const row = document.createElement('div')
   row.className = 'log-row'
   row.dataset.source = line.source
+  row.dataset.level = logLevel(line)
 
   const time = document.createElement('span')
   time.className = 'log-time'
@@ -4165,13 +4443,11 @@ function createLogRowElement(line: StoredLogLine): HTMLDivElement {
 }
 
 function updateConsoleFilterCounts(): void {
-  const counts = logFilterCounts()
-  const cAll = el('log-count-all')
-  const cGame = el('log-count-game')
-  const cShaders = el('log-count-shaders')
-  if (cAll) cAll.textContent = String(counts.all)
-  if (cGame) cGame.textContent = String(counts.game)
-  if (cShaders) cShaders.textContent = String(counts.shaders)
+  const counts = logCounts
+  for (const [key] of consoleFilters) {
+    const counter = el('log-count-' + key)
+    if (counter) counter.textContent = String(counts[key])
+  }
   if (tab === 'Console') {
     const meta = el('topbar-meta')
     if (meta) meta.textContent = getTopbarSubtitle()
@@ -4179,34 +4455,31 @@ function updateConsoleFilterCounts(): void {
 }
 
 function renderConsole(): string {
-  const counts = logFilterCounts()
+  const counts = logCounts
+  const filters = consoleFilters.map(([key, label]) => `
+    <button type="button" class="btn sm ghost filter-pill" data-log-filter="${key}" aria-pressed="${logFilter === key}">
+      <span>${tx(label)}</span><span class="filter-pill-count" id="log-count-${key}">${counts[key]}</span>
+    </button>`).join('')
   return `
     <div class="console-shell">
       <div class="console-toolbar">
-        <div class="pill-bar" role="group" aria-label="Console output filter">
-          <button type="button" class="filter-pill" data-log-filter="all" aria-pressed="${logFilter === 'all'}">
-            <span>All</span><span class="filter-pill-count" id="log-count-all">${counts.all}</span>
-          </button>
-          <button type="button" class="filter-pill" data-log-filter="game" aria-pressed="${logFilter === 'game'}">
-            <span>Game</span><span class="filter-pill-count" id="log-count-game">${counts.game}</span>
-          </button>
-          <button type="button" class="filter-pill" data-log-filter="shaders" aria-pressed="${logFilter === 'shaders'}">
-            <span>Shaders</span><span class="filter-pill-count" id="log-count-shaders">${counts.shaders}</span>
-          </button>
-        </div>
-        <div class="console-actions">
-          <button type="button" class="filter-pill" id="toggle-autoscroll" data-action="toggle-autoscroll" aria-pressed="${autoScroll}">
-            <span>Auto-scroll</span>
-          </button>
-          <button type="button" class="btn sm" id="copy-logs-btn" data-action="copy-logs">${icons.copy}<span>Copy</span></button>
-          <button type="button" class="btn sm" data-action="clear-logs">Clear</button>
-          <button type="button" class="btn sm" data-action="export-log">导出日志</button>
-          <button type="button" class="btn sm" data-action="open-logs">${icons.folder}<span>Open Logs Folder</span></button>
-        </div>
+        <div class="pill-bar" role="group" aria-label="${tx('Log filter')}">${filters}</div>
+        <label class="search-wrap">
+          <span class="search-icon">${icons.search}</span>
+          <input class="input" type="search" id="log-search" value="${esc(logSearch)}"
+            placeholder="${tx('Filter lines…')}" aria-label="${tx('Filter log lines')}" autocomplete="off" spellcheck="false">
+        </label>
       </div>
       <div class="console-surface">
-        <div class="console-output" id="log-console" role="log" aria-label="${esc(t('Process output'))}" tabindex="0"></div>
-        <button type="button" class="btn sm primary jump-latest" id="jump-latest" data-action="jump-latest" hidden>Jump to latest</button>
+        <div class="console-output" id="log-console" role="log" aria-label="${tx('Process output')}" tabindex="0"></div>
+        <button type="button" class="btn sm primary jump-latest" id="jump-latest" data-action="jump-latest" hidden>${tx('Jump to latest')}</button>
+      </div>
+      <div class="console-actions log-footer">
+        <button type="button" class="btn sm filter-pill console-autoscroll" id="toggle-autoscroll" data-action="toggle-autoscroll" aria-pressed="${autoScroll}">${tx('Auto-scroll')}</button>
+        <button type="button" class="btn sm" id="copy-logs-btn" data-action="copy-logs">${icons.copy}${tx('Copy')}</button>
+        <button type="button" class="btn sm" id="clear-logs-btn" data-action="clear-logs">${tx('Clear')}</button>
+        <button type="button" class="btn sm" data-action="export-log">导出日志</button>
+        <button type="button" class="btn sm" data-action="open-logs">${icons.folder}${tx('Open Logs Folder')}</button>
       </div>
     </div>`
 }
@@ -4215,17 +4488,20 @@ function appendConsoleLines(lines: StoredLogLine[], reset = false): void {
   const output = el('log-console')
   if (!output) return
 
-  const matching = logFilter === 'all' ? lines : lines.filter(l => l.category === logFilter)
+  const matching = filteredLogs(lines)
 
   if (reset) {
     output.replaceChildren()
     if (!matching.length) {
-      output.innerHTML = `<div class="console-empty">No ${logFilter === 'all' ? '' : logFilter + ' '}output yet. Launch the game or prepare shaders to stream live logs.</div>`
+      output.innerHTML = `<div class="console-empty">${logLines.length ? tx('No lines match.') : tx('No logs yet. Start the game or prepare shaders.')}</div>`
       return
     }
   } else {
-    if (!matching.length) return
     const empty = output.querySelector('.console-empty')
+    if (!matching.length) {
+      if (empty) empty.textContent = t('No lines match.')
+      return
+    }
     if (empty) empty.remove()
   }
 
@@ -4401,7 +4677,12 @@ function renderPane(): void {
 
   canvas.classList.toggle('is-console', tab === 'Console')
   canvas.classList.toggle('is-multiplayer', tab === 'Multiplayer')
-  pane.setAttribute('aria-labelledby', 'tab-' + tab)
+  if (tab === 'Benchmark' && !vodkaAtLeast('v0.9.0')) tab = 'Setup'
+  canvas.dataset.screen = tab === 'Console' ? 'Logs' : primaryTab() === 'Setup' && tab !== 'Benchmark' ? 'System' : tab
+  canvas.dataset.sub = tab === 'Setup' ? 'Health' : tab
+  sectionTabs()
+  closeDropdown(pane)
+  pane.setAttribute('aria-labelledby', 'tab-' + primaryTab())
 
   switch (tab) {
     case 'Play':
@@ -4411,12 +4692,20 @@ function renderPane(): void {
     case 'Setup':
       pane.innerHTML = renderSetup() + toolCard('线路维护', [['heap','NVIDIA 着色器堆'],['defender','Defender 缓存白名单'],['relocate','重新定位兼容层'],['auto-path','恢复自动识别']]) + toolCard('中文启动器', [['docs','中文说明'],['about','关于与二维码']])
       break
+    case 'Saves':
+      pane.innerHTML = renderSaves()
+      break
+    case 'Benchmark':
+      pane.innerHTML = benchmarkPage.render()
+      benchmarkPage.mounted()
+      break
     case 'Settings':
       pane.innerHTML = renderSettings()
       drawSettingsTabContent()
       break
     case 'Runtimes':
       pane.innerHTML = renderRuntimes()
+      wireComponentMenus()
       drawRuntimeProgress()
       break
     case 'Mods':
@@ -4437,10 +4726,17 @@ function renderPane(): void {
       break
   }
 
+  syncDropdowns(pane)
   updateChrome()
+  positionMarks()
 }
 
 function wireConsoleScroll(): void {
+  const search = el<HTMLInputElement>('log-search')
+  search?.addEventListener('input', () => {
+    logSearch = search.value
+    appendConsoleLines(logLines, true)
+  })
   const output = el('log-console')
   if (!output) return
   output.addEventListener('scroll', () => {
@@ -4498,7 +4794,7 @@ async function refreshReady(): Promise<void> {
   } else if (tab === 'Play') {
     updateFactsBar()
     updateChrome()
-  } else if (tab === 'Settings' && (settingsTab === 'game' || settingsTab === 'advanced')) {
+  } else if (tab === 'Settings' && (settingsTab === 'game' || settingsTab === 'launcher' || settingsTab === 'advanced')) {
     drawSettingsTabContent()
     updateChrome()
   } else {
@@ -4608,7 +4904,7 @@ async function changePath(key: keyof Paths | 'mfgUnlocker', value: string): Prom
       values = {}
       await refreshSettings()
       if (previous) {
-        setNotice(`Data folder changed. Existing saves in "${previous}" were not moved — use PC Setup → Import Saves if you want to copy them here.`)
+        setNotice(`存档目录已更改。原存档仍在“${previous}”，可从“存档”页导入。`)
       }
     }
     if (key === 'bindings' || key === 'gameDir') {
@@ -4645,16 +4941,16 @@ async function pickPath(key: keyof Paths | 'mfgUnlocker'): Promise<void> {
   if (typeof chosen === 'string') await changePath(key, chosen)
 }
 
-async function launchProcess(kind: ProcessKind): Promise<void> {
-  if (modsBusy || trackBusy || isBusyProcess() || runtimeBusy) return
-  if (kind === 'play' && !ready) return
+async function launchProcess(kind: ProcessKind): Promise<boolean> {
+  if (modsBusy || trackBusy || isBusyProcess() || runtimeBusy) return false
+  if (kind === 'play' && !ready) return false
   starting = true
   resetLiveMetrics(kind)
   updateChrome()
   setNotice()
 
   try {
-    if (kind !== 'profile' && cacheEdit && !await cacheEdit.done) return
+    if (kind !== 'profile' && cacheEdit && !await cacheEdit.done) return false
     const previousFailure = bindingsFailure
     await flushSettingWrites()
     if (bindingsSaveTimer !== undefined) void persistBindings()
@@ -4687,7 +4983,7 @@ async function launchProcess(kind: ProcessKind): Promise<void> {
               await request('skip',{value:offer.stamp})
             } else {
               const update = await decide('线路有新版本','当前版本：' + current + '\n上游版本：' + offer.tag + '\n\n更新内容\n' + releaseDetails(offer.notes, offer.title),'更新并启动','使用已安装版本')
-              if (update === undefined) return
+              if (update === undefined) return false
               if (update) await trackCall('install',trackState.track)
               else await request('skip',{value:offer.stamp})
             }
@@ -4714,10 +5010,15 @@ async function launchProcess(kind: ProcessKind): Promise<void> {
         }
       }
     }
+    if (kind === 'play' && (!vodkaAtLeast('v0.9.0') || trackResolution() !== launchConfig.launch.resolution)) {
+      launchConfig = { ...launchConfig, launch: { ...launchConfig.launch, noLetterbox: false, resolution: trackResolution() } }
+    }
     await invoke<void>('start_process', { config: launchConfig, kind, changes: {}, track: kind === 'profile' ? 'vodka' : trackState.track })
+    return true
   } catch (error) {
     telemetry.startedAt = null
     setNotice(error, true)
+    return false
   } finally {
     starting = false
     updateChrome()
@@ -4756,7 +5057,7 @@ async function refreshRuntimes(rerender = true): Promise<void> {
       else if (tab === 'Play') {
         updateQuickGraphics()
         updateFactsBar()
-      } else if (tab === 'Settings' && settingsTab === 'upscaling') {
+      } else if (tab === 'Settings' && (settingsTab === 'graphics' || settingsTab === 'upscaling')) {
         drawSettingsTabContent()
         updateChrome()
       } else {
@@ -4888,12 +5189,17 @@ function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean 
     applyConsoleProfile(value)
     return
   }
+  const before = key === 'dlssInt8' && vodkaAtLeast('v0.9.0') ? selectedFrameGenProvider() : undefined
   Object.assign(config.launch, { [key]: value })
+  if (before) {
+    const after = selectedFrameGenProvider()
+    if (before !== after && after !== 'none') config.launch.useMfgUnlocker = after === 'unlocker'
+  }
   if (key === 'console') clampLegacyNative()
   const field = launchFields.find(f => f.key === key)
   const label = key === 'resolution' ? 'Resolution' : field?.label ?? key
   const valStr = typeof value === 'boolean' ? (value ? 'On' : 'Off') : value == null ? 'Default' : formatChoiceLabel(String(value))
-  void saveConfig(`${label}: ${valStr}`).catch(() => undefined)
+  void saveConfig([t(label), t(valStr)].join(' · ')).catch(() => undefined)
   refreshSettingsViewPreservingFocus()
 }
 
@@ -4958,6 +5264,7 @@ async function resetActiveSettingsTab(): Promise<void> {
   const resetKeys = (keys: string[]) => {
     let launchChanged = false
     for (const key of keys) {
+      if (!supportsField(key)) continue
       if (key === 'resolution') {
         config.launch.resolution = boot.defaultLaunch.resolution
         launchChanged = true
@@ -4977,7 +5284,10 @@ async function resetActiveSettingsTab(): Promise<void> {
 
   let launchChanged = false
   let tabLabel = ''
-  if (settingsTab === 'graphics') {
+  if (selectedVodka()) {
+    tabLabel = t(categories.find(category => category.id === settingsTab)?.label ?? '')
+    launchChanged = resetKeys(sectionGroups(settingsTab).flatMap(([, keys]) => keys))
+  } else if (settingsTab === 'graphics') {
     tabLabel = 'Graphics'
     launchChanged = resetKeys(usingForeignSettings() ? foreignKeys('graphics') : [...graphicsTabFields, ...postfxFields, ...worldFields])
   } else if (settingsTab === 'upscaling') {
@@ -5012,16 +5322,48 @@ let saveSources: SaveSource[] | null = null
 let savesExtra: string | null = null
 let saveSourceRequest = 0
 
+let backupNames: string[] | null = null
+let savesLoadError = ''
+let backupLoadError = ''
+
+function validBackupName(name: string): boolean {
+  return /^(?:auto-before-restore-)?\d{10,}(?:-\d+)?$/.test(name)
+}
+
+function backupStamp(name: string): number {
+  return Number(name.replace(/^auto-before-restore-/, '').split('-')[0])
+}
+
+function saveDate(stamp: number): string {
+  return stamp ? new Date(stamp * 1000).toLocaleString() : t('unknown date')
+}
+
+function saveChangesBlocked(): boolean {
+  return !!setupBusy || trackBusy || starting || isBusyProcess() || runtimeBusy || updateInstalling || benchmarkActive
+}
+
 async function refreshSaveSources(): Promise<void> {
   const request = ++saveSourceRequest
   const dataDir = config.paths.dataDir
   const extra = savesExtra
-  const sources = dataDir ? await invoke<SaveSource[]>('find_saves', { dataDir, extra }) : []
-  if (request !== saveSourceRequest || dataDir !== config.paths.dataDir) return
-  saveSources = sources
-  if (extra && !sources.some(source => source.chosen)) {
-    setNotice('所选文件夹中没有可导入的剧情存档，或它与当前存档目录相同。', true)
-  }
+  if (!dataDir) return
+  const current = () => request === saveSourceRequest && dataDir === config.paths.dataDir
+  const redraw = () => { if (current() && tab === 'Saves') renderPane() }
+  saveSources = backupNames = null
+  backupLoadError = savesLoadError = ''
+  redraw()
+  await Promise.all([
+    invoke<string[]>('list_save_backups').then(names => {
+      if (current()) backupNames = names.filter(validBackupName).sort((a,b) => backupStamp(b) - backupStamp(a) || b.localeCompare(a, undefined, { numeric: true }))
+    }, error => { if (current()) backupLoadError = String(error) }).then(redraw),
+    invoke<SaveSource[]>('find_saves', { dataDir, extra }).then(sources => {
+      if (!current()) return
+      saveSources = sources.filter(source => source.dataDir !== dataDir)
+      if (extra && !saveSources.some(source => source.chosen) && tab === 'Saves') {
+        setNotice('所选文件夹中没有可导入的剧情存档，或它与当前存档目录相同。', true)
+      }
+    }, error => { if (current()) savesLoadError = String(error) }).then(redraw),
+  ])
 }
 
 /** Mirrors `pcsetup::recommended_preset` (Rust): console and texture detail by VRAM. */
@@ -5038,14 +5380,11 @@ async function refreshSetup(): Promise<void> {
   setupLoading = true
   if (tab === 'Setup') renderPane()
   try {
-    const [checks] = await Promise.all([
-      invoke<SetupCheck[]>('pc_checks', {
-        config,
-        console: config.launch.console,
-        texture: settingValue('texture_detail'),
-      }),
-      refreshSaveSources(),
-    ])
+    const checks = await invoke<SetupCheck[]>('pc_checks', {
+      config,
+      console: config.launch.console,
+      texture: settingValue('texture_detail'),
+    })
     setupChecks = checks
   } catch (error) {
     setNotice(error, true)
@@ -5127,7 +5466,7 @@ function renderSetupRow(check: SetupCheck): string {
       <div class="runtime-actions">
         ${
           check.fix
-            ? `<button type="button" class="btn sm ${check.status === 'bad' ? 'primary' : ''}" data-action="setup-fix" data-fix="${esc(check.id)}"${busy || setupBusy ? ' disabled' : ''} title="${esc(flags)}">
+            ? `<button type="button" class="btn sm ${check.status === 'bad' ? 'primary' : ''}" data-action="setup-fix" data-fix="${esc(check.id)}"${busy || setupBusy || setupLoading || runtimeBusy || isBusyProcess() || updateInstalling ? ' disabled' : ''} title="${esc(flags)}">
                 ${busy ? icons.refresh : icons.check}<span>${esc(busy ? 'Applying…' : check.fix)}</span>
               </button>`
             : ''
@@ -5138,76 +5477,122 @@ function renderSetupRow(check: SetupCheck): string {
 }
 
 function renderSaves(): string {
-  if (!config.paths.dataDir) return ''
-  const list = saveSources ?? []
-  const rows = list.length
-    ? list
-        .map(src => {
-          const when = src.newest ? new Date(src.newest * 1000).toLocaleString() : 'unknown date'
-          return `
-            <article class="runtime-row">
-              <div class="runtime-info">
-                <div class="runtime-title-line">
-                  <span class="dot ok"></span>
-                  <h2 class="runtime-title">${esc(src.label)}</h2>
-                  <span class="runtime-tag">${src.slots} save${src.slots === 1 ? '' : 's'}</span>
-                </div>
-                <p class="runtime-detail">${esc(src.dataDir)} · newest ${esc(when)}</p>
-                ${setupResults['saves:' + src.dataDir] ? `<p class="runtime-files-note">${esc(setupResults['saves:' + src.dataDir])}</p>` : ''}
-              </div>
-              <div class="runtime-actions">
-                <button type="button" class="btn sm primary" data-action="saves-import" data-source="${esc(src.dataDir)}" data-destination="${esc(config.paths.dataDir)}"${setupBusy ? ' disabled' : ''}>
-                  ${icons.download}<span>Import saves</span>
-                </button>
-              </div>
-            </article>`
-        })
-        .join('')
-    : `<div class="empty-state">${saveSources === null ? 'Looking for LarpCity saves…' : 'No LarpCity saves found automatically. Pick the LarpCity folder (the one with larp.exe or its data folder).'}</div>`
-  return `
-    <section class="runtimes-header-bar">
-      <div class="runtimes-summary">
-        <div class="runtimes-summary-top">
-          <span class="card-title">Coming from LarpCity?</span>
+  const dataDir = config.paths.dataDir
+  if (!dataDir) return `<button type="button" class="btn" data-action="gbt-save">${tx('Choose data folder')}</button>`
+  const disabled = saveChangesBlocked() ? ' disabled' : ''
+  const destination = `data-destination="${esc(dataDir)}"`
+  const backups = (backupNames ?? []).map(name => `
+    <article class="runtime-row" data-backup-row="${esc(name)}">
+      <div class="runtime-info">
+        <h3 class="runtime-title">${tx(name.startsWith('auto-before-restore-') ? 'Before restore' : 'Manual backup')}</h3>
+        <p class="runtime-detail" title="${esc(name)}">${esc(saveDate(backupStamp(name)))}</p>
+      </div>
+      <div class="runtime-actions">
+        <button type="button" class="btn ghost" data-action="gbt-save-restore" data-backup="${esc(name)}" ${destination}${disabled}>${tx('Restore backup')}</button>
+      </div>
+    </article>`).join('')
+  const sources = (saveSources ?? []).map((src, index) => {
+    const result = setupResults['saves:' + JSON.stringify([dataDir, src.dataDir])]
+    return `<article class="runtime-row">
+      <div class="runtime-info">
+        <h3 class="runtime-title">${tx(src.label)}</h3>
+        <p class="runtime-detail">${src.slots === 1 ? tx('1 save slot') : tx('{0} save slots', src.slots)}</p>
+        <bdi dir="ltr" class="runtime-detail save-path">${esc(src.dataDir)}</bdi>
+        <p class="runtime-detail">${tx('Newest save {0}', saveDate(src.newest))}</p>
+        ${result ? `<p class="runtime-files-note">${esc(result)}</p>` : ''}
+      </div>
+      <div class="runtime-actions">
+        <button type="button" class="btn sm primary" id="save-source-${index}" data-action="saves-import" data-source="${esc(src.dataDir)}" ${destination}${disabled}>${icons.download}${tx('Import…')}</button>
+      </div>
+    </article>`
+  }).join('')
+  return `<div class="runtimes-stack saves-page">
+    <section class="save-current" aria-labelledby="saves-heading">
+      <div class="page-head">
+        <div><h1 id="saves-heading" tabindex="-1">${tx('Current saves')}</h1>
+          <bdi dir="ltr" class="runtime-detail save-path">${esc(dataDir)}</bdi>
         </div>
-        <div class="runtimes-dir"><span class="runtimes-dir-text">Bring your story saves over. Your current VODKA saves are backed up first, never deleted.</span></div>
+        <div class="runtime-actions">
+          <button type="button" class="btn ghost" data-action="gbt-save"${disabled}>更改共用存档目录</button>
+          <button type="button" class="btn" data-action="saves-refresh"${disabled}>${icons.refresh}${tx('Refresh')}</button>
+          <button type="button" class="btn primary" id="saves-backup" data-action="gbt-save-backup" ${destination}${disabled}>${tx('Back up now')}</button>
+        </div>
       </div>
-      <div class="runtimes-top-actions">
-        <button type="button" class="btn sm" data-action="saves-browse">${icons.folder}<span>Pick folder</span></button>
-      </div>
+      ${setupBusy ? `<p role="status" class="runtime-detail">正在处理存档…</p>` : ''}
     </section>
-    <section class="card" aria-label="LarpCity saves">${rows}</section>`
+    <div class="page-cols">
+      <section class="page-main" aria-labelledby="save-backups-heading">
+        <div class="card-head"><h2 class="card-title" id="save-backups-heading">${tx('Backups')}</h2></div>
+        <p class="runtime-detail">恢复前会自动备份当前存档。仅恢复游戏存档，不改设置和其他文件。</p>
+        ${backups || `<p class="save-empty">${backupLoadError ? esc(backupLoadError) : backupNames ? tx('No backups yet.') : tx('Loading backups…')}</p>`}
+      </section>
+      <section class="side-card" aria-labelledby="save-source-heading">
+        <h2 id="save-source-heading">${tx('Import from another install')}</h2>
+        <p>${tx('Your current saves are backed up first.')}</p>
+        ${sources || `<p>${savesLoadError ? esc(savesLoadError) : saveSources === null ? tx('Looking for saves…') : tx('No other saves found. Pick a folder to search another location.')}</p>`}
+        <button type="button" class="btn" id="saves-browse" data-action="saves-browse"${disabled}>${icons.folder}${tx('Pick folder')}</button>
+      </section>
+    </div>
+  </div>`
+}
+
+let passedChecksOpen = false
+
+function renderHardware(): string {
+  const hw = hardware
+  const unknown = t('Not reported')
+  const driver = setupChecks.find(check => check.id === 'driver')
+  // Older backends expose only the NVIDIA setup check with its recommendation.
+  const version = hw?.driverVersion || driver?.detail.match(/^Version (\d+(?:\.\d+)*)\.(?: |$)/)?.[1]
+  const facts = [
+    [t('Graphics'), compactGpuName(hw?.gpu)],
+    [t('VRAM'), hw?.vramBytes ? t('{0} GB', Math.round(hw.vramBytes / 2 ** 30)) : unknown],
+    [t('Driver'), version || (driver?.detail ? t(driver.detail) : setupLoading ? t('Checking…') : t('Not reported'))],
+    [t('CPU'), hw?.logicalCores ? t('{0} threads', hw.logicalCores) : unknown],
+    [t('OS'), hw?.os || unknown],
+  ]
+  return `<dl class="system-hardware">${facts.map(([label, value]) =>
+    `<div><dt>${esc(label)}</dt><dd><bdi>${esc(value)}</bdi></dd></div>`).join('')}</dl>`
 }
 
 function renderSetup(): string {
-  const problems = setupChecks.filter(c => c.status === 'bad' || c.status === 'warn')
+  const passed = setupChecks.filter(c => c.status === 'ok')
+  const remaining = ['bad', 'warn', 'info'].flatMap(status => setupChecks.filter(c => c.status === status))
+  const problems = remaining.filter(c => c.status !== 'info').length
   const fixable = setupChecks.filter(c => c.fix && c.id !== 'gpu' && c.id !== 'driver')
-  const needsAdmin = fixable.some(c => c.admin)
-  const list = setupChecks.length
-    ? setupChecks.map(renderSetupRow).join('')
-    : `<div class="empty-state">${setupLoading ? 'Checking your PC…' : 'Press Recheck to check your PC.'}</div>`
+  const locked = setupBusy || setupLoading || runtimeBusy || isBusyProcess() || updateInstalling
   return `
-    <div class="runtimes-stack">
-      <section class="runtimes-header-bar">
-        <div class="runtimes-summary">
-          <div class="runtimes-summary-top">
-            <span class="card-title">PC Setup</span>
-            <span class="readiness-pill">
-              <span class="dot ${problems.length ? 'warn' : setupChecks.length ? 'ok' : 'hollow'}"></span>
-              <span>${setupLoading ? 'Checking…' : problems.length ? `${problems.length} to look at` : setupChecks.length ? 'All good' : 'Not checked'}</span>
-            </span>
+    <div class="runtimes-stack system-page">
+      <div class="page-head">
+        <div><h1 id="health-title">${tx('PC Setup')}</h1>
+          <p id="health-note" role="status">${setupLoading ? tx('Checking…') : problems ? tx('{0} to look at', problems) : setupChecks.length ? tx('All good') : tx('Not checked')}</p>
+        </div>
+        <button type="button" class="btn" id="setup-recheck" data-action="setup-recheck"${locked ? ' disabled' : ''}>${icons.refresh}${tx('Recheck all')}</button>
+      </div>
+      ${renderHardware()}
+      <div class="page-cols">
+        <section class="page-main" aria-labelledby="recommendations-heading">
+          <div class="card-head">
+            <h2 class="card-title" id="recommendations-heading">${tx('PC recommendations')}</h2>
+            ${fixable.length ? `<button type="button" class="btn sm" id="setup-apply-all" data-action="setup-apply-all"${locked ? ' disabled' : ''}>
+              ${icons.check}${tx('Apply all recommended ({0})', fixable.length)}</button>` : ''}
           </div>
-          <div class="runtimes-dir"><span class="runtimes-dir-text">${needsAdmin ? 'Some fixes ask for administrator approval once. ' : ''}Nothing changes until you press a button.</span></div>
-        </div>
-        <div class="runtimes-top-actions">
-          <button type="button" class="btn sm" data-action="setup-recheck"${setupLoading ? ' disabled' : ''}>${icons.refresh}<span>Recheck</span></button>
-          <button type="button" class="btn primary" data-action="setup-apply-all"${!fixable.length || setupBusy || setupLoading ? ' disabled' : ''}>
-            ${icons.check}<span>${fixable.length ? `Apply all recommended (${fixable.length})` : 'Nothing to fix'}</span>
-          </button>
-        </div>
-      </section>
-      <section class="card" aria-label="PC checks">${list}</section>
-      ${renderSaves()}
+          ${remaining.map(renderSetupRow).join('')}
+          ${!setupChecks.length && !setupLoading ? `<p class="runtime-detail">${tx('No PC checks available.')}</p>` : ''}
+          ${passed.length ? `<details id="passed-checks"${passedChecksOpen ? ' open' : ''}>
+            <summary>${icons.check}${passed.length === 1 ? tx('1 check passed') : tx('{0} checks passed', passed.length)}
+              <span class="checks-show">${tx('Show')}</span><span class="checks-hide">${tx('Hide')}</span>
+            </summary>
+            ${passed.map(renderSetupRow).join('')}
+          </details>` : ''}
+        </section>
+        <aside class="side-card">
+          <h2>${tx('Need help?')}</h2>
+          <p>${tx('Nothing changes until you press a button.')}</p>
+          <button type="button" class="btn" data-tab="Console">${tx('Logs')}</button>
+          <button type="button" class="btn ghost" data-action="open-logs">${icons.folder}${tx('Open Logs Folder')}</button>
+        </aside>
+      </div>
     </div>`
 }
 
@@ -5226,8 +5611,9 @@ function selectTab(next: Tab, focus = false): void {
     if (tab === 'Mods') void refreshMods()
     if (tab === 'Trainers') void refreshTrainers()
     if (tab === 'Setup') void refreshSetup()
+    if (tab === 'Saves') void refreshSaveSources().then(() => { if (tab === 'Saves') renderPane() }).catch(e => setNotice(e, true))
   }
-  if (focus) el('tab-' + next)?.focus()
+  if (focus) el('tab-' + primaryTab())?.focus()
 }
 
 /* ============================================================================
@@ -5235,7 +5621,8 @@ function selectTab(next: Tab, focus = false): void {
  * ============================================================================ */
 
 async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<void> {
-  if (name.startsWith('gbt-')) return trackAction(name)
+  if (name.startsWith('profile-')) return runProfileAction(name)
+  if (name.startsWith('gbt-') && name !== 'gbt-save-backup' && name !== 'gbt-save-restore') return trackAction(name)
   switch (name) {
     case 'open-cache': {
       const input = el<HTMLInputElement>('path-cacheDir')
@@ -5291,46 +5678,44 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       settingsTab = 'graphics'
       selectTab('Settings')
       break
-    case 'gbt-save-backup': {
-      if (!config.paths.dataDir) {
-        setNotice('还没有选择存档目录。', true)
-        break
-      }
-      try {
-        const result = await invoke<string>('backup_saves', { dataDir: config.paths.dataDir })
-        const [path, bytes] = result.split('|')
-        setNotice('已备份存档：' + path + (bytes ? '（' + Math.round(Number(bytes) / 1024) + ' KB）' : ''))
-      } catch (error) {
-        setNotice(error, true)
-      }
+    case 'saves-refresh':
+      await refreshSaveSources()
       break
-    }
+    case 'gbt-save-backup':
     case 'gbt-save-restore': {
-      if (!config.paths.dataDir) {
-        setNotice('还没有选择存档目录。', true)
-        break
+      if (saveChangesBlocked()) return
+      const dataDir = config.paths.dataDir
+      if (!dataDir) { setNotice('还没有选择存档目录。', true); return }
+      if (triggerBtn?.dataset.destination && triggerBtn.dataset.destination !== dataDir) return
+      const restore = name === 'gbt-save-restore'
+      const activeTab = tab
+      let backup = triggerBtn?.dataset.backup
+      if (restore) {
+        const names = (await invoke<string[]>('list_save_backups')).filter(validBackupName)
+        backup ??= names.filter(item => !item.startsWith('auto-')).sort((a,b) => a.localeCompare(b, undefined, { numeric: true })).pop()
+        if (!backup || !names.includes(backup)) { setNotice('没有找到可恢复的存档备份。', true); return }
+        if (!await decide('恢复存档备份', '备份：' + backup + '\n目标：' + dataDir +
+          '\n\n恢复前会自动备份当前存档。仅恢复游戏存档，不改设置和其他文件。', '恢复备份', '取消')) return
       }
+      if (activeTab !== tab || dataDir !== config.paths.dataDir || saveChangesBlocked()) return
+      setupBusy = name
+      trackBusy = true
+      updateChrome()
       try {
-        const names = await invoke<string[]>('list_save_backups')
-        const backup = names
-          .filter(item => !item.startsWith('auto-before-restore'))
-          .sort()
-          .pop()
-        if (!backup) {
-          setNotice('还没有可恢复的存档备份。', true)
-          break
+        if (restore) {
+          await invoke<string>('restore_saves', { dataDir, name: backup })
+          setNotice('已恢复存档备份：' + backup)
+        } else {
+          const result = await invoke<string>('backup_saves', { dataDir })
+          const [path, bytes] = result.split('|')
+          setNotice('已备份存档：' + path + (bytes ? '（' + Math.round(Number(bytes) / 1024) + ' KB）' : ''))
         }
-        const accept = await decide(
-          '恢复存档备份',
-          '将用下面的备份恢复当前存档目录：\n' + backup + '\n\n恢复前会自动备份当前存档。',
-          '恢复备份',
-          '取消',
-        )
-        if (!accept) break
-        await invoke<string>('restore_saves', { dataDir: config.paths.dataDir, name: backup })
-        setNotice('已恢复存档备份：' + backup)
-      } catch (error) {
-        setNotice(error, true)
+        if (tab === 'Saves') await refreshSaveSources()
+      } finally {
+        setupBusy = null
+        trackBusy = false
+        if (tab === 'Saves') renderPane()
+        else updateChrome()
       }
       break
     }
@@ -5344,6 +5729,10 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     }
     case 'hero-play':
+    case 'prepare-play':
+      playAfterShaders = true
+      if (!await launchProcess('shaders')) playAfterShaders = false
+      break
     case 'topbar-launch':
       if (process?.active) await stopProcess()
       else await launchProcess('play')
@@ -5394,9 +5783,18 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       }
       break
     }
+    case 'toggle-vram':
+      vramOpen = !vramOpen
+      drawVramCard()
+      el('vram-toggle')?.focus({ preventScroll: true })
+      break
+    case 'changed-filter':
+      changedOnly = !changedOnly
+      drawSettingsTabContent()
+      break
     case 'clear-search': {
-      search = ''
-      const inp = el<HTMLInputElement>('setting-search')
+      globalSearch = ''
+      const inp = el<HTMLInputElement>('settings-global-search')
       if (inp) {
         inp.value = ''
         inp.focus()
@@ -5414,6 +5812,10 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       await undoVramTrim()
       break
     case 'install-dlss-fg': {
+      if (vodkaAtLeast('v0.9.0')) {
+        await installRuntimeIds(selectedRuntimes().pending.map(pkg => pkg.id).filter(id => ['streamline', 'mfg', 'dlss-int8'].includes(id)))
+        break
+      }
       const stack = dlssFgStackState()
       const toInstall = stack.missingIds.length ? stack.missingIds : ['streamline', 'mfg']
       await installRuntimeIds(toInstall)
@@ -5492,6 +5894,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     }
     case 'clear-logs':
+      countLogLines(logLines, -1)
       logLines = []
       updateConsoleFilterCounts()
       appendConsoleLines([], true)
@@ -5533,17 +5936,19 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'saves-import': {
       const source = triggerBtn?.dataset.source ?? ''
       const destination = triggerBtn?.dataset.destination ?? ''
-      if (source && destination && destination === config.paths.dataDir && !setupBusy) {
+      if (source && destination && destination === config.paths.dataDir && !saveChangesBlocked()) {
         if (!await decide('导入剧情存档', '来源：' + source + '\n目标：' + destination + '\n导入前会备份目标目录中的现有存档。', '备份并导入', '取消')) return
-        if (destination !== config.paths.dataDir || setupBusy) return
+        if (tab !== 'Saves' || destination !== config.paths.dataDir || saveChangesBlocked()) return
         setupBusy = 'saves'
+        trackBusy = true
         renderPane()
         try {
-          setupResults['saves:' + source] = await invoke<string>('import_saves', { source, dataDir: destination })
+          setupResults['saves:' + JSON.stringify([destination, source])] = await invoke<string>('import_saves', { source, dataDir: destination })
         } catch (error) {
-          setupResults['saves:' + source] = String(error)
+          setupResults['saves:' + JSON.stringify([destination, source])] = String(error)
         } finally {
           setupBusy = null
+          trackBusy = false
           renderPane()
         }
       }
@@ -5700,6 +6105,41 @@ async function installUpdate(): Promise<void> {
  * ============================================================================ */
 
 function wireEvents(): void {
+  bindProfiles(app)
+  el('launch-menu')!.addEventListener('click', event => {
+    if ((event.target as Element).closest('button')) el('launch-menu')?.hidePopover()
+  })
+  el<HTMLInputElement>('play-after')!.onchange = event => { playAfterShaders = (event.target as HTMLInputElement).checked }
+  document.addEventListener('toggle', event => {
+    if (event.target instanceof HTMLDetailsElement && event.target.id === 'passed-checks' && event.target.isConnected) {
+      passedChecksOpen = event.target.open
+    }
+  }, true)
+  installDropdowns(app, () => !!capturingBind || !!capturingUnified)
+  const focusSetting = (event: Event) => {
+    if (tab !== 'Settings') return
+    const target = event.target as Element
+    const art = target.closest<HTMLElement>('.look')
+    if (art) showPresetInfo(art.dataset.profile)
+    const row = target.closest<HTMLElement>('#settings-content .setting-row')
+    if (row && !row.classList.contains('focused')) selector.showRow(row)
+  }
+  app.addEventListener('focusin', focusSetting)
+  app.addEventListener('pointerover', focusSetting)
+  app.addEventListener('keydown', event => {
+    if (event.defaultPrevented || tab !== 'Settings' || capturingBind || capturingUnified) return
+    const target = event.target as HTMLElement
+    const presets = target.closest('.looks')
+    const tabs = target.closest('.tab-track')
+    if ((presets || tabs) && ['ArrowLeft','ArrowRight'].includes(event.key)) {
+      const items = [...(presets || tabs)!.querySelectorAll<HTMLButtonElement>('button:enabled')]
+      const i = items.indexOf(target as HTMLButtonElement)
+      const next = items[(i + (event.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length]
+      next?.focus()
+      if (tabs) next?.click()
+      event.preventDefault()
+    } else if (target.closest('#settings-content, .looks')) selector.rowShortcut(event)
+  })
   app.addEventListener('click', async event => {
     const target = event.target as HTMLElement
 
@@ -5716,6 +6156,7 @@ function wireEvents(): void {
         writeUiScale(button.dataset.uiScale)
         for (const b of document.querySelectorAll<HTMLButtonElement>('[data-ui-scale]')) {
           b.setAttribute('aria-pressed', String(b.dataset.uiScale === button.dataset.uiScale))
+          b.setAttribute('aria-checked', String(b.dataset.uiScale === button.dataset.uiScale))
         }
         await applyUiScale()
         return
@@ -5780,7 +6221,9 @@ function wireEvents(): void {
       } else if (button.dataset.jumpSettings) {
         capturingBind = null
         capturingUnified = null
-        settingsTab = button.dataset.jumpSettings as SettingsTab
+        globalSearch = ''
+        changedOnly = false
+        settingsTab = button.dataset.jumpSettings === 'game' && selectedVodka() ? 'launcher' : button.dataset.jumpSettings as SettingsTab
         selectTab('Settings')
       } else if (button.dataset.tab) {
         capturingBind = null
@@ -5789,6 +6232,8 @@ function wireEvents(): void {
       } else if (button.dataset.settingsTab) {
         capturingBind = null
         capturingUnified = null
+        globalSearch = ''
+        changedOnly = false
         settingsTab = button.dataset.settingsTab as SettingsTab
         drawSettingsTabContent()
         const canvas = el('canvas')
@@ -5805,6 +6250,23 @@ function wireEvents(): void {
         await runRuntimeAction(button.dataset.runtime, button.dataset.package)
       } else if (button.dataset.openRuntimeFolder !== undefined) {
         await openRuntimeFolderDialog(button.dataset.openRuntimeFolder)
+      } else if (button.dataset.step && button.closest('.setting-row')) {
+        selector.stepRow(button.closest<HTMLElement>('.setting-row')!, Number(button.dataset.step))
+      } else if (button.dataset.rowReset !== undefined) {
+        document.querySelector<HTMLButtonElement>('.setting-row.focused .revert-btn')?.click()
+      } else if (button.dataset.use) {
+        const key = button.dataset.use
+        vramOpen = false
+        const owner = activeCategories().find(({id}) => sectionGroups(id).some(([, keys]) => keys.includes(key)))
+        if (owner) {
+          globalSearch = ''
+          changedOnly = false
+          settingsTab = owner.id
+          drawSettingsTabContent()
+          const row = el('row-' + key)
+          row?.focus({ preventScroll: true })
+          row?.scrollIntoView({ block: 'center' })
+        }
       } else if (button.dataset.qualityPreset) {
         applyQualityPreset(button.dataset.qualityPreset)
       } else if (button.dataset.presetUndo !== undefined) {
@@ -5832,7 +6294,7 @@ function wireEvents(): void {
           setLaunchOptionValue(key as keyof LaunchOptions, defVal)
         }
       } else if (button.dataset.logFilter) {
-        logFilter = button.dataset.logFilter as LogFilter
+        logFilter = button.dataset.logFilter as ConsoleFilter
         for (const b of document.querySelectorAll<HTMLButtonElement>('[data-log-filter]')) {
           b.setAttribute('aria-pressed', String(b.dataset.logFilter === logFilter))
         }
@@ -5860,7 +6322,9 @@ function wireEvents(): void {
       updateUnifiedRow(target.dataset.unifiedBool, target.checked ? '1' : '0')
       return
     }
-    if (target.id === 'gbt-track') {
+    if (target.dataset.slider) {
+      refreshSettingsViewPreservingFocus()
+    } else if (target.id === 'gbt-track') {
       void trackAction('gbt-select', target.value)
     } else if (target instanceof HTMLInputElement && target.dataset.mod) {
       const change = JSON.parse(decodeURIComponent(target.dataset.mod)) as ModChange
@@ -5881,9 +6345,17 @@ function wireEvents(): void {
       void saveConfig(t('Launcher Language')).catch(() => undefined)
     } else if (target.dataset.path) {
       void changePath(target.dataset.path as keyof Paths | 'mfgUnlocker', target.value.trim())
+    } else if (target instanceof HTMLInputElement && target.dataset.titleSwitch) {
+      const key = target.dataset.titleSwitch
+      const off = titleSwitchOff[key]
+      if (!off || !selectedVodka()) return
+      saveTitleSetting(key, target.checked ? 'on' : off)
+      refreshSettingsViewPreservingFocus()
     } else if (target.dataset.setting) {
       saveTitleSetting(target.dataset.setting, target.value)
       refreshSettingsViewPreservingFocus()
+    } else if (target.dataset.option === 'aspectRatio' && vodkaAtLeast('v0.9.0')) {
+      setLaunchOptionValue('resolution', resolutionForAspect(target.value, config.launch, trackResolutionChoices(), hardware))
     } else if (target.dataset.option) {
       handleLaunchInput(target, target.dataset.option as keyof LaunchOptions)
     } else if (target.dataset.kbBool && bindingsState) {
@@ -5893,6 +6365,8 @@ function wireEvents(): void {
         | 'menuMouse'
         | 'keyboardDriving'
         | 'nativeActions'
+        | 'aircraftBumperYaw'
+        | 'aircraftTenkeyless'
         | 'wheelWeaponSwitch'
       bindingsState[key] = (target as HTMLInputElement).checked
       void persistBindings('Saved')
@@ -5933,24 +6407,18 @@ function wireEvents(): void {
       }
       return
     }
-    if (target.id === 'setting-search') {
-      if (!search.trim()) untestedOpen = !!el<HTMLDetailsElement>('advanced-disclosure')?.open
-      search = target.value
-      const caret = target.selectionStart
-      drawSettingsTabContent()
-      const nextInp = el<HTMLInputElement>('setting-search')
-      if (nextInp) {
-        nextInp.focus()
-        if (caret != null) nextInp.setSelectionRange(caret, caret)
-      }
-    } else if (target.dataset.slider) {
+    if (target.dataset.slider) {
       const key = target.dataset.slider
       const idx = Number.parseInt(target.value, 10)
       if (key === 'upscaler_sharpening') {
         const steps = ['off', '0.1', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7', '0.8', '0.9', '1']
         saveTitleSetting(key, steps[idx] ?? 'default', undefined, 180)
         syncSliderInPlace(key)
-      } else if (key === 'first_person_fov') {
+      } else if (percentageKeys.has(key)) {
+        const choice = definitions.get(key)?.choices[idx]
+        if (choice) saveTitleSetting(key, choice, undefined, 180)
+        syncSliderInPlace(key)
+      } else if (key === 'first_person_fov' || hdrSliderFields.includes(key)) {
         saveTitleSetting(key, fovSetting(definitions.get(key)?.choices ?? [], idx), undefined, 180)
         syncSliderInPlace(key)
       } else if (key === 'gamma') {
@@ -5974,29 +6442,6 @@ function wireEvents(): void {
       const key = target.dataset.swatchPicker
       const isCore = CORE_TOKEN_KEYS.includes(key as (typeof CORE_TOKEN_KEYS)[number])
       applyTokenColorChange(key, target.value, isCore)
-    } else if (target.dataset.kbBool && bindingsState) {
-      const key = target.dataset.kbBool as
-        | 'nativeAim'
-        | 'invertY'
-        | 'menuMouse'
-        | 'keyboardDriving'
-        | 'nativeActions'
-        | 'wheelWeaponSwitch'
-      bindingsState[key] = (target as HTMLInputElement).checked
-      void persistBindings('Saved')
-    } else if (target.dataset.kbNum && bindingsState) {
-      const key = target.dataset.kbNum as 'aimSensitivity' | 'sensitivity'
-      const parsed = Number.parseFloat(target.value)
-      if (Number.isFinite(parsed) && parsed > 0) {
-        bindingsState[key] =
-          key === 'aimSensitivity'
-            ? Math.min(0.05, Math.max(0.00005, parsed))
-            : Math.min(5, Math.max(0.005, parsed))
-        drawSettingsTabContent()
-        void persistBindings('Sensitivity saved')
-      } else {
-        target.value = String(bindingsState[key])
-      }
     } else if (target.dataset.swatchHex) {
       const key = target.dataset.swatchHex
       if (isValidHex(target.value)) {
@@ -6014,8 +6459,6 @@ function wireEvents(): void {
       const target = event.target as HTMLElement
       if (target.id === 'palette-tokens-disclosure') {
         tokensOpen = (target as HTMLDetailsElement).open
-      } else if (target.id === 'advanced-disclosure') {
-        untestedOpen = (target as HTMLDetailsElement).open
       } else if (target.id === 'kb-look-disclosure' || target.id === 'unified-look-disclosure') {
         lookKeysOpen = (target as HTMLDetailsElement).open
       }
@@ -6047,16 +6490,17 @@ function wireEvents(): void {
 
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault()
-      settingsTab = 'advanced'
       if (tab !== 'Settings') selectTab('Settings')
       else drawSettingsTabContent()
-      el<HTMLInputElement>('setting-search')?.focus()
+      el<HTMLInputElement>('settings-global-search')?.focus()
       return
     }
 
-    if (!(event.target instanceof HTMLElement) || !event.target.closest('.rail-nav[role="tablist"]')) return
-    const tabIds = TABS.map(t => t.id)
-    const index = tabIds.indexOf(tab)
+    if (!(event.target instanceof HTMLElement)) return
+    const nav = event.target.closest('.nav[role="tablist"], #section-tabs .tab-track')
+    if (!nav) return
+    const tabIds = Array.from(nav.querySelectorAll<HTMLElement>('[data-tab]'), button => button.dataset.tab as Tab)
+    const index = tabIds.indexOf(nav.classList.contains('nav') ? primaryTab() : tab)
     switch (event.key) {
       case 'ArrowUp':
       case 'ArrowLeft':
@@ -6075,6 +6519,7 @@ function wireEvents(): void {
       default:
         return
     }
+    if (nav.classList.contains('tab-track')) el('system-' + tab)?.focus()
     event.preventDefault()
   }, true)
 
@@ -6230,7 +6675,7 @@ async function syncWindowMaxState(): Promise<void> {
 
 function syncShellTranslations(): void {
   for (const item of TABS) {
-    const labelEl = document.querySelector<HTMLElement>(`#tab-${item.id} .nav-label`)
+    const labelEl = document.querySelector<HTMLElement>(`#tab-${item.id} .dawn-nav-label`)
     if (labelEl) labelEl.textContent = t(item.label)
   }
   const updateLabel = document.querySelector<HTMLElement>('#rail-update-btn .rail-update-label')
@@ -6241,110 +6686,265 @@ function syncShellTranslations(): void {
   if (shadersSpan) shadersSpan.textContent = t('Prepare Shaders')
   const drawerTitle = document.querySelector<HTMLElement>('.drawer-head-title span')
   if (drawerTitle) drawerTitle.textContent = t('Palette Studio')
+  fitShell()
+}
+
+let splashStartedAt: number | null = null
+let splashDismissRequested = false
+let splashDismissed = false
+
+function dismissSplashNow(): void {
+  if (splashDismissed) return
+  splashDismissed = true
+  const splash = el('boot-splash')
+  if (!splash) return
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    splash.remove()
+    return
+  }
+  splash.classList.add('is-leaving')
+  const cleanup = () => splash.remove()
+  splash.addEventListener('transitionend', cleanup, { once: true })
+  window.setTimeout(cleanup, 240)
+}
+
+function scheduleSplashDismiss(): void {
+  if (!splashDismissRequested || splashDismissed) return
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    dismissSplashNow()
+    return
+  }
+  if (splashStartedAt === null) return
+  // Dissolve as soon as Dawn's 483ms animation completes (no extra hold).
+  const remaining = Math.max(0, 490 - (performance.now() - splashStartedAt))
+  window.setTimeout(dismissSplashNow, remaining)
+}
+
+function startBootSplash(): void {
+  const splash = el('boot-splash')
+  if (!splash || splashDismissed || splashStartedAt !== null) return
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    splashStartedAt = performance.now()
+    scheduleSplashDismiss()
+    return
+  }
+  const begin = () => {
+    if (splashDismissed || splashStartedAt !== null) return
+    splash.classList.add('is-playing')
+    splashStartedAt = performance.now()
+    scheduleSplashDismiss()
+  }
+  const kick = () => requestAnimationFrame(begin)
+  if (document.visibilityState === 'hidden') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'hidden') kick()
+    }, { once: true })
+  } else {
+    kick()
+  }
+}
+
+function playBrandIntro(): void {
+  splashDismissRequested = true
+  startBootSplash()
+  scheduleSplashDismiss()
+}
+
+function positionMarks(): void {
+  for (const mark of document.querySelectorAll<HTMLElement>('.slab, .ul')) {
+    const selected = mark.parentElement?.querySelector<HTMLElement>('[aria-selected=true]')
+    mark.style.setProperty('--x', (selected ? selected.offsetLeft : 0) + 'px')
+    mark.style.setProperty('--w', (selected ? selected.offsetWidth : 0) + 'px')
+    // Paint the initial selection at full width. Only subsequent moves slide.
+    if (selected && !mark.classList.contains('placed')) {
+      mark.getBoundingClientRect()
+      mark.classList.add('placed')
+    }
+    if (selected && mark.parentElement && mark.parentElement.scrollWidth > mark.parentElement.clientWidth) {
+      selected.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+  }
+}
+
+function fitTopBar(): void {
+  const top = app.querySelector<HTMLElement>('.top')
+  const nav = top?.querySelector<HTMLElement>('.nav')
+  if (!top || !nav) return
+  // Measure only tab boxes. The animated slab and badge can extend beyond them.
+  const tabs = nav.querySelectorAll<HTMLElement>('.nv')
+  const overflows = () => {
+    const first = tabs[0].getBoundingClientRect()
+    const last = tabs[tabs.length - 1].getBoundingClientRect()
+    const span = Math.max(first.right, last.right) - Math.min(first.left, last.left)
+    const padding = parseFloat(getComputedStyle(nav).paddingInlineStart)
+    return span + 2 * padding > nav.getBoundingClientRect().width + 0.5
+  }
+  // Keep the official domain visible as long as the navigation fits.
+  top.classList.remove('compact-links', 'support-icons', 'icon-links', 'tight-nav')
+  if (!overflows()) return
+  top.classList.add('compact-links')
+  if (!overflows()) return
+  top.classList.add('support-icons')
+  if (overflows()) top.classList.add('icon-links')
+  if (overflows()) top.classList.add('tight-nav')
+}
+
+function fitShell(): void {
+  fitTopBar()
+  positionMarks()
+}
+
+function launchNotices(): string {
+  return `
+      <section id="crash-card" tabindex="-1" aria-labelledby="crash-title" hidden></section>
+      <div class="update-banner" id="update-banner" role="region" aria-label="${tx('VODKA update')}" hidden></div>
+      <div class="callout" id="shader-result" hidden>
+        <p class="callout-text" id="shader-result-text" role="status"></p>
+        <button type="button" class="btn sm ghost" data-action="dismiss-shader-result">${tx('Dismiss')}</button>
+      </div>
+      <div class="shader-drawer" id="shader-drawer" aria-label="${tx('Shader preparation')}" hidden>
+        <div class="shader-drawer-top">
+          <div class="shader-drawer-title">
+            <span class="shader-drawer-msg" id="shader-msg">${tx('Starting…')}</span>
+          </div>
+        </div>
+        <p class="callout-text" id="shader-compile-limit" role="status" hidden></p>
+        <dl class="shader-counters">
+          <div class="shader-counter"><dt id="shader-counter-label">${tx('Processed')}</dt><dd id="shader-c-translated">—</dd></div>
+          <div class="shader-counter"><dt>${tx('Cached')}</dt><dd id="shader-c-cached">—</dd></div>
+          <div class="shader-counter"><dt>${tx('Pipelines')}</dt><dd id="shader-c-pipelines">—</dd></div>
+          <div class="shader-counter"><dt>${tx('Elapsed')}</dt><dd id="shader-c-elapsed">00:00</dd></div>
+        </dl>
+      </div>
+
+      `
+}
+
+function actionbar(): string {
+  return `<footer class="actionbar">
+    <button type="button" class="rail-update-btn" id="rail-update-btn" data-action="check-update"></button>
+    <button type="button" class="foot-status" id="foot-status" data-action="rail-status" title="${tx('Show details')}"><span id="rail-status-dot" hidden></span>
+      <strong id="rail-status-text"></strong>
+      <span id="rail-status-detail"></span>
+    </button>
+    <div class="shader-progress" id="shader-progress" hidden>
+      <div><span id="shader-pct" class="shader-pct">…</span><span id="shader-eta"></span></div>
+      <div class="progress-track indeterminate" id="shader-track" role="progressbar" aria-label="${tx('Shader preparation progress')}">
+        <div class="progress-fill" id="shader-fill"></div>
+      </div>
+    </div>
+    <label id="play-after-label" hidden>
+      <input type="checkbox" id="play-after">${tx('Play when done')}
+    </label>
+    <div class="key-hints" id="key-hints"></div>
+    <div class="launch-group">
+      <button type="button" class="btn primary btn-launch" id="topbar-launch" data-action="topbar-launch" disabled>
+        ${icons.play}<span>${tx('Play')}</span>
+      </button>
+      <button type="button" class="btn primary" id="launch-more" popovertarget="launch-menu" aria-label="${tx('More launch options')}" title="${tx('More launch options')}">${icons.chevron}</button>
+      <div class="action-menu" popover id="launch-menu" role="group" aria-label="${tx('More launch options')}">
+        <button type="button" data-process="play">${icons.play}<span id="launch-now">${tx('Play now (may stutter)')}</span></button>
+        <button type="button" data-action="prepare-play" id="prepare-play">${icons.shaders}${tx('Prepare & play')}</button>
+        <button type="button" data-process="shaders">${icons.shaders}${tx('Prepare shaders only')}</button>
+        <button type="button" data-jump-settings="game">${icons.settings}${tx('Launch options')}</button>
+        <button type="button" data-tab="Mods">${icons.mods}${tx('Mods')}</button>
+      </div>
+    </div>
+  </footer>`
 }
 
 function mountShell(): void {
+  const websiteIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg>`
+  const websiteTitle = tx('Open the official VODKA website (vodka.build)')
+  const brandMark = `<svg class="brand-mark" xmlns="http://www.w3.org/2000/svg" viewBox="588 545 360 363" width="30" height="30" aria-hidden="true" data-tauri-drag-region><g class="mark" fill="var(--accent, #ff7412)"><mask id="dawn-brand-cut" maskUnits="userSpaceOnUse" x="588" y="545" width="360" height="363"><rect x="588" y="545" width="360" height="363" fill="white"/><path fill="black" class="ink" d="M622 644Q615 621 636 621H690Q708 621 715 640L766 780L825 655Q852 585 916 612Q929 619 922 632Q858 618 835 671Q882 637 907 666Q868 655 814 716Q865 681 893 696Q853 696 798 766Q830 734 875 732L818 841Q807 861 790 861H749Q721 861 708 831Z"/></mask><path mask="url(#dawn-brand-cut)" d="M588 630Q588 545 673 545H863Q948 545 948 630V823Q948 908 863 908H673Q588 908 588 823Z"/></g></svg>`
+  closeDropdown(app)
   app.innerHTML = `
     <div class="app-frame" id="app-frame">
       <div class="titlebar" data-tauri-drag-region>
-        <div class="win-controls" aria-label="Window controls">
-          <button type="button" class="win-btn" data-action="win-min" title="Minimize" aria-label="Minimize window">${icons.winMin}</button>
-          <button type="button" class="win-btn" id="win-max-btn" data-action="win-max" title="Maximize" aria-label="Maximize window">${icons.winMax}</button>
-          <button type="button" class="win-btn close" data-action="win-close" title="Close" aria-label="Close window">${icons.winClose}</button>
+        <div class="win-controls" role="group" aria-label="${tx('Window controls')}">
+          <button type="button" class="win-btn" data-action="win-min" title="${tx('Minimize')}" aria-label="${tx('Minimize window')}">${icons.winMin}</button>
+          <button type="button" class="win-btn" id="win-max-btn" data-action="win-max" title="${tx('Maximize')}" aria-label="${tx('Maximize window')}">${icons.winMax}</button>
+          <button type="button" class="win-btn close" data-action="win-close" title="${tx('Close')}" aria-label="${tx('Close window')}">${icons.winClose}</button>
         </div>
       </div>
 
-      <div class="shell">
-        <aside class="rail" aria-label="Launcher navigation">
-          <div class="wordmark" data-tauri-drag-region aria-label="VODKA by skuza">
-            <span class="wordmark-name" data-tauri-drag-region>VODKA</span>
-            <span class="wordmark-by" data-tauri-drag-region>by skuza</span>
-          </div>
-          <nav class="rail-nav" role="tablist" aria-orientation="vertical" aria-label="Primary views">
-            ${TABS.map(
-              item => `
-              <button type="button" class="nav-item" id="tab-${item.id}" role="tab"
-                data-tab="${item.id}" aria-controls="pane" aria-selected="${item.id === tab}">
-                ${item.icon}
-                <span class="nav-label">${item.label}</span>
-                <span class="nav-meta">
-                  ${item.id === 'Runtimes' ? '<span class="nav-pill" id="nav-badge-runtimes" hidden>0</span>' : ''}
-                  ${item.id === 'Setup' ? '<span class="nav-pill" id="nav-badge-setup" hidden>0</span>' : ''}
-                  ${item.id === 'Console' ? '<span class="dot live" id="nav-dot-console" hidden></span>' : ''}
-                </span>
-              </button>`,
-            ).join('')}
-          </nav>
-          <div class="rail-footer">
-            <button type="button" class="rail-update-btn" id="rail-update-btn" data-action="check-update" title="Check for updates (GitHub, mirror git.gtahub.st)">
-              <span class="rail-update-ver">v0.2.0</span>
-              <span class="rail-update-label">${esc(t('Check updates'))}</span>
-            </button>
-          </div>
-        </aside>
-
-        <div class="workspace">
-          <main class="canvas" id="canvas">
-            <div class="canvas-inner">
-              <header class="page-head">
-                <div class="page-heading">
-                  <h1 class="page-title" id="topbar-title">Play</h1>
-                  <p class="page-meta" id="topbar-meta"></p>
-                </div>
-                <aside class="netdisk-rail" aria-label="GBTGame 网盘">
-                  <button class="netdisk-link" type="button" data-action="open-link" data-link="gbtgame-netdisk" title="打开 GBTGame 网盘">
-                    <img src="${netdiskQr}" width="74" height="74" alt="网盘二维码">
-                    <span>pan.gbtgame.me</span>
-                  </button>
-                </aside>
-              </header>
-              <div class="update-banner" id="update-banner" role="region" aria-label="VODKA update" hidden></div>
-              <div class="notice" id="notice" role="status" hidden></div>
-              <div id="pane" role="tabpanel"></div>
-            </div>
-          </main>
+      <header class="top" data-tauri-drag-region>
+        <div class="brand" data-tauri-drag-region>${brandMark}<b data-tauri-drag-region>VODKA</b></div>
+        <nav class="nav" role="tablist" aria-label="${tx('Primary views')}">
+          <span class="slab"></span>
+          ${TABS.map(({ id, label }) => `<button type="button" class="nv" id="tab-${id}" role="tab" data-tab="${id}" aria-controls="pane"
+            aria-selected="${id === primaryTab()}"><span class="dawn-nav-label">${tx(label)}</span>
+            ${id === 'Setup' ? '<span class="badge" id="nav-badge-setup" aria-hidden="true" hidden></span>' : ''}
+          </button>`).join('')}
+        </nav>
+        <div class="grow" data-tauri-drag-region></div>
+        <div class="rail-links">
+          <button type="button" class="rail-link website" data-action="open-link" data-link="website" aria-label="${websiteTitle}" title="${websiteTitle}">
+            <span class="rail-link-icon">${websiteIcon}</span>
+            <span class="rail-link-text"><strong dir="ltr">vodka.build</strong><small>${tx('Official website')}</small></span>
+          </button>
+          <button type="button" class="rail-link" data-action="gbt-tool-about" title="汉化与整合 · A-FEI- · 查看网盘二维码">
+            <img src="${netdiskQr}" class="gbt-code" alt="GBTGame 网盘">
+            <span class="rail-link-text"><strong>GBTGame</strong><small>A-FEI-</small></span>
+          </button>
         </div>
-      </div>
+      </header>
+      <div id="section-tabs" class="tabs" hidden></div>
+      <main class="canvas" id="canvas">
+        <div class="canvas-inner">
+          <div class="notice error" id="core-mismatch" role="alert" hidden></div>
+          <div class="notice" id="notice" role="status" hidden></div>
+          <div class="launch-notices">${launchNotices()}</div>
 
-      <footer class="actionbar">
-        <button type="button" class="foot-status" data-action="rail-status" title="Show details">
-          <span class="dot" id="rail-status-dot"></span>
-          <span class="rail-status-text" id="rail-status-text" aria-live="polite">Initializing…</span>
-          <span class="live-chip" id="topbar-live-chip" hidden>
-            <span class="dot live"></span>
-            <span class="live-chip-label" id="topbar-live-label"></span>
-          </span>
-        </button>
-        <button type="button" class="btn text" data-process="shaders" title="Translate and cache the game's shaders ahead of play">
-          ${icons.shaders}<span>Prepare Shaders</span>
-        </button>
-        <button type="button" class="btn primary btn-launch" id="topbar-launch" data-action="topbar-launch">
-          ${icons.play}<span>Play</span>
-        </button>
-      </footer>
+          <div id="pane" role="tabpanel"></div>
+        </div>
+      </main>
+
+      ${actionbar()}
+      <div class="update-banner" id="update-progress" role="status" hidden></div>
     </div>
 
     <div class="drawer-backdrop" id="drawer-backdrop"></div>
-    <aside class="palette-drawer" id="palette-drawer" role="dialog" aria-label="Palette Studio" aria-hidden="true">
+    <aside class="palette-drawer" id="palette-drawer" role="dialog" aria-modal="true" aria-label="${tx('Palette Studio')}" aria-hidden="true">
       <div class="drawer-head">
-        <span class="drawer-head-title">${icons.palette}<span>Palette Studio</span></span>
-        <button type="button" class="btn sm icon-only ghost" data-action="close-palette" aria-label="Close Palette Studio">${icons.close}</button>
+        <span class="drawer-head-title">${icons.palette}<span>${tx('Palette Studio')}</span></span>
+        <button type="button" class="btn sm icon-only ghost" data-action="close-palette" aria-label="${tx('Close Palette Studio')}">${icons.close}</button>
       </div>
       <div class="drawer-body" id="palette-drawer-body"></div>
       <div class="drawer-foot">
-        <button type="button" class="btn sm" id="palette-reset-btn" data-action="palette-reset">Reset</button>
-        <button type="button" class="btn sm primary" data-action="palette-copy">${icons.copy}<span>Copy CSS Tokens</span></button>
+        <button type="button" class="btn sm" id="palette-reset-btn" data-action="palette-reset">${tx('Reset')}</button>
+        <button type="button" class="btn sm primary" data-action="palette-copy">${icons.copy}<span>${tx('Copy CSS Tokens')}</span></button>
       </div>
     </aside>`
+
+  window.addEventListener('resize', fitShell)
+  void document.fonts.ready.then(fitShell)
+  new ResizeObserver(fitShell).observe(app.querySelector('.top')!)
+  fitShell()
 }
 
 async function main(): Promise<void> {
-  mountShell()
+  startBootSplash()
   boot = await invoke<Bootstrap>('bootstrap')
   config = boot.config
   await readTracks()
   if (boot.firstRun) { config.launch.console = trackState.console; boot.firstRun = false }
   setLanguage(config.language)
+  if (!config.paths.gameDir || !trackState.tracks.some(item => item.id === trackState.track && item.installed)) tab = 'Play'
+  mountShell()
+  connectProfiles({get config() { return config }, blocked: profileEditBlocked, edit: editProfile, notice: setNotice})
+  connectBenchmark({
+    get config() { return config }, get tab() { return tab }, get process() { return process },
+    get values() { return values }, get definitions() { return definitions },
+    get benchmarkActive() { return benchmarkActive }, set benchmarkActive(value) { benchmarkActive = value },
+    updateChrome, renderPane, resolutionOptions, formatChoiceLabel,
+    isBusyProcess: () => starting || !!process?.active || runtimeBusy || trackBusy || updateInstalling,
+    shadersReady: profile => (!profile || config.launch.console === profile) && !!shaderResult && !shaderResult.interrupted,
+    async flushPendingWrites() {
+      await flushSettingWrites()
+      await Promise.all([configQueue, settingsQueue, bindingsQueue])
+    },
+  })
   localizeWindow()
   syncShellTranslations()
   definitions = new Map(boot.definitions.map(def => [def.key, def]))
@@ -6357,7 +6957,11 @@ async function main(): Promise<void> {
       process = payload
       if (process.active && !wasActive) resetLiveMetrics(process.kind)
       if (!process.active) {
-        if (process.kind === 'shaders') shaderResult = { interrupted: process.failed || stopping || !!process.cancelled }
+        if (process.kind === 'shaders') {
+          shaderResult = { interrupted: process.failed || stopping || !!process.cancelled }
+          if (playAfterShaders && !shaderResult.interrupted) window.setTimeout(() => void launchProcess('play'), 0)
+          playAfterShaders = false
+        }
         stopping = false
         telemetry.startedAt = null
         if (process.failed && process.message) {
@@ -6385,11 +6989,21 @@ async function main(): Promise<void> {
         }
       })
       logLines.push(...stamped)
-      if (logLines.length > MAX_LOG_LINES) {
-        logLines.splice(0, logLines.length - MAX_LOG_LINES)
+      countLogLines(stamped, 1)
+      const evicted = logLines.length > MAX_LOG_LINES ? logLines.splice(0, logLines.length - MAX_LOG_LINES) : []
+      countLogLines(evicted, -1)
+      if (tab === 'Console') {
+        updateConsoleFilterCounts()
+        const output = el('log-console')
+        // Retire the visible subset too, so Copy never disagrees with the screen.
+        if (output && evicted.length) {
+          const removed = filteredLogs(evicted).length
+          for (let i = 0; i < removed; i++) output.firstElementChild?.remove()
+        }
+        if (!output?.childElementCount || stamped.length >= MAX_LOG_LINES) {
+          appendConsoleLines(logLines, true)
+        } else appendConsoleLines(stamped)
       }
-      updateConsoleFilterCounts()
-      if (tab === 'Console') appendConsoleLines(stamped)
     }),
     listen<RuntimeProgress>('runtime-progress', ({ payload }) => {
       runtimeProgress = payload
@@ -6406,6 +7020,7 @@ async function main(): Promise<void> {
   applyThemeToDocument(config.theme)
   wireEvents()
   renderPane()
+  playBrandIntro()
   if (boot.quickPlay) {
     try {
       await refreshReady()
@@ -6447,10 +7062,11 @@ async function main(): Promise<void> {
   void invoke<Hardware>('hardware_info')
     .then(result => {
       hardware = result
+      updateChrome()
       if (tab === 'Play') {
         updateFactsBar()
         updateQuickGraphics()
-      } else if (tab === 'Settings' && settingsTab === 'upscaling') {
+      } else if (tab === 'Settings' && (settingsTab === 'graphics' || settingsTab === 'upscaling')) {
         drawSettingsTabContent()
       }
       const meta = el('topbar-meta')
@@ -6459,4 +7075,8 @@ async function main(): Promise<void> {
     .catch(error => setNotice(error, true))
 }
 
-void main().catch(error => setNotice(error, true))
+void main().catch(error => {
+  el('boot-splash')?.remove()
+  if (el('notice')) setNotice(error, true)
+  else app.textContent = String(error)
+})

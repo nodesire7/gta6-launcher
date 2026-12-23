@@ -13,6 +13,7 @@
 param(
     # 编译后额外复制到这个目录（例如游戏目录）
     [string]$OutDir,
+    [string]$VodkaZhRuntime090,
     [switch]$ToolsOnly
 )
 
@@ -149,6 +150,10 @@ $cscArgs = @(
     (Join-Path $here 'input/BindingEditor.cs'),
     (Join-Path $here 'garage/GarageAddon.cs')
 )
+if ($VodkaZhRuntime090) {
+    $zhRuntime = Get-Item -LiteralPath $VodkaZhRuntime090 -ErrorAction Stop
+    $cscArgs += ('/resource:' + $zhRuntime.FullName + ',VodkaZhRuntime090')
+}
 & $csc @cscArgs
 if ($LASTEXITCODE -ne 0) {
     Write-Host '编译失败。' -ForegroundColor Red

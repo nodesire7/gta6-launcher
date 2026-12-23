@@ -211,6 +211,117 @@ fn resolve_runtime_dir(root: &Path, game_dir: &Path, subdir: &str, marker: &str)
         .find(|dir| dir.join(marker).is_file())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DlssFg {
+    NoPlugin,
+    Int8,
+    Unlocker,
+}
+
+/// What this launch starts with, from its environment and the saved choices.
+/// F10 can change the first two while the game runs.
+#[derive(Clone, Copy)]
+struct FrameGenChoice<'a> {
+    pub generator: &'a str,
+    pub multiplier: &'a str,
+    /// The rate Intel's swap chain starts with. It replaces every other
+    /// generator, whatever `generator` says.
+    pub xess: Option<u32>,
+    pub neural_rendering: bool,
+}
+
+impl<'a> FrameGenChoice<'a> {
+    /// Reads `inherited` the way the game does (`settings::env` in larp-hle,
+    /// `xefg::asked` in larp-gpu): numbers work as well as names, and a value
+    /// it cannot read leaves the saved choice in place.
+    fn resolve<'e>(
+        inherited: impl Fn(&str) -> Option<&'e std::ffi::OsStr>,
+        saved: &'a Values,
+    ) -> Self {
+        let env = |key| {
+            let text = inherited(key)?.to_str()?.trim().to_ascii_lowercase();
+            (!text.is_empty()).then_some(text)
+        };
+        let saved = |key: &str| saved.get(key).map(String::as_str);
+        let generator = match env("LARP_FRAME_GENERATOR").as_deref() {
+            Some("1" | "dlss") => Some("dlss"),
+            Some("2" | "fsr") => Some("fsr"),
+            Some("xess") => Some("xess"),
+            _ => None,
+        }
+        .or_else(|| saved("frame_generator"))
+        .unwrap_or(DEFAULT);
+        let multiplier = match env("LARP_FRAME_GENERATION").as_deref() {
+            Some("0" | "off") => Some("off"),
+            Some("1" | "2" | "2x") => Some("2x"),
+            Some("3" | "3x") => Some("3x"),
+            Some("4" | "4x") => Some("4x"),
+            _ => None,
+        }
+        .or_else(|| saved("frame_generation"))
+        .unwrap_or("off");
+        let rate = |text: &str| {
+            let rate = text.trim_end_matches('x').parse().ok();
+            rate.filter(|n| (2..=4).contains(n))
+        };
+        // Once set, the variable decides alone, also when it says off.
+        let xess = match env("LARP_XESS_FG") {
+            Some(text) => rate(&text),
+            None if generator == "xess" => rate(multiplier),
+            None => None,
+        };
+        Self {
+            generator,
+            multiplier,
+            xess,
+            neural_rendering: saved("neural_rendering") == Some("on"),
+        }
+    }
+
+    /// DLSS generates from the first frame. Auto tries DLSS on RTX.
+    fn starts_dlss(&self) -> bool {
+        self.xess.is_none()
+            && matches!(self.multiplier, "2x" | "3x" | "4x")
+            && matches!(self.generator, DEFAULT | "dlss")
+    }
+}
+
+/// What DLSS frame generation needs loaded before the game creates its
+/// device. Streamline settles its support there, so RTX 20/30 get their hook
+/// on every launch that may switch DLSS on in F10, also while frame
+/// generation is off or FSR generates. Keep in step with launchHook in
+/// runtimePlan.ts.
+fn dlss_fg_runtime(
+    launch: &config::LaunchOptions,
+    streamline_present: bool,
+    choice: FrameGenChoice<'_>,
+    nvidia_arch: impl FnOnce() -> Option<String>,
+) -> DlssFg {
+    let int8 = launch.dlss_int8 != "off";
+    // XeSS replaces the swap chain at startup and leaves Streamline out.
+    if !streamline_present || choice.xess.is_some() || !(int8 || launch.use_mfg_unlocker) {
+        return DlssFg::NoPlugin;
+    }
+    match nvidia_arch().as_deref() {
+        Some("turing" | "ampere") if int8 => DlssFg::Int8,
+        // openNR pauses while the unlocker generates frames (#3790). Load it
+        // for an openNR player only when they saved DLSS frame generation, so
+        // Auto keeps picking FSR in F10 and neural rendering keeps running.
+        Some("turing" | "ampere")
+            if launch.use_mfg_unlocker && (choice.starts_dlss() || !choice.neural_rendering) =>
+        {
+            DlssFg::Unlocker
+        }
+        // Native 2x is ready without a plugin (#3798).
+        Some("ada")
+            if launch.use_mfg_unlocker && choice.starts_dlss() && choice.multiplier != "2x" =>
+        {
+            DlssFg::Unlocker
+        }
+        _ => DlssFg::NoPlugin,
+    }
+}
+
 fn resolve_mfg_unlocker(
     root: &Path,
     game_dir: &Path,
@@ -314,6 +425,8 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_HIDE_PIPELINE_BANNER",
     "LARP_GAME_LANGUAGE",
     "LARP_ULTRAWIDE",
+    "LARP_NO_LETTERBOX",
+    "LARP_DLSS_INT8_FG",
     "LARP_NO_TEARING",
     "LARP_VSYNC",
     "LARP_ASYNC_COMPUTE",
@@ -354,7 +467,7 @@ fn launch_resolution_env(
     if launch.resolution != DEFAULT {
         return Some(launch.resolution.clone());
     }
-    if crate::hardware::ultrawide_display(launch.ultrawide, display).is_some() {
+    if launch.ultrawide {
         return None;
     }
     let size = crate::hardware::default_resolution(&launch.console, display);
@@ -416,6 +529,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             root.join("shader-replace").display()
         );
     };
+    crate::pcsetup::check_launch_shaders(root, &dir)?;
     child.env("LARP_SHADER_REPLACE", dir);
     if kind == Kind::Shaders {
         return Ok(child);
@@ -472,25 +586,24 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
 
     let launch = &config.launch;
     let saved_settings = crate::settings::load(&paths.data_dir).unwrap_or_default();
-    let xess_fg_mult = if saved_settings
-        .get("frame_generator")
-        .map(String::as_str)
-        == Some("xess")
-    {
-        match saved_settings.get("frame_generation").map(String::as_str) {
-            Some("2x") => Some("2"),
-            Some("3x") => Some("3"),
-            Some("4x") => Some("4"),
-            _ => None,
-        }
-    } else {
-        None
+    // All settings-owned variables were cleared above. Read the reconciled
+    // values for this track, ignoring inherited overrides from other cores.
+    let choice = FrameGenChoice::resolve(|_| None, &saved_settings);
+    if let Some(rate) = choice.xess {
+        child.env("LARP_XESS_FG", rate.to_string());
+    }
+    let runtime = dlss_fg_runtime(launch, streamline_dir.is_some(), choice, || {
+        let gpu = crate::hardware::detect();
+        (gpu.vendor_id == Some(0x10de)).then_some(gpu.arch)
+    });
+    let mfg = match resolve_mfg_unlocker(root, &paths.game_dir, launch, runtime == DlssFg::Unlocker) {
+        Err(error) if choice.starts_dlss() => return Err(error),
+        result => result.unwrap_or(None),
     };
-    if let Some(mult) = xess_fg_mult {
-        child.env("LARP_XESS_FG", mult);
-    } else if let Some(mfg) =
-        resolve_mfg_unlocker(root, &paths.game_dir, launch, streamline_dir.is_some())?
-    {
+    if runtime == DlssFg::Int8 {
+        child.env("LARP_DLSS_INT8_FG", "1");
+    }
+    if let Some(ref mfg) = mfg {
         child.env("LARP_MFG_UNLOCKER", mfg);
         // VODKA already configures the unlocker: keep its first-launch menu closed.
         let ini = root.join(MFG_UI_INI);
@@ -517,7 +630,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if launch.dlss_preset != DEFAULT {
         child.env("LARP_DLSS_PRESET", &launch.dlss_preset);
     }
-    if launch.dlss_int8 != "off" {
+    if launch.dlss_int8 != "off" && mfg.is_none() {
         let dir = resolve_runtime_dir(root, &paths.game_dir, "dlss-int8", "dlssg_sm86.dll")
             .unwrap_or_else(|| root.join("dlss-int8"));
         child
@@ -550,7 +663,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             "LARP_PERF_OVERLAY",
             if launch.perf_overlay { "1" } else { "0" },
         )
-        .env("LARP_ULTRAWIDE", if launch.ultrawide { "1" } else { "0" });
+        .env("LARP_ULTRAWIDE", if launch.ultrawide && launch.resolution == DEFAULT { "1" } else { "0" });
     // Optional mods never block shader preparation or Play. A missing
     // custom folder is reported in Mods and can be cleared there.
     if launch.disable_native_mods {
@@ -576,8 +689,11 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if launch.weather_fix {
         child.env("LARP_WEATHER_FIX", "1");
     }
-    if kind == Kind::Play && launch.rain_fix {
-        child.env("LARP_RAIN_FIX", "1");
+    if launch.no_letterbox && supports_benchmark(root) {
+        child.env("LARP_NO_LETTERBOX", "1");
+    }
+    if kind == Kind::Play {
+        child.env("LARP_RAIN_FIX", if launch.rain_fix { "1" } else { "0" });
     } else {
         child.env_remove("LARP_RAIN_FIX");
     }
@@ -657,17 +773,27 @@ fn prepare_args(mode: &str) -> &'static [&'static str] {
 /// Series S prepares the same pipelines it uses in game. Only pass the new
 /// flag to a runtime whose CHANGELOG says it supports it; old rollback cores
 /// would reject `--console` for prepare-shaders.
-fn prepares_for_console(root: &Path) -> bool {
-    let Ok(text) = fs::read_to_string(root.join("CHANGELOG.md")) else { return false; };
-    for line in text.lines().take(80) {
-        let Some(rest) = line.strip_prefix("## ") else { continue; };
-        let version = rest.split_whitespace().next().unwrap_or("").trim_start_matches(['v', 'V']);
+fn supports_release(root: &Path, minimum_minor: u32) -> bool {
+    crate::pcsetup::vodka_release(root).is_some_and(|version| {
         let mut parts = version.split('.');
-        let major = parts.next().and_then(|part| part.parse::<u32>().ok()).unwrap_or(0);
-        let minor = parts.next().and_then(|part| part.parse::<u32>().ok()).unwrap_or(0);
-        return major > 0 || minor >= 8;
-    }
-    false
+        let major = parts.next().and_then(|n| n.parse::<u32>().ok()).unwrap_or(0);
+        let minor = parts.next().and_then(|n| n.parse::<u32>().ok()).unwrap_or(0);
+        major > 0 || minor >= minimum_minor
+    })
+}
+
+fn prepares_for_console(root: &Path) -> bool {
+    supports_release(root, 8)
+}
+
+pub(crate) fn supports_benchmark(root: &Path) -> bool {
+    !root.join("play.ps1").exists() && supports_release(root, 9)
+}
+
+pub(crate) fn benchmark_command(config: Config) -> Result<Command> {
+    config.validate()?;
+    let root = runtime_dir(&config.paths.larp_exe)?;
+    prepare_command(&config, &root, Kind::Play)
 }
 
 fn unsupported_preparation(lower: &str) -> bool {
@@ -997,6 +1123,10 @@ impl Runner {
             config.paths.data_dir = plan.data;
             if kind == Kind::Play { config.validate()?; }
             if !vodka || config.paths.cache_dir.as_os_str().is_empty() { config.paths.cache_dir = plan.root.join("cache"); }
+            if kind == Kind::Play && track != "victory" {
+                settings::reconcile(base, &config.paths.data_dir, track)?;
+                settings::save_for(track, &config.paths.data_dir, &changes)?;
+            }
             let mut cmd = if vodka {
                 prepare_command(&config, &plan.root, kind)?
             } else {
@@ -1012,7 +1142,7 @@ impl Runner {
                         .env("LARP_LOG", "info").env("NO_COLOR", "1");
                     if config.paths.data_dir.is_dir() { cmd.env("LARP_DATA_DIR", &config.paths.data_dir); }
                 }
-                if config.launch.resolution != crate::settings::DEFAULT && !config.launch.resolution.is_empty() {
+                if config.launch.resolution != DEFAULT && settings::resolution_supported_for(track, &config.launch.resolution) {
                     cmd.env("LARP_RESOLUTION", &config.launch.resolution);
                 }
                 cmd
@@ -1027,9 +1157,7 @@ impl Runner {
             let cmd = prepare_command(&config,&root,kind)?;
             (root,cmd)
         };
-        if kind == Kind::Play && track != "victory" {
-            settings::reconcile(base, &config.paths.data_dir, track)?;
-            settings::save_for(track, &config.paths.data_dir, &changes)?;
+        if kind == Kind::Play {
             if track == "vodka-rdna" {
                 // play.ps1 sets LARP_FRAME_RATE to its default 60 unless it is
                 // already set. Pass the per-track settings value through so
@@ -2046,6 +2174,58 @@ mod tests {
     }
 
     #[test]
+    fn v090_display_flags_follow_the_installed_release_and_explicit_size() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("vodka");
+        let game = temp.path().join("game");
+        fs::create_dir_all(root.join("shader-replace")).unwrap();
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("vodka.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        config.launch.no_letterbox = true;
+        config.launch.rain_fix = false;
+        config.launch.ultrawide = true;
+        config.launch.resolution = "3840x1600".into();
+        for (version, bars) in [("0.9.0", Some("1")), ("0.8.1", None)] {
+            fs::write(root.join("CHANGELOG.md"), format!("## {version} - test")).unwrap();
+            let child = prepare_command(&config, &root, Kind::Play).unwrap();
+            let value = |key: &str| child.get_envs().find(|(k, _)| *k == key)
+                .and_then(|(_, v)| v).and_then(|v| v.to_str());
+            assert_eq!(value("LARP_NO_LETTERBOX"), bars);
+            assert_eq!(value("LARP_RAIN_FIX"), Some("0"));
+            assert_eq!(value("LARP_ULTRAWIDE"), Some("0"));
+            assert_eq!(value("LARP_RESOLUTION"), Some("3840x1600"));
+        }
+    }
+
+    #[test]
+    fn dlss_plugin_respects_gpu_generation_and_swap_chain() {
+        let mut launch = config::LaunchOptions::default();
+        launch.use_mfg_unlocker = true;
+        launch.dlss_int8 = "m-int8".into();
+        let native = FrameGenChoice {
+            generator: "dlss", multiplier: "2x", xess: None, neural_rendering: false,
+        };
+        let check = |arch: &str, choice| dlss_fg_runtime(&launch, true, choice, || Some(arch.into()));
+        assert_eq!(check("ampere", native), DlssFg::Int8);
+        assert_eq!(check("ada", native), DlssFg::NoPlugin);
+        let multi = FrameGenChoice { multiplier: "4x", ..native };
+        assert_eq!(check("ada", multi), DlssFg::Unlocker);
+        assert_eq!(check("blackwell", multi), DlssFg::NoPlugin);
+        assert_eq!(check("ampere", FrameGenChoice { xess: Some(2), ..native }), DlssFg::NoPlugin);
+        assert_eq!(dlss_fg_runtime(&launch, false, native, || panic!()), DlssFg::NoPlugin);
+    }
+
+    #[test]
     fn play_sets_dlss_int8_environment_only_when_enabled() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("launcher");
@@ -2332,6 +2512,7 @@ mod tests {
     fn auto_ultrawide_leaves_the_native_display_size_to_the_game() {
         let mut launch = crate::config::LaunchOptions::default();
         for (display, ultrawide, resolution, s, x) in [
+            (Some((9000, 2000)), true, "default", None, None),
             (Some((3840, 1600)), true, "default", None, None),
             (Some((5120, 2160)), true, "default", None, None),
             (Some((5120, 1440)), true, "default", None, None),

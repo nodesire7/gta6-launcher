@@ -167,6 +167,12 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'noLetterbox',
+    label: 'Remove letterboxing',
+    description: 'Removes the black bars at the top and bottom of cutscenes and the idle camera.',
+    control: 'toggle',
+  },
+  {
     key: 'allowTearing',
     label: 'Allow Tearing (VRR / Low Latency)',
     description: 'Uses DXGI tearing presents for lowest latency and G-SYNC/FreeSync. Turn Off if you see a horizontal tear line on non-VRR or hybrid laptop displays.',
@@ -347,6 +353,43 @@ export const launchFields: LaunchFieldMeta[] = [
   },
 ]
 
+// Changes to launch-only fields must not change legacy runtime defaults.
+export const vodka090LaunchFields: Record<string, LaunchFieldMeta> = {
+  dlssPreset: {
+    key: 'dlssPreset', label: 'DLSS model preset', control: 'select',
+    choices: [['default', 'Auto'], ...pairChoices('M', 'L', 'K', 'J', 'E', 'D', 'C', 'B', 'A')],
+    description: 'Auto uses M for Performance and L for Ultra Performance on RTX 40 and 50. Otherwise it uses K.',
+  },
+  ultrawide: {
+    key: 'ultrawide', label: 'Ultrawide options (uw-options.ini)', control: 'toggle',
+    description: 'Native display size with FOV/HUD options from uw-options.ini. Applies with Resolution set to Auto.',
+  },
+  streamBudget: {
+    key: 'streamBudget', label: 'Texture streaming budget', control: 'integer', min: 512, unit: 'MB', placeholder: 'Default',
+    description: 'Caps texture streaming memory in MB (minimum 512, e.g. 4096 for 4 GB). Leave blank for best quality.',
+  },
+  cardBudget: {
+    key: 'cardBudget', label: 'VRAM limit', control: 'integer', min: 512, unit: 'MB', placeholder: 'Default',
+    description: 'VRAM budget cap in MB (minimum 512, e.g. 8192 for 8 GB). Leave blank for Default.',
+  },
+  dstorageCacheGb: {
+    key: 'dstorageCacheGb', label: 'DirectStorage Cache Cap', control: 'integer', min: 0, unit: 'GB', placeholder: '16',
+    description: 'Maximum decoded data kept in the DirectStorage disk cache.',
+  },
+  perfOverlay: {
+    key: 'perfOverlay', label: 'Performance overlay', control: 'toggle',
+    description: 'Show the performance overlay when the game starts.',
+  },
+  useMfgUnlocker: {
+    key: 'useMfgUnlocker', label: 'Frame generation unlocker', control: 'toggle',
+    description: 'Enables DLSS Frame Generation on RTX 20/30 when DLSS INT8 is off and unlocks 3×/4× Multi Frame Generation on RTX 40. RTX 40 at 2× and all RTX 50 modes work without it.',
+  },
+  rainFix: {
+    key: 'rainFix', label: 'Rain Fix', control: 'toggle',
+    description: 'Restores missing rain in free roam without changing mission weather.',
+  },
+}
+
 export const settingsTabs: { id: SettingsTab; label: string }[] = [
   { id: 'graphics', label: 'Graphics' },
   { id: 'upscaling', label: 'Upscaling & Frame Gen' },
@@ -407,6 +450,9 @@ export const keybindGroups: KeybindGroupMeta[] = [
       { key: 'Handbrake', label: 'Handbrake', pad: 'Car A', description: 'Car handbrake while driving; Space stays Jump on foot and boats.' },
       { key: 'AircraftYawLeft', label: 'Aircraft Yaw Left', pad: 'Air X', description: 'Rudder yaw left while flying planes, helicopters, or blimps (Q by default).' },
       { key: 'AircraftYawRight', label: 'Aircraft Yaw Right', pad: 'Air B', description: 'Rudder yaw right while flying planes, helicopters, or blimps (E by default).' },
+      { key: 'AircraftRollLeft', label: 'Aircraft Roll Left', pad: 'LS Left', description: 'Pilot-only bank left. Bind both roll directions to replace the shared movement axis in flight.' },
+      { key: 'AircraftRollRight', label: 'Aircraft Roll Right', pad: 'LS Right', description: 'Pilot-only bank right. Unbound keeps the shared movement axis; walking and driving never change.' },
+      { key: 'AircraftFire', label: 'Aircraft Fire Override', pad: 'Air RB', description: 'Pilot-only weapon fire (RB), independent of yaw keys. None keeps the original fire mapping.' },
       { key: 'AircraftPitchForward', label: 'Aircraft Pitch Forward', pad: 'LS Up', description: 'Lower the nose. Bind both pitch directions to use forward/back for throttle.' },
       { key: 'AircraftPitchBack', label: 'Aircraft Pitch Back', pad: 'LS Down', description: 'Raise the nose. Clear either pitch direction to restore forward/back for pitch.' },
       { key: 'AircraftGear', label: 'Aircraft Landing Gear', pad: 'LS', description: 'Toggle landing gear while piloting. This key takes priority over Quick Throw.' },
@@ -577,17 +623,24 @@ export const graphicsTabFields: string[] = [
   'hdr_black_level',
   'hdr_brightness',
   'hdr_paper_white',
+  'aspectRatio',
   'resolution',
   'ultrawide',
+  'noLetterbox',
   'allowTearing',
   'vsync',
   'frame_rate',
+  'frame_pacing',
   'texture_detail',
+  'texture_sharpness',
+  'anisotropic_filtering',
+  'full_reflections',
   'gamma',
   'first_person',
   'first_person_fov',
   'perfOverlay',
   'panel_scale',
+  'panel_key',
   'panel_position',
   'menu_scale',
   'overlay_opacity',
@@ -614,6 +667,7 @@ export const stickFields: string[] = [
 export const postfxFields: string[] = [
   'motion_blur',
   'depth_of_field',
+  'color_filter',
   'vignette',
   'aim_vignette',
   'dark_edges',
@@ -623,6 +677,17 @@ export const postfxFields: string[] = [
 /** World detail & population: lower to cut CPU load in the city (applied live). */
 export const worldFields: string[] = ['draw_scale', 'crowd_density', 'traffic_density']
 
+export const neuralTuningFields = [
+  'neural_rendering_passes', 'neural_rendering_style', 'neural_rendering_strength',
+  'neural_rendering_detail', 'neural_rendering_local_tone', 'neural_rendering_skin_detail',
+  'neural_rendering_auto_mask', 'neural_rendering_preset',
+]
+
+export const vodka090Fields = new Set([
+  'aspectRatio', 'noLetterbox', 'frame_pacing', 'panel_key', 'texture_sharpness',
+  'anisotropic_filtering', 'full_reflections', 'color_filter', ...neuralTuningFields,
+])
+
 /** Dedicated Upscaling & Frame Gen tab fields. */
 export const upscalingTabFields: string[] = [
   'upscaler',
@@ -631,6 +696,7 @@ export const upscalingTabFields: string[] = [
   'ray_reconstruction',
   'neural_rendering',
   'neural_rendering_scale',
+  ...neuralTuningFields,
   'dlssInt8',
   'upscaler_sharpening',
   'upscaler_sharpener',
@@ -673,6 +739,20 @@ export const friendlyDescriptions: Record<string, string> = {
   hdr_black_level: 'HDR 黑位：越低黑色越深（0–100，游戏默认 50）。',
   hdr_brightness: 'HDR 整体亮度（0–100，游戏默认 50），高光仍受最高亮度限制。',
   hdr_paper_white: 'HDR 下 HUD、游戏菜单和 F9/F10 悬浮界面的白点亮度（nit，默认 150）。',
+  frame_pacing: 'Keeps frames evenly spaced when the game runs below the frame rate limit. May add a little input delay.',
+  neural_rendering_passes: 'Stacks multiple DLSS 5 passes per frame. 2× and 3× deepen the look but cost more GPU time and VRAM (capped at 1× on 8 GB GPUs).',
+  neural_rendering_style: 'Natural preserves original exposure and colours. Standard and Cinematic add stronger contrast.',
+  neural_rendering_strength: 'Blends the neural result with the original picture in linear light.',
+  neural_rendering_detail: 'Controls fine surface micro-contrast without lowering resolution.',
+  neural_rendering_local_tone: 'Adjusts local contrast and tone mapping applied by DLSS 5.',
+  neural_rendering_skin_detail: 'Controls character skin detail independently of world micro-contrast.',
+  neural_rendering_auto_mask: 'Automatically masks characters and foreground elements.',
+  neural_rendering_preset: 'Preset B is lighter and faster than Preset A.',
+  texture_sharpness: 'Sharp keeps fine detail when upscaling. Choose Soft if metal grating or fabric shimmers. Off looks blurrier.',
+  anisotropic_filtering: 'Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game’s own, lower levels. After a change, the next start prepares some shaders again.',
+  full_reflections: 'Reflections in water and glass look sharper. Costs some FPS.',
+  color_filter: 'Reduces the yellow cast in the picture. 0% leaves it unchanged; 100% gives the strongest correction.',
+  panel_key: 'Cycle the performance overlay between Off, Simple and Full. Choose Off to disable the shortcut.',
   panel_position: 'F9 性能面板所在屏幕角落（默认左上角）。',
   menu_scale: 'F10 设置菜单及文字大小（75%–115%，保持居中）。',
   overlay_opacity: 'F9/F10 和提示面板的背景不透明度（40%–100%，默认 80%）；文字始终保持不透明。',
@@ -726,6 +806,7 @@ export const titleSwitchOff: Partial<Record<string, string>> = {
   hdr: 'default',
   first_person: 'off',
   ray_reconstruction: 'off',
+  full_reflections: 'off',
   neural_rendering: 'off',
   frame_warp: 'off',
 }
@@ -785,6 +866,54 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: '50%', label: '50%' },
     { value: '25%', label: '25%' },
   ],
+  neural_rendering_passes: [
+    { value: 'default', label: '1×', matches: ['default', '1x'] },
+    { value: '2x', label: '2×' },
+    { value: '3x', label: '3×' },
+  ],
+  neural_rendering_style: [
+    { value: 'default', label: 'Natural', matches: ['default', 'natural'] },
+    { value: 'standard', label: 'Standard' },
+    { value: 'cinematic', label: 'Cinematic' },
+  ],
+  neural_rendering_strength: [
+    { value: 'default', label: '100%', matches: ['default', '100%'] },
+    { value: '80%', label: '80%' },
+    { value: '60%', label: '60%' },
+    { value: '40%', label: '40%' },
+    { value: '20%', label: '20%' },
+  ],
+  neural_rendering_detail: [
+    { value: 'default', label: '100%', matches: ['default', '100%'] },
+    { value: '75%', label: '75%' },
+    { value: '50%', label: '50%' },
+    { value: '25%', label: '25%' },
+    { value: '0%', label: '0%' },
+  ],
+  neural_rendering_local_tone: [
+    { value: 'default', label: '0%', matches: ['default', '0%'] },
+    { value: '25%', label: '25%' },
+    { value: '50%', label: '50%' },
+    { value: '75%', label: '75%' },
+    { value: '100%', label: '100%' },
+  ],
+  neural_rendering_skin_detail: [
+    { value: 'default', label: 'Auto', matches: ['default', 'auto'] },
+    { value: '0%', label: '0%' },
+    { value: '25%', label: '25%' },
+    { value: '50%', label: '50%' },
+    { value: '75%', label: '75%' },
+    { value: '100%', label: '100%' },
+  ],
+  neural_rendering_auto_mask: [
+    { value: 'default', label: 'On', matches: ['default', 'on'] },
+    { value: 'off', label: 'Off' },
+  ],
+  neural_rendering_preset: [
+    { value: 'default', label: 'Auto', matches: ['default', 'auto'] },
+    { value: 'A', label: 'A' },
+    { value: 'B', label: 'B' },
+  ],
   frame_generator: [
     { value: 'default', label: 'Auto' },
     { value: 'dlss', label: 'DLSS' },
@@ -801,6 +930,15 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: 'default', label: 'Full', matches: ['default', 'full'] },
     { value: '1 level down', label: '−1 Level' },
     { value: '2 levels down', label: '−2 Levels' },
+  ],
+  texture_sharpness: [
+    { value: 'default', label: 'Sharp', matches: ['default', 'sharp'] },
+    { value: 'soft', label: 'Soft' },
+    { value: 'off', label: 'Off' },
+  ],
+  anisotropic_filtering: [
+    { value: 'default', label: 'On', matches: ['default', 'on'] },
+    { value: 'off', label: 'Off' },
   ],
   taa: [
     { value: 'default', label: 'Auto' },
@@ -896,6 +1034,49 @@ const seriesSNative = new Set(['1280x720', '1280x800', '1664x936', '1680x1050', 
 
 type Display = Pick<Hardware, 'displayWidth' | 'displayHeight'>
 
+export const aspectRatios = ['16:9', '16:10', '21:9', '32:9', '3:2', '4:3'] as const
+type Aspect = typeof aspectRatios[number]
+
+// Match settings::aspect_group, including rounded and ultrawide display modes.
+export function aspectGroup(width?: number | null, height?: number | null): Aspect | undefined {
+  if (!width || !height) return
+  return aspectRatios.find(ratio => {
+    const [x, y] = ratio.split(':').map(Number)
+    const a = width * y, b = height * x
+    return Math.max(a, b) * 100 <= Math.min(a, b) * 103
+  })
+}
+
+export function resolutionAspect(size: string): Aspect | undefined {
+  const [w, h] = size.split('x').map(Number)
+  return aspectGroup(w, h)
+}
+
+export function displayAspect(display?: Display): Aspect | undefined {
+  return aspectGroup(display?.displayWidth, display?.displayHeight)
+}
+
+export function resolutionGroups(sizes: readonly string[], display?: Display) {
+  const first = displayAspect(display)
+  const order = first ? [first, ...aspectRatios.filter(a => a !== first)] : aspectRatios
+  return order.map(aspect => ({ aspect, sizes: sizes.filter(size => resolutionAspect(size) === aspect) }))
+    .filter(group => group.sizes.length)
+}
+
+// Only the output size is saved. Keep an explicit choice until its group changes.
+export function resolutionForAspect(aspect: string, launch: LaunchOptions, sizes: readonly string[], display?: Display): string {
+  if (aspect === 'default') return 'default'
+  if (resolutionAspect(launch.resolution) === aspect) return launch.resolution
+  const output = outputSize(launch.console, launch.resolution, display, launch.ultrawide)
+  const height = Number(output.split('x')[1])
+  const group = sizes.filter(size => resolutionAspect(size) === aspect)
+  return group.find(size => {
+    const [w, h] = size.split('x').map(Number)
+    return h <= height && w <= (display?.displayWidth || Infinity) && h <= (display?.displayHeight || Infinity)
+  }) ?? group.at(-1) ?? launch.resolution
+}
+
+// Older runtimes expose these output sizes. New modes are manual-only.
 export const resolutionChoices = [
   '3840x2400', '3840x2160', '3440x1440', '2560x1600', '2560x1440', '1920x1200',
   '1920x1080', '1680x1050', '1664x936', '1280x800', '1280x720',
@@ -934,7 +1115,7 @@ export function allowsNative(
 }
 
 const renderScales = new Map([
-  ['default', 0.5], ['native', 1], ['ultra quality', 0.77], ['quality', 2 / 3],
+  ['native', 1], ['ultra quality', 0.77], ['quality', 2 / 3],
   ['balanced', 0.58], ['performance', 0.5], ['ultra performance', 1 / 3],
 ])
 
@@ -955,7 +1136,8 @@ export function renderDimensions(
 ): string {
   const output = outputSize(profile, resolution, display, ultrawide)
   const backend = upscaler === 'default' ? (nvidia ? 'dlss' : 'fsr') : upscaler
-  const effective = mode === 'native' && !allowsNative(profile, resolution, upscaler, nvidia, display, ultrawide) ? 'quality' : mode
+  const effective = mode === 'default' || mode === 'auto' ? defaultUpscalerMode(profile)
+    : mode === 'native' && !allowsNative(profile, resolution, upscaler, nvidia, display, ultrawide) ? 'quality' : mode
   const scale = renderScales.get(effective)
   if (!scale || !/^\d+x\d+$/.test(output) || !['dlss', 'fsr', 'xess'].includes(backend)) return ''
   const unit = backend === 'dlss' && (scale === 1 || !alignDlss) ? 1 : 16
@@ -964,14 +1146,34 @@ export function renderDimensions(
   ).join('×')
 }
 
-// Position zero restores the game camera. Every other position selects one
-// choice from the runtime's settings table, including the lowest angle.
-export function fovSlider(choices: string[], value: string, defaultLabel: string) {
+export const hdrSliderFields: string[] = ['hdr_peak_brightness', 'hdr_black_level', 'hdr_brightness', 'hdr_paper_white']
+
+// Use the backend's discrete choices. Population steps are intentionally uneven.
+export const percentageKeys = new Set([
+  'draw_scale', 'crowd_density', 'traffic_density', 'panel_scale', 'left_stick_sensitivity', 'right_stick_sensitivity', 'color_filter',
+])
+
+export function percentageSlider(choices: string[], value: string, fallback = '100%') {
+  const isDefault = value === 'default'
+  const index = Math.max(0, choices.indexOf(isDefault ? fallback : value))
+  const max = Math.max(0, choices.length - 1)
+  return { index, min: 0, max, isDefault, text: choices[index] ?? fallback, pct: max ? 100 * index / max : 0 }
+}
+
+// Position zero restores the game camera (or the game's own HDR value). Every
+// other position selects one choice from the runtime's settings table,
+// including the lowest.
+export function fovSlider(
+  choices: string[],
+  value: string,
+  defaultLabel: string,
+  format = (choice: string) => `${choice}°`,
+) {
   const index = choices.indexOf(value) + 1
   const max = choices.length
   return {
     index, min: 0, max, isDefault: index === 0,
-    text: index ? `${choices[index - 1]}°` : defaultLabel,
+    text: index ? format(choices[index - 1]) : defaultLabel,
     pct: max ? 100 * index / max : 0,
   }
 }

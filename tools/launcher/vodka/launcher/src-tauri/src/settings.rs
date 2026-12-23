@@ -2,6 +2,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
+    sync::{LazyLock, Mutex},
     time::SystemTime,
 };
 
@@ -44,6 +45,8 @@ struct RawChoice {
 }
 
 struct RawSetting {
+    // Use the engine's exact alias and default handling for VODKA settings.
+    source: Option<&'static vodka::Setting>,
     key: &'static str,
     label: &'static str,
     description: &'static str,
@@ -54,11 +57,12 @@ struct RawSetting {
 }
 
 fn vodka_catalog() -> Vec<RawSetting> {
-    use vodka::{Page, Target};
+    use vodka::Page;
     let mut settings: Vec<RawSetting> = vodka::SETTINGS
         .iter()
         .filter(|def| !def.ini_only())
         .map(|def| RawSetting {
+            source: Some(def),
             key: def.key,
             label: def.label,
             description: def.about,
@@ -69,7 +73,7 @@ fn vodka_catalog() -> Vec<RawSetting> {
                 .collect(),
             default_detail: def.target.layer_default(),
             advanced: def.page == Page::Untested,
-            launch_only: matches!(def.target, Target::OutputSize { .. }),
+            launch_only: def.at_launch(),
         })
         .collect();
     settings.extend(host_panel_settings());
@@ -82,6 +86,7 @@ fn vodka_rdna_catalog() -> Vec<RawSetting> {
         .iter()
         .filter(|def| !def.ini_only())
         .map(|def| RawSetting {
+            source: None,
             key: def.key,
             label: def.label,
             description: def.about,
@@ -100,7 +105,7 @@ fn vodka_rdna_catalog() -> Vec<RawSetting> {
 }
 
 /// Host-only picture settings live in larp-hle/settings/panels.rs, not in
-/// larp-game/settings.rs. VODKA v0.8.1 exposes these three (overlay opacity,
+/// larp-game/settings.rs. VODKA v0.9.0 exposes these three (overlay opacity,
 /// F9 corner and F10 menu size); VODKA RDNA 1.4.2 has the same three.
 fn host_panel_settings() -> Vec<RawSetting> {
     let pct = |values: &[(&'static str, f64)]| -> Vec<RawChoice> {
@@ -110,6 +115,7 @@ fn host_panel_settings() -> Vec<RawSetting> {
     };
     vec![
         RawSetting {
+            source: None,
             key: "panel_position",
             label: "Performance overlay position",
             description: "Choose which corner of the screen shows F9.",
@@ -124,6 +130,7 @@ fn host_panel_settings() -> Vec<RawSetting> {
             launch_only: false,
         },
         RawSetting {
+            source: None,
             key: "menu_scale",
             label: "Settings menu size",
             description: "Resize the F10 menu and its text. The menu stays centered.",
@@ -136,6 +143,7 @@ fn host_panel_settings() -> Vec<RawSetting> {
             launch_only: false,
         },
         RawSetting {
+            source: None,
             key: "overlay_opacity",
             label: "Overlay opacity",
             description: "Lower values show more of the game behind F9, F10 and notices. Text stays solid.",
@@ -156,6 +164,7 @@ fn larpcity_catalog() -> Vec<RawSetting> {
     larpcity::SETTINGS
         .iter()
         .map(|def| RawSetting {
+            source: None,
             key: def.key,
             label: def.label,
             description: def.about,
@@ -176,6 +185,7 @@ fn morebetter_catalog() -> Vec<RawSetting> {
     morebetter::SETTINGS
         .iter()
         .map(|def| RawSetting {
+            source: None,
             key: def.key,
             label: def.label,
             description: def.about,
@@ -191,12 +201,35 @@ fn morebetter_catalog() -> Vec<RawSetting> {
         .collect()
 }
 
+// Older AMD and low-VRAM tracks share the v0.8.1 catalog. Do not
+// advertise new fields, or seed another track with VODKA-only overrides.
+const VODKA_V090_KEYS: &[&str] = &[
+    "frame_pacing", "texture_sharpness", "anisotropic_filtering", "full_reflections",
+    "color_filter", "panel_key", "neural_rendering_passes", "neural_rendering_style",
+    "neural_rendering_strength", "neural_rendering_detail", "neural_rendering_local_tone",
+    "neural_rendering_skin_detail", "neural_rendering_auto_mask", "neural_rendering_preset",
+];
+
+fn legacy_catalog() -> Vec<RawSetting> {
+    let mut cat = vodka_catalog();
+    cat.retain(|def| !VODKA_V090_KEYS.contains(&def.key));
+    if let Some(resolution) = cat.iter_mut().find(|def| def.key == "resolution") {
+        resolution.choices.retain(|choice| matches!(
+            choice.text,
+            "3840x2400" | "3840x2160" | "3440x1440" | "2560x1600" | "2560x1440"
+                | "1920x1200" | "1920x1080" | "1680x1050" | "1664x936" | "1280x800" | "1280x720"
+        ));
+    }
+    cat
+}
+
 fn catalog(track: &str) -> Vec<RawSetting> {
     match track {
         "vodka-rdna" => vodka_rdna_catalog(),
         MORE_BETTER => morebetter_catalog(),
         "nvidia" => larpcity_catalog(),
-        _ => vodka_catalog(),
+        "vodka" => vodka_catalog(),
+        _ => legacy_catalog(),
     }
 }
 
@@ -220,6 +253,13 @@ pub fn definitions() -> Vec<Definition> {
 
 pub fn definitions_for(track: &str) -> Vec<Definition> {
     definitions_of(&catalog(track))
+}
+
+/// A shared resolution preference must not force an unsupported size on another runtime.
+pub fn resolution_supported_for(track: &str, resolution: &str) -> bool {
+    resolution == DEFAULT || catalog(track).iter().any(|def| {
+        def.key == "resolution" && def.choices.iter().any(|choice| choice.text == resolution)
+    })
 }
 
 /// Output sizes offered by any supported track schema.
@@ -247,6 +287,12 @@ fn entry(line: &str) -> Option<(&str, &str)> {
 }
 
 fn parse_value(def: &RawSetting, value: &str) -> Option<&'static str> {
+    if let Some(source) = def.source {
+        if source.is_default_value(value) {
+            return Some(DEFAULT);
+        }
+        return source.choice_index(value).map(|index| source.choices[index].text);
+    }
     if value.eq_ignore_ascii_case(DEFAULT) {
         return Some(DEFAULT);
     }
@@ -284,7 +330,7 @@ fn parse_with(cat: &[RawSetting], text: &str) -> Values {
     values
 }
 
-fn parse(text: &str) -> Values {
+pub(crate) fn parse(text: &str) -> Values {
     parse_with(&vodka_catalog(), text)
 }
 
@@ -297,6 +343,49 @@ pub fn read_optional(path: &Path) -> Result<String> {
 }
 
 pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
+    persist_staged(stage_write(path, data)?, path, || Ok(()))
+}
+
+// Adapted from readmet3xt-lab/Beer-by-Foxhound 7cfbd14 (GPL-3.0-or-later).
+// A scanner can briefly hold the destination open after a read. Keep the
+// synced file and recheck any concurrent edits before each replacement.
+pub(crate) fn persist_staged(
+    file: tempfile::NamedTempFile,
+    path: &Path,
+    mut check: impl FnMut() -> Result<()>,
+) -> Result<()> {
+    retry_persist(
+        file,
+        path,
+        |_| check(),
+        |file| file.persist(path),
+        std::thread::sleep,
+    )
+}
+
+fn retry_persist(
+    mut file: tempfile::NamedTempFile,
+    path: &Path,
+    mut check: impl FnMut(&mut tempfile::NamedTempFile) -> Result<()>,
+    mut persist: impl FnMut(tempfile::NamedTempFile) -> Result<fs::File, tempfile::PersistError>,
+    mut sleep: impl FnMut(std::time::Duration),
+) -> Result<()> {
+    let mut retries = 20;
+    loop {
+        check(&mut file)?;
+        match persist(file) {
+            Ok(_) => return Ok(()),
+            Err(e) if e.error.kind() == std::io::ErrorKind::PermissionDenied && retries > 0 => {
+                file = e.file;
+                retries -= 1;
+                sleep(std::time::Duration::from_millis(25));
+            }
+            Err(e) => return Err(e.error).with_context(|| format!("Replacing {}", path.display())),
+        }
+    }
+}
+
+pub fn stage_write(path: &Path, data: &[u8]) -> Result<tempfile::NamedTempFile> {
     use std::io::Write;
     let parent = path
         .parent()
@@ -305,9 +394,7 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
     file.write_all(data)?;
     file.as_file().sync_all()?;
-    file.persist(path)
-        .with_context(|| format!("Replacing {}", path.display()))?;
-    Ok(())
+    Ok(file)
 }
 
 pub fn path(data_dir: &Path) -> std::path::PathBuf {
@@ -343,9 +430,8 @@ fn rewrite_with(cat: &[RawSetting], text: &str, changes: &Values) -> Result<Stri
         );
     }
 
-    let (bom, source) = text
-        .strip_prefix('\u{feff}')
-        .map_or(("", text), |source| ("\u{feff}", source));
+    let source = text.trim_start_matches('\u{feff}');
+    let bom = &text[..text.len() - source.len()];
     let newline = if source.contains("\r\n") || source.is_empty() {
         "\r\n"
     } else {
@@ -402,7 +488,7 @@ fn rewrite_with(cat: &[RawSetting], text: &str, changes: &Values) -> Result<Stri
             }
         } else if def.launch_only
             || explicit_defaults.contains(key)
-            || value.eq_ignore_ascii_case(DEFAULT)
+            || parse_value(def, value) == Some(DEFAULT)
         {
             if let Some(comment) = comment_only(line) {
                 out.push(comment);
@@ -453,7 +539,20 @@ fn rewrite_with(cat: &[RawSetting], text: &str, changes: &Values) -> Result<Stri
     Ok(format!("{bom}{}{newline}", out.join(newline)))
 }
 
-fn rewrite(text: &str, changes: &Values) -> Result<String> {
+pub(crate) fn profile_choices(key: &str) -> Option<(bool, Vec<&'static str>)> {
+    definitions().into_iter().find(|def| def.key == key).map(|def| (def.launch_only, def.choices))
+}
+
+pub(crate) fn profile_changes(values: &Values) -> Values {
+    let mut changes: Values = vodka_catalog().iter()
+        .filter(|def| !def.launch_only)
+        .map(|def| (def.key.to_owned(), DEFAULT.to_owned()))
+        .collect();
+    changes.extend(values.clone());
+    changes
+}
+
+pub(crate) fn rewrite(text: &str, changes: &Values) -> Result<String> {
     rewrite_with(&vodka_catalog(), text, changes)
 }
 
@@ -464,12 +563,42 @@ pub fn save(data_dir: &Path, changes: &Values) -> Result<Values> {
 pub fn save_for(track: &str, data_dir: &Path, changes: &Values) -> Result<Values> {
     let cat = catalog(track);
     let path = path(data_dir);
-    let before = read_optional(&path)?;
-    let after = rewrite_with(&cat, &before, changes)?;
-    if before != after || !path.exists() {
-        atomic_write(&path, after.as_bytes())?;
-    }
+    let after = save_with(&path, &cat, changes, None, |file| file.persist(&path))?;
     Ok(parse_with(&cat, &after))
+}
+
+fn save_with(
+    path: &Path,
+    cat: &[RawSetting],
+    changes: &Values,
+    source: Option<&str>,
+    persist: impl FnMut(tempfile::NamedTempFile) -> Result<fs::File, tempfile::PersistError>,
+) -> Result<String> {
+    let mut before = read_optional(path)?;
+    let mut after = rewrite_with(cat, source.unwrap_or(&before), changes)?;
+    if before != after || !path.try_exists()? {
+        let mut merges = 0;
+        retry_persist(
+            stage_write(path, after.as_bytes())?,
+            path,
+            |staged| loop {
+                // F10 writes outside the launcher's lock. Recheck after each
+                // sync and sharing violation, including a sync after a merge.
+                let latest = read_optional(path)?;
+                if latest == before {
+                    return Ok(());
+                }
+                ensure!(merges < 4, "Settings keep changing. Please retry the save.");
+                merges += 1;
+                before = latest;
+                after = rewrite_with(cat, &before, changes)?;
+                *staged = stage_write(path, after.as_bytes())?;
+            },
+            persist,
+            std::thread::sleep,
+        )?;
+    }
+    Ok(after)
 }
 
 /* ------------------------------------------------------------------------
@@ -501,21 +630,68 @@ fn modified(path: &Path) -> Option<SystemTime> {
     fs::metadata(path).and_then(|meta| meta.modified()).ok()
 }
 
+// F10 writes directly to the live file. Track which store owns it for
+// each open data folder so refreshing an inactive track cannot read a
+// different runtime's settings. Startup re-establishes this in reconcile().
+static LIVE_STORES: LazyLock<Mutex<HashMap<PathBuf, PathBuf>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn mark_active(live: PathBuf, store: PathBuf) {
+    LIVE_STORES.lock().unwrap().insert(live, store);
+}
+
+pub(crate) fn use_live(live: &Path, store: &Path) -> bool {
+    if !store.is_file() {
+        return true;
+    }
+    LIVE_STORES.lock().unwrap().get(live).is_some_and(|owner| owner == store)
+        && modified(live).is_some_and(|time| Some(time) >= modified(store))
+}
+
 /// Save the live settings file (edited by the game's F10 menu) into the
 /// track's own settings store.
 pub fn capture(base: &Path, data_dir: &Path, track: &str) -> Result<()> {
     copy_if_present(&path(data_dir), &store_path(base, track))
 }
 
+/// The shared file may belong to VODKA on the first switch. Keep its
+/// original in the VODKA store and remove only the new unsupported keys
+/// from the destination copy. Other extensions and comments stay intact.
+fn seed_store(base: &Path, data_dir: &Path, track: &str) -> Result<()> {
+    let live = path(data_dir);
+    let store = store_path(base, track);
+    if track == "vodka" || !live.is_file() {
+        return copy_if_present(&live, &store);
+    }
+    let original = read_optional(&live)?;
+    let has_new_keys = original.trim_start_matches('\u{feff}').lines()
+        .filter_map(entry).any(|(key, _)| VODKA_V090_KEYS.contains(&key));
+    if !has_new_keys {
+        return atomic_write(&store, original.as_bytes());
+    }
+    let main = store_path(base, "vodka");
+    if !main.try_exists()? {
+        atomic_write(&main, original.as_bytes())?;
+    }
+    let mut new_settings = vodka_catalog();
+    new_settings.retain(|def| VODKA_V090_KEYS.contains(&def.key));
+    let clear = new_settings.iter().map(|def| (def.key.into(), DEFAULT.into())).collect();
+    let clean = save_with(&live, &new_settings, &clear, None, |file| file.persist(&live))?;
+    atomic_write(&store, clean.as_bytes())
+}
+
 /// Put the track's stored settings into the live file. A missing store is
 /// seeded from the current live file.
 pub fn activate(base: &Path, data_dir: &Path, track: &str) -> Result<()> {
     let store = store_path(base, track);
+    let live = path(data_dir);
     if store.is_file() {
-        copy_if_present(&store, &path(data_dir))
+        copy_if_present(&store, &live)?;
     } else {
-        copy_if_present(&path(data_dir), &store)
+        seed_store(base, data_dir, track)?;
     }
+    mark_active(live, store);
+    Ok(())
 }
 
 /// Make live and stored settings agree: the newer file wins (F10 edits are
@@ -524,28 +700,23 @@ pub fn reconcile(base: &Path, data_dir: &Path, track: &str) -> Result<()> {
     let store = store_path(base, track);
     let live = path(data_dir);
     if !store.is_file() {
-        return copy_if_present(&live, &store);
+        return activate(base, data_dir, track);
     }
-    if !live.is_file() {
-        return copy_if_present(&store, &live);
+    if modified(&live) > modified(&store) {
+        copy_if_present(&live, &store)?;
+    } else {
+        copy_if_present(&store, &live)?;
     }
-    match (modified(&live), modified(&store)) {
-        (Some(live_time), Some(store_time)) if live_time > store_time => {
-            copy_if_present(&live, &store)
-        }
-        _ => copy_if_present(&store, &live),
-    }
+    mark_active(live, store);
+    Ok(())
 }
 
 /// Settings shown for `track`: its own store, seeded from the live file on
 /// first use.
 pub fn load_tracked(base: &Path, data_dir: &Path, track: &str) -> Result<Values> {
     let store = store_path(base, track);
-    let text = if store.is_file() {
-        read_optional(&store)?
-    } else {
-        read_optional(&path(data_dir))?
-    };
+    let live = path(data_dir);
+    let text = read_optional(if use_live(&live, &store) { &live } else { &store })?;
     Ok(parse_with(&catalog(track), &text))
 }
 
@@ -557,21 +728,165 @@ pub fn save_tracked(
     changes: &Values,
 ) -> Result<Values> {
     let store = store_path(base, track);
-    let before = if store.is_file() {
-        read_optional(&store)?
-    } else {
-        read_optional(&path(data_dir))?
-    };
+    let live = path(data_dir);
     let cat = catalog(track);
-    let after = rewrite_with(&cat, &before, changes)?;
+    if !store.is_file() {
+        // Validate before touching the live file on the first save.
+        rewrite_with(&cat, "", changes)?;
+        seed_store(base, data_dir, track)?;
+    }
+    let source = if use_live(&live, &store) { None } else { Some(read_optional(&store)?) };
+    let after = save_with(&live, &cat, changes, source.as_deref(), |file| file.persist(&live))?;
     atomic_write(&store, after.as_bytes())?;
-    atomic_write(&path(data_dir), after.as_bytes())?;
+    mark_active(live, store);
     Ok(parse_with(&cat, &after))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_and_rewrites_bom_prefixed_first_ini_key() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let original = "\u{feff}\u{feff}frame_rate = 30\n";
+        atomic_write(&path(dir), original.as_bytes()).unwrap();
+        assert_eq!(load(dir).unwrap()["frame_rate"], "30");
+        let values = save(dir, &Values::from([("frame_rate".into(), "40".into())])).unwrap();
+        assert_eq!(values["frame_rate"], "40");
+        assert_eq!(fs::read_to_string(path(dir)).unwrap(), original.replace("30", "40"));
+    }
+
+    #[test]
+    fn persist_retries_only_permission_denied_and_keeps_the_staged_file() {
+        use std::io::ErrorKind;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.ini");
+        for (kind, failures, retries) in [
+            (ErrorKind::PermissionDenied, 20, 20),
+            (ErrorKind::PermissionDenied, 21, 20),
+            (ErrorKind::InvalidInput, 1, 0),
+        ] {
+            let (mut checks, mut attempts, mut waits) = (0, 0, 0);
+            let result = retry_persist(
+                stage_write(&path, b"saved").unwrap(),
+                &path,
+                |_| {
+                    checks += 1;
+                    Ok(())
+                },
+                |file| {
+                    attempts += 1;
+                    if attempts <= failures {
+                        Err(tempfile::PersistError { file, error: kind.into() })
+                    } else {
+                        file.persist(&path)
+                    }
+                },
+                |delay| {
+                    assert_eq!(delay, std::time::Duration::from_millis(25));
+                    waits += 1;
+                },
+            );
+            assert_eq!((checks, attempts, waits), (retries + 1, retries + 1, retries));
+            if failures == retries {
+                result.unwrap();
+                assert_eq!(fs::read(&path).unwrap(), b"saved");
+            } else {
+                assert_eq!(result.unwrap_err().downcast::<std::io::Error>().unwrap().kind(), kind);
+            }
+        }
+    }
+
+    #[test]
+    fn concurrent_edit_stops_a_pending_persist_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bindings.ini");
+        fs::write(&path, b"original").unwrap();
+        let result = retry_persist(
+            stage_write(&path, b"staged").unwrap(),
+            &path,
+            |_| {
+                ensure!(fs::read(&path)? == b"original", "bindings-changed");
+                Ok(())
+            },
+            |file| Err(tempfile::PersistError { file, error: std::io::ErrorKind::PermissionDenied.into() }),
+            |_| fs::write(&path, b"edited").unwrap(),
+        );
+        assert_eq!(result.unwrap_err().to_string(), "bindings-changed");
+        assert_eq!(fs::read(&path).unwrap(), b"edited");
+    }
+
+    #[test]
+    fn save_merges_an_f10_edit_during_a_replacement_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = path(dir.path());
+        atomic_write(&path, b"frame_rate = 30\nmotion_blur = on\n").unwrap();
+        let changes = Values::from([("frame_rate".into(), "40".into())]);
+        let mut attempts = 0;
+        let saved = save_with(&path, &vodka_catalog(), &changes, None, |file| {
+            attempts += 1;
+            if attempts == 1 {
+                fs::write(&path, "frame_rate = 30\nmotion_blur = off ; F10\n").unwrap();
+                return Err(tempfile::PersistError {
+                    file,
+                    error: std::io::ErrorKind::PermissionDenied.into(),
+                });
+            }
+            file.persist(&path)
+        })
+        .unwrap();
+        let saved = parse(&saved);
+        assert_eq!(attempts, 2);
+        assert_eq!(saved["frame_rate"], "40");
+        assert_eq!(saved["motion_blur"], "off");
+        assert_eq!(saved, load(dir.path()).unwrap());
+        assert_eq!(
+            fs::read_to_string(path).unwrap(),
+            "frame_rate = 40\nmotion_blur = off ; F10\n"
+        );
+    }
+
+    #[test]
+    fn panel_key_shares_the_runtime_choices_and_reserves_f10() {
+        let def = definitions().into_iter().find(|d| d.key == "panel_key").unwrap();
+        assert_eq!(def.default_detail, Some("f9"));
+        assert!(!def.launch_only && !def.advanced);
+        assert_eq!(def.choices.len(), 20);
+        for choice in def.choices {
+            let changes = Values::from([("panel_key".into(), choice.into())]);
+            let saved = rewrite("", &changes).unwrap();
+            assert!(saved.contains("[picture]"));
+            assert_eq!(parse(&saved), changes);
+        }
+        assert_eq!(parse("panel_key = PgUp")["panel_key"], "pageup");
+        assert_eq!(parse("panel_key = Disabled")["panel_key"], "off");
+        for invalid in ["f10", "F10", "121"] {
+            assert!(parse(&format!("panel_key = {invalid}")).is_empty());
+            assert!(rewrite("", &Values::from([("panel_key".into(), invalid.into())])).is_err());
+        }
+    }
+
+    #[test]
+    fn neural_tuning_choices_round_trip_without_changing_other_preferences() {
+        let defs = definitions();
+        let controls: Vec<_> = defs.iter().filter(|d| d.key.starts_with("neural_rendering_")).collect();
+        assert_eq!(controls.len(), 9);
+        let existing = "[picture]\nframe_rate = 120\n; keep\n";
+        for def in controls {
+            assert!(!def.advanced && !def.launch_only);
+            let edit = |value: &str| Values::from([(def.key.into(), value.into())]);
+            for choice in &def.choices {
+                let saved = rewrite(existing, &edit(choice)).unwrap();
+                assert_eq!(parse(&saved)[def.key], *choice);
+                let reset = rewrite(&saved, &edit(DEFAULT)).unwrap();
+                assert!(!parse(&reset).contains_key(def.key));
+                assert!(reset.contains("frame_rate = 120") && reset.contains("; keep"));
+            }
+            assert!(rewrite(existing, &edit("invalid")).is_err());
+        }
+    }
 
     #[test]
     fn first_person_fov_has_a_distinct_default_and_preserves_camera_mode() {
@@ -667,20 +982,29 @@ mod tests {
     }
 
     #[test]
-    fn screen_effect_toggles_round_trip_through_settings_ini() {
+    fn screen_effects_round_trip_through_settings_ini() {
         let temp = tempfile::tempdir().unwrap();
         let edits = Values::from([
             ("depth_of_field".into(), "off".into()),
+            ("color_filter".into(), "75%".into()),
             ("vignette".into(), "off".into()),
             ("aim_vignette".into(), "off".into()),
             ("dark_edges".into(), "off".into()),
             ("heat_haze".into(), "off".into()),
         ]);
         let loaded = save(temp.path(), &edits).unwrap();
-        for key in ["depth_of_field", "vignette", "aim_vignette", "dark_edges", "heat_haze"] {
-            assert_eq!(loaded.get(key).map(String::as_str), Some("off"), "{key}");
-        }
-        assert!(rewrite("", &Values::from([("resolution".into(), "1920x1080".into())])).is_err());
+        assert_eq!(loaded, edits);
+        let filter = definitions()
+            .into_iter()
+            .find(|d| d.key == "color_filter")
+            .unwrap();
+        assert_eq!(filter.default_detail, Some("0%"));
+        assert!(
+            rewrite("", &Values::from([("color_filter".into(), "80%".into())])).is_err()
+        );
+        assert!(
+            rewrite("", &Values::from([("resolution".into(), "1920x1080".into())])).is_err()
+        );
     }
 
     #[test]
@@ -740,6 +1064,59 @@ mod tests {
         assert_eq!(load(&data).unwrap()["motion_blur"], "off");
         // First load of a track with no store is seeded from the live file.
         assert_eq!(load_tracked(&base, &data, "amd").unwrap()["motion_blur"], "off");
+    }
+
+    #[test]
+    fn active_f10_changes_survive_refresh_and_an_unrelated_launcher_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("base");
+        let data = dir.path().join("data");
+        let edit = |key: &str, value: &str| Values::from([(key.into(), value.into())]);
+        save_tracked(&base, &data, "nvidia", &edit("frame_rate", "30")).unwrap();
+        save_tracked(&base, &data, "vodka", &edit("frame_rate", "60")).unwrap();
+        atomic_write(&path(&data), b"frame_rate = 120\nframe_pacing = off ; F10\n").unwrap();
+        assert_eq!(load_tracked(&base, &data, "vodka").unwrap()["frame_pacing"], "off");
+        assert_eq!(load_tracked(&base, &data, "nvidia").unwrap()["frame_rate"], "30");
+        let values = save_tracked(&base, &data, "vodka", &edit("panel_key", "f8")).unwrap();
+        assert_eq!(values["frame_rate"], "120");
+        assert_eq!(values["frame_pacing"], "off");
+        let saved = fs::read_to_string(store_path(&base, "vodka")).unwrap();
+        assert!(saved.contains("frame_pacing = off ; F10"));
+        assert!(saved.contains("panel_key = f8"));
+    }
+
+    #[test]
+    fn vodka_v090_controls_are_isolated_on_first_switch_and_return() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().join("base");
+        let data = temp.path().join("data");
+        let defs = definitions_for("vodka");
+        let mut edits = Values::new();
+        for &key in VODKA_V090_KEYS {
+            let def = defs.iter().find(|def| def.key == key).unwrap();
+            assert!(!def.advanced && !def.launch_only);
+            edits.insert(key.into(), def.choices[0].into());
+        }
+        assert_eq!(edits.len(), 14);
+        assert!(resolution_supported_for("vodka", "5120x2160"));
+        assert!(!resolution_supported_for("amd", "5120x2160"));
+        assert!(resolution_supported_for("lowvram", "1920x1080"));
+        atomic_write(&path(&data), b"; header\nframe_rate = 60\nunknown_option = 7\n").unwrap();
+        save_tracked(&base, &data, "vodka", &edits).unwrap();
+        let original = fs::read(&path(&data)).unwrap();
+        for track in ["vodka-rdna", "amd", "lowvram", "nvidia", MORE_BETTER, "victory"] {
+            let cat = catalog(track);
+            assert!(!cat.iter().any(|def| VODKA_V090_KEYS.contains(&def.key)), "{track}");
+            activate(&base, &data, track).unwrap();
+            let text = fs::read_to_string(path(&data)).unwrap();
+            assert!(text.contains("; header") && text.contains("unknown_option = 7"));
+            assert!(text.contains("frame_rate = 60"));
+            assert!(!text.lines().filter_map(entry).any(|(key, _)| VODKA_V090_KEYS.contains(&key)));
+            assert!(save_tracked(&base, &data, track, &edits).is_err());
+            assert_eq!(fs::read_to_string(path(&data)).unwrap(), text);
+            activate(&base, &data, "vodka").unwrap();
+            assert_eq!(fs::read(path(&data)).unwrap(), original);
+        }
     }
 
     #[test]

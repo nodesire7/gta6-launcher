@@ -350,8 +350,8 @@ namespace LarpZhLauncher
         static void Unpack(string zipFile, string stage)
         {
             var allowed = new Regex(@"\A(?:vodka(?:-launcher)?\.exe|LICENSE|(?:README|CHANGELOG)\.md|scripts/get-runtimes\.ps1|" +
-                @"linux/(?:common\.sh|run\.sh|setup\.sh|README\.md)|licenses/(?:D3D12MA-(?:LICENSE|NOTICES)|VI-Ultrawide-CREDITS)\.txt|" +
-                @"shader-replace/(?:[0-9a-f]{16}\.(?:compute|pixel|vertex|mesh)\.(?:dxil|interface|views)|nvidia-od/191ecaed66eea3b1\.compute\.dxil))\z");
+                @"linux/(?:common\.sh|run\.sh|setup\.sh|README\.md)|licenses/(?:Archivo-OFL|NIS-LICENSE|D3D12MA-(?:LICENSE|NOTICES)|VI-Ultrawide-CREDITS)\.txt|" +
+                @"shader-replace/(?:[0-9a-f]{16}\.(?:compute|pixel|vertex|mesh)\.(?:dxil|interface|views|cbvs|srvs|tsrvs|tuavs)|nvidia-od/191ecaed66eea3b1\.compute\.dxil))\z");
             using (var zip = ZipFile.OpenRead(zipFile)) {
                 long total = 0;
                 foreach (var entry in zip.Entries) {

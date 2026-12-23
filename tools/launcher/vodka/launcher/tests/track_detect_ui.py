@@ -26,7 +26,7 @@ def main():
         exe = Path(shutil.copyfile(exe_src, root / "launcher-test.exe"))
         with isolated_page(pw, root, exe) as (page, context):
             page.locator("#tab-Play").click()
-            page.wait_for_selector("#gbt-track", timeout=20000)
+            page.wait_for_selector("#gbt-track-trigger", timeout=20000)
             option = page.locator('#gbt-track option[value="nvidia"]')
             assert "未安装" in (option.inner_text() or ""), option.inner_text()
 

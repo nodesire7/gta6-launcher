@@ -7,7 +7,7 @@ import tempfile
 from playwright.sync_api import expect, sync_playwright
 
 from desktop_lobby_e2e import invoke
-from steam_desktop_ui import isolated_page
+from steam_desktop_ui import isolated_page, select_track
 
 
 def check(launcher: Path, runtime: Path) -> None:
@@ -60,7 +60,7 @@ def check(launcher: Path, runtime: Path) -> None:
             expect(native).not_to_be_checked()
             assert invoke(page, "bootstrap", {})["config"]["launch"]["disableNativeMods"] is True
             page.locator("#tab-Play").click()
-            page.locator("#gbt-track").select_option("amd")
+            select_track(page, "amd")
             expect(page.locator("#gbt-track")).to_be_enabled(timeout=30_000)
             page.locator("#tab-Mods").click()
             expect(page.locator("#pane")).to_contain_text("VODKA v0.7.0")

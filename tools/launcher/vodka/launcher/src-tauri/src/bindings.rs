@@ -40,6 +40,9 @@ pub const ACTION_KEYS: &[&str] = &[
     "Handbrake",
     "AircraftYawLeft",
     "AircraftYawRight",
+    "AircraftRollLeft",
+    "AircraftRollRight",
+    "AircraftFire",
     "AircraftPitchForward",
     "AircraftPitchBack",
     "AircraftGear",
@@ -62,6 +65,7 @@ pub const SINGLE_KEY_ACTIONS: &[&str] = &[
     "Handbrake",
     "AircraftYawLeft",
     "AircraftYawRight",
+    "AircraftFire",
     "AircraftGear",
     "RightStickMouse",
 ];
@@ -78,6 +82,9 @@ const BACKFILL_ACTIONS: &[&str] = &[
     "Handbrake",
     "AircraftYawLeft",
     "AircraftYawRight",
+    "AircraftRollLeft",
+    "AircraftRollRight",
+    "AircraftFire",
     "AircraftPitchForward",
     "AircraftPitchBack",
     "AircraftGear",
@@ -107,6 +114,9 @@ pub struct Bindings {
     pub keyboard_driving: bool,
     pub vehicle_auto_center: String,
     pub native_actions: bool,
+    pub aircraft_bumper_yaw: bool,
+    pub aircraft_tenkeyless: bool,
+    pub auto_pad_layout: bool,
     pub wheel_weapon_switch: bool,
     pub sprint_mode: String,
     pub keys: BTreeMap<String, Vec<String>>,
@@ -121,7 +131,7 @@ impl Default for Bindings {
             ("MoveLeft", &["A"][..]),
             ("MoveRight", &["D"][..]),
             // Default is empty because A = Shift, Enter maps Shift directly to
-            // Run/Sprint on GTA VI's Classic scheme without crouching.
+            // Run/Sprint on the Classic scheme without crouching.
             ("Sprint", &[][..]),
             ("RT", &["Mouse1"][..]),
             ("LT", &["Mouse2"][..]),
@@ -148,6 +158,9 @@ impl Default for Bindings {
             ("Handbrake", &["Space"][..]),
             ("AircraftYawLeft", &["Q"][..]),
             ("AircraftYawRight", &["E"][..]),
+            ("AircraftRollLeft", &[][..]),
+            ("AircraftRollRight", &[][..]),
+            ("AircraftFire", &[][..]),
             ("AircraftPitchForward", &["Shift"][..]),
             ("AircraftPitchBack", &["Ctrl"][..]),
             ("AircraftGear", &["G"][..]),
@@ -174,6 +187,9 @@ impl Default for Bindings {
             keyboard_driving: true,
             vehicle_auto_center: "auto".to_owned(),
             native_actions: true,
+            aircraft_bumper_yaw: false,
+            aircraft_tenkeyless: false,
+            auto_pad_layout: true,
             wheel_weapon_switch: true,
             sprint_mode: "tap".to_owned(),
             keys,
@@ -243,6 +259,12 @@ pub fn normalize_key(token: &str) -> Result<String> {
         return Ok(upper);
     }
     if let Some(hex) = upper.strip_prefix("0X") {
+        // `from_str_radix` takes a leading sign, so `0x+41` would read as 0x41.
+        // The runtime refuses it, so refuse it here too.
+        ensure!(
+            hex.bytes().all(|b| b.is_ascii_hexdigit()),
+            "Invalid hex virtual key code: {trimmed}"
+        );
         let code = u8::from_str_radix(hex, 16)
             .with_context(|| format!("Invalid hex virtual key code: {trimmed}"))?;
         ensure!(
@@ -336,6 +358,8 @@ const ACTION_ALIASES: &[(&str, &str)] = &[
     ("YawRight", "AircraftYawRight"),
     ("aircraft_gear", "AircraftGear"),
     ("LandingGear", "AircraftGear"),
+    ("AircraftPitchDown", "AircraftPitchForward"),
+    ("AircraftPitchUp", "AircraftPitchBack"),
     ("right_stick_mouse", "RightStickMouse"),
 ];
 
@@ -356,6 +380,40 @@ pub fn parse(text: &str) -> Result<Bindings> {
     parse_with_extras(text, |_| {})
 }
 
+// The editor preserves hex spellings. For legacy layout detection they
+// represent the same physical keys as the stock names in the runtime.
+fn stock_key_name(key: &str) -> String {
+    match key {
+        "0x01" => "Mouse1",
+        "0x02" => "Mouse2",
+        "0x04" => "Mouse3",
+        "0x05" => "Mouse4",
+        "0x06" => "Mouse5",
+        "0x08" => "Backspace",
+        "0x09" => "Tab",
+        "0x0D" => "Enter",
+        "0x10" => "Shift",
+        "0x11" => "Ctrl",
+        "0x12" => "Alt",
+        "0x14" => "CapsLock",
+        "0x1B" => "Esc",
+        "0x20" => "Space",
+        "0x25" => "Left",
+        "0x26" => "Up",
+        "0x27" => "Right",
+        "0x28" => "Down",
+        _ => {
+            if let Some(hex) = key.strip_prefix("0x")
+                && hex.bytes().all(|b| b.is_ascii_hexdigit())
+                && let Ok(vk @ b'A'..=b'Z') = u8::from_str_radix(hex, 16)
+            {
+                return char::from(vk).to_string();
+            }
+            key
+        }
+    }.to_owned()
+}
+
 fn parse_with_extras(text: &str, mut keep: impl FnMut(&str)) -> Result<Bindings> {
     let defaults = Bindings::default();
     let mut b = Bindings {
@@ -370,6 +428,9 @@ fn parse_with_extras(text: &str, mut keep: impl FnMut(&str)) -> Result<Bindings>
         keyboard_driving: defaults.keyboard_driving,
         vehicle_auto_center: defaults.vehicle_auto_center.clone(),
         native_actions: defaults.native_actions,
+        aircraft_bumper_yaw: defaults.aircraft_bumper_yaw,
+        aircraft_tenkeyless: defaults.aircraft_tenkeyless,
+        auto_pad_layout: defaults.auto_pad_layout,
         wheel_weapon_switch: defaults.wheel_weapon_switch,
         sprint_mode: "tap".to_owned(),
         keys: ACTION_KEYS
@@ -377,6 +438,7 @@ fn parse_with_extras(text: &str, mut keep: impl FnMut(&str)) -> Result<Bindings>
             .map(|&k| (k.to_owned(), Vec::new()))
             .collect(),
     };
+    let mut explicit_layout = false;
     let mut sprint_mode_set = false;
     let mut sensitivity_set = false;
     let mut seen_actions = std::collections::HashSet::<&'static str>::new();
@@ -451,9 +513,25 @@ fn parse_with_extras(text: &str, mut keep: impl FnMut(&str)) -> Result<Bindings>
                 .to_owned();
             continue;
         }
+        if key.eq_ignore_ascii_case("AutoPadLayout") || key.eq_ignore_ascii_case("auto_pad_layout") {
+            explicit_layout = true;
+            b.auto_pad_layout = parse_flag(val)
+                .with_context(|| format!("bindings.ini line {line_no}: invalid AutoPadLayout"))?;
+            continue;
+        }
         if key.eq_ignore_ascii_case("NativeActions") || key.eq_ignore_ascii_case("native_actions") {
             b.native_actions = parse_flag(val)
                 .with_context(|| format!("bindings.ini line {line_no}: invalid NativeActions"))?;
+            continue;
+        }
+        if key.eq_ignore_ascii_case("AircraftBumperYaw") {
+            b.aircraft_bumper_yaw = parse_flag(val)
+                .with_context(|| format!("bindings.ini line {line_no}: invalid AircraftBumperYaw"))?;
+            continue;
+        }
+        if key.eq_ignore_ascii_case("AircraftTenkeyless") {
+            b.aircraft_tenkeyless = parse_flag(val)
+                .with_context(|| format!("bindings.ini line {line_no}: invalid AircraftTenkeyless"))?;
             continue;
         }
         if key.eq_ignore_ascii_case("WheelWeaponSwitch") || key.eq_ignore_ascii_case("wheel_weapon_switch") {
@@ -510,7 +588,13 @@ fn parse_with_extras(text: &str, mut keep: impl FnMut(&str)) -> Result<Bindings>
     // an older bindings.ini that never specified them.
     // Existing files can already use N for a different action. Keep that
     // key and serialize Horn = none instead of masking it on the next save.
-    let horn_key_taken = b.keys.values().flatten().any(|key| key == "N" || key == "0x4E");
+    let active = |action: &str| b.aircraft_bumper_yaw
+        || !matches!(action, "AircraftRollLeft" | "AircraftRollRight" | "AircraftFire");
+    let mut active_keys = b.keys.iter().filter(|(action, _)| active(action)).flat_map(|(_, keys)| keys);
+    let horn_key_taken = active_keys.clone().any(|key| key == "N" || key == "0x4E");
+    // The game reads a missing Focus line as CapsLock alone. Never add the
+    // default file's Mouse4 to Focus when the file gives it to another action.
+    let focus_mouse_taken = active_keys.any(|key| key == "Mouse4" || key == "0x05");
     let pitch_explicit = seen_actions.contains("AircraftPitchForward") || seen_actions.contains("AircraftPitchBack");
     for &action in BACKFILL_ACTIONS {
         if pitch_explicit && matches!(action, "AircraftPitchForward" | "AircraftPitchBack") {
@@ -522,8 +606,32 @@ fn parse_with_extras(text: &str, mut keep: impl FnMut(&str)) -> Result<Bindings>
         if !seen_actions.contains(action)
             && let Some(def_keys) = defaults.keys.get(action)
         {
-            b.keys.insert(action.to_owned(), def_keys.clone());
+            let mut keys = def_keys.clone();
+            if action == "Focus" && focus_mouse_taken {
+                keys.retain(|key| key != "Mouse4");
+            }
+            b.keys.insert(action.to_owned(), keys);
         }
+    }
+    // Match runtime migration before an unrelated launcher edit can persist
+    // an implicit choice. A missing Focus line is CapsLock alone in game.
+    if !explicit_layout && !seen_actions.is_empty() {
+        b.auto_pad_layout = seen_actions.contains("Focus") && defaults.keys.iter().all(|(action, stock)| {
+            if !active(action) {
+                return true;
+            }
+            let mut effective = Vec::new();
+            for key in &b.keys[action] {
+                let key = stock_key_name(key);
+                if !effective.contains(&key) {
+                    effective.push(key);
+                }
+                if SINGLE_KEY_ACTIONS.contains(&action.as_str()) {
+                    break;
+                }
+            }
+            effective == *stock
+        });
     }
     Ok(b)
 }
@@ -581,7 +689,7 @@ pub fn validate_and_normalize(mut b: Bindings) -> Result<Bindings> {
 
 pub fn format_ini(b: &Bindings) -> String {
     let mut out = String::new();
-    out.push_str("# Edit while the game is closed, or live via F10 -> Controls.\n");
+    out.push_str("# Edit while the game is closed, or live via F10 -> Key bindings.\n");
     out.push_str("# Multiple keys for one button are separated by commas. Mouse1 = left, Mouse2 = right.\n");
     out.push_str(&format!(
         "# These actions accept only one key each: {}\n",
@@ -601,6 +709,13 @@ pub fn format_ini(b: &Bindings) -> String {
     out.push_str(&format!("KeyboardDriving = {}\n", u8::from(b.keyboard_driving)));
     out.push_str(&format!("VehicleAutoCenter = {}\n", b.vehicle_auto_center));
     out.push_str(&format!("NativeActions = {}\n", u8::from(b.native_actions)));
+    if b.aircraft_bumper_yaw {
+        out.push_str("AircraftBumperYaw = 1\n");
+    }
+    if b.aircraft_tenkeyless {
+        out.push_str("AircraftTenkeyless = 1\n");
+    }
+    out.push_str(&format!("AutoPadLayout = {}\n", u8::from(b.auto_pad_layout)));
     out.push_str(&format!("WheelWeaponSwitch = {}\n", u8::from(b.wheel_weapon_switch)));
 
     let write_action = |out: &mut String, action: &str, write_none: bool| {
@@ -623,6 +738,9 @@ pub fn format_ini(b: &Bindings) -> String {
         "Handbrake",
         "AircraftYawLeft",
         "AircraftYawRight",
+        "AircraftRollLeft",
+        "AircraftRollRight",
+        "AircraftFire",
         "AircraftPitchForward",
         "AircraftPitchBack",
         "AircraftGear",
@@ -997,4 +1115,110 @@ mod tests {
         // Single-key actions: the last row wins, `none` included.
         assert!(parse("Headlights = H\nHeadlights = none\n").unwrap().keys["Headlights"].is_empty());
     }
+    #[test]
+    fn aircraft_bumper_yaw_roundtrips_and_defaults_to_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bindings.ini");
+        assert!(!load(&path).unwrap().bindings.aircraft_bumper_yaw);
+        fs::write(&path, "MoveLeft = A\nAircraftYawLeft = Q\n").unwrap();
+        let bindings = load(&path).unwrap().bindings;
+        let b = bindings;
+        assert!(!b.aircraft_bumper_yaw);
+        save(&path, b).unwrap();
+        assert!(!fs::read_to_string(&path).unwrap().contains("AircraftBumperYaw"));
+        let bindings = load(&path).unwrap().bindings;
+        let mut b = bindings;
+        b.aircraft_bumper_yaw = true;
+        let payload = serde_json::to_value(&b).unwrap();
+        assert_eq!(payload["aircraftBumperYaw"], true);
+        let saved = save(&path, serde_json::from_value(payload).unwrap()).unwrap().bindings;
+        let reloaded = load(&path).unwrap().bindings;
+        assert_eq!(reloaded, saved);
+        assert!(reloaded.aircraft_bumper_yaw);
+        assert_eq!(reloaded.keys["AircraftYawLeft"], ["Q"]);
+        assert_eq!(reloaded.keys["MoveLeft"], ["A"]);
+        assert!(fs::read_to_string(&path).unwrap().contains("AircraftBumperYaw = 1\n"));
+        let bindings = load(&path).unwrap().bindings;
+        let mut b = bindings;
+        b.aircraft_bumper_yaw = false;
+        save(&path, b).unwrap();
+        assert!(!fs::read_to_string(&path).unwrap().contains("AircraftBumperYaw"));
+        assert!(!reset(&path).unwrap().bindings.aircraft_bumper_yaw);
+        assert!(!load(&path).unwrap().bindings.aircraft_bumper_yaw);
+    }
+
+    #[test]
+    fn aircraft_tenkeyless_roundtrips_without_rewriting_look_or_flight_keys() {
+        let mut b = parse("LookLeft = P\nAircraftRollLeft = Num4\nAircraftRollRight = Num6\n").unwrap();
+        assert!(!b.aircraft_tenkeyless);
+        assert!(!format_ini(&b).contains("AircraftTenkeyless"));
+        b.aircraft_tenkeyless = true;
+        let reloaded = parse(&format_ini(&b)).unwrap();
+        assert!(reloaded.aircraft_tenkeyless);
+        assert_eq!(reloaded.keys, b.keys);
+        assert!(parse("AircraftTenkeyless = invalid\n").is_err());
+    }
+
+    #[test]
+    fn aircraft_roll_and_fire_load_edit_save_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bindings.ini");
+        fs::write(
+            &path,
+            "MoveLeft = A\nMoveRight = D\nAircraftRollLeft = Num4, Left\n\
+             AircraftRollRight = Num6\nAircraftFire = Space\n[Plugin]\nCustom = 42\n",
+        ).unwrap();
+        let bindings = load(&path).unwrap().bindings;
+        let loaded = bindings;
+        assert_eq!(loaded.keys["AircraftRollLeft"], ["Num4", "Left"]);
+        assert_eq!(loaded.keys["AircraftRollRight"], ["Num6"]);
+        assert_eq!(loaded.keys["AircraftFire"], ["Space"]);
+        // Follow the launcher payload path, including an edit before saving.
+        let payload = serde_json::to_value(&loaded).unwrap();
+        let mut edited: Bindings = serde_json::from_value(payload).unwrap();
+        edited.keys.insert(
+            "AircraftRollRight".into(), vec!["num8".into(), "Right".into()],
+        );
+        edited.keys.insert("AircraftFire".into(), vec!["mouse5".into()]);
+        let saved = save(&path, edited).unwrap().bindings;
+        let reloaded = load(&path).unwrap().bindings;
+        assert_eq!(reloaded, saved);
+        assert_eq!(reloaded.keys["AircraftRollLeft"], ["Num4", "Left"]);
+        assert_eq!(reloaded.keys["AircraftRollRight"], ["Num8", "Right"]);
+        assert_eq!(reloaded.keys["AircraftFire"], ["Mouse5"]);
+        assert_eq!(reloaded.keys["MoveLeft"], ["A"]);
+        assert_eq!(reloaded.keys["MoveRight"], ["D"]);
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("[Plugin]\nCustom = 42"));
+    }
+
+    #[test]
+    fn aircraft_overrides_default_to_unbound_and_can_be_cleared() {
+        let actions = ["AircraftRollLeft", "AircraftRollRight", "AircraftFire"];
+        for b in [Bindings::default(), parse("MoveUp = Z").unwrap()] {
+            let text = format_ini(&b);
+            for action in actions {
+                assert!(b.keys[action].is_empty());
+                assert!(text.contains(&format!("{action} = none\n")));
+            }
+            assert_eq!(parse(&text).unwrap(), b);
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bindings.ini");
+        let mut b = parse(
+            "AircraftRollLeft = Num4\nAircraftRollRight = Num6\nAircraftFire = Space",
+        ).unwrap();
+        for action in actions {
+            b.keys.get_mut(action).unwrap().clear();
+        }
+        save(&path, b).unwrap();
+        let reloaded = load(&path).unwrap().bindings;
+        for action in actions {
+            assert!(reloaded.keys[action].is_empty());
+        }
+        assert!(SINGLE_KEY_ACTIONS.contains(&"AircraftFire"));
+        assert!(!SINGLE_KEY_ACTIONS.contains(&"AircraftRollLeft"));
+        assert!(!SINGLE_KEY_ACTIONS.contains(&"AircraftRollRight"));
+    }
+
 }

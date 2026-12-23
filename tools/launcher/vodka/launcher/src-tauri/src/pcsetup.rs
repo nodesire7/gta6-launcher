@@ -469,7 +469,6 @@ fn check_game_files(game_dir: &Path) -> Check {
 #[derive(Debug, Default)]
 pub struct ShaderPackAudit {
     pub vodka_files: usize,
-    release_files: usize,
     /// Shader files and pack markers that are not VODKA's (see [`release_shader_name`]).
     pub foreign_files: Vec<PathBuf>,
     pub foreign_dxil: usize,
@@ -495,7 +494,7 @@ pub(crate) fn release_shader_name(name: &str) -> bool {
     hash.len() == 16
         && hash.bytes().all(|b| b.is_ascii_hexdigit())
         && matches!(parts.next(), Some("compute" | "pixel" | "vertex" | "mesh"))
-        && matches!(parts.next(), Some("dxil" | "views" | "interface"))
+        && matches!(parts.next(), Some("dxil" | "views" | "interface" | "cbvs" | "srvs" | "tsrvs" | "tuavs"))
         && parts.next().is_none()
 }
 
@@ -524,9 +523,6 @@ pub fn audit_shader_replace(dir: &Path) -> ShaderPackAudit {
         let lower = name.to_ascii_lowercase();
         if SHIPPED_SHADERS.binary_search(&lower.as_str()).is_ok() {
             audit.vodka_files += 1;
-            if RELEASE_SHADERS.binary_search(&lower.as_str()).is_ok() {
-                audit.release_files += 1;
-            }
         } else if lower == ".shader-pack-version" || release_shader_name(&lower) {
             if lower == ".shader-pack-version" {
                 audit.has_victory_marker = true;
@@ -541,21 +537,124 @@ pub fn audit_shader_replace(dir: &Path) -> ShaderPackAudit {
     audit
 }
 
-fn matches_release_manifest(root: &Path) -> bool {
-    // Each VODKA release can ship a different shader set, including after rollback.
-    // A manually unpacked portable ZIP can leave the old GBT marker in place.
-    let from_release = fs::read_to_string(root.join("CHANGELOG.md")).ok().and_then(|text|
-        text.lines().take(80).filter_map(|line| line.strip_prefix("## "))
+/// Prefer the changelog from a manually extracted portable ZIP. The GBT
+/// marker may still refer to the previously installed runtime.
+pub(crate) fn vodka_release(root: &Path) -> Option<String> {
+    fn version(text: &str) -> Option<String> {
+        let tag = text.trim_start_matches('\u{feff}').trim().trim_matches(['[', ']'])
+            .trim_start_matches(['v', 'V']);
+        let mut parts = tag.split('-').next()?.split('.');
+        for _ in 0..3 {
+            parts.next()?.parse::<u32>().ok()?;
+        }
+        parts.next().is_none().then(|| tag.to_owned())
+    }
+    fs::read_to_string(root.join("CHANGELOG.md")).ok().and_then(|text| {
+        text.trim_start_matches('\u{feff}').lines().take(80)
+            .filter_map(|line| line.strip_prefix("## "))
             .filter_map(|heading| heading.split_whitespace().next())
-            .map(|tag| tag.trim_matches(['[', ']']).trim_start_matches('v'))
-            .find(|tag| tag.split('-').next().is_some_and(|v| {
-                let parts: Vec<_> = v.split('.').collect();
-                parts.len() == 3 && parts.iter().all(|n| n.parse::<u32>().is_ok())
-            })).map(str::to_owned)
-    );
-    if let Some(tag) = from_release { return tag == "0.7.0"; }
-    fs::read_to_string(root.join(".gbt-vodka-version"))
-        .is_ok_and(|tag| tag.trim() == "v0.7.0")
+            .find_map(version)
+    }).or_else(|| {
+        version(&fs::read_to_string(root.join(".gbt-vodka-version")).ok()?)
+    })
+}
+
+// #4902: pre-v0.9.0 replacements share an 8-bit tile column with the old
+// translator. Refuse only known binaries, so custom wide-tile builds still
+// work. Size is a cheap filter, never evidence without the full BLAKE3 digest.
+// v0.8.1 writer, readers and both shadow variants, then two older writers.
+const LEGACY_TILE_DXIL: &[(usize, &str)] = &[
+    (300_020, "5fe06ae9c0a0377c5e9d692313bcf571d71ebe325af4b6150d550f23f230f17a"), // 1250dc0656b3c091
+    (40_456, "b25889e0dae4ea5b09da4c32b3a8eb015fda98d7c4005afdcf25750d08d9c86c"), // 17829ac71aab4e8d
+    (40_636, "03cea6971f8412b576b323b0c4b965f6e5ecf61cc73e3813fef27e65cd3347cb"), // 191ecaed66eea3b1
+    (289_836, "1c8aa6fe2cd28629dc37f747275d893654261acb493363c663e113e4abee5158"), // 221925bf9ed4e06e
+    (206_220, "0d4d4bde8430c2f8f64155a24fa78ed4834c77853af6610e9c63e4d4245cb4e5"), // 22f3f0f74693bff9
+    (200_448, "0ad8cf4981adeb2674a77f2f0956c93a53972cc02dec5276d2b7fda75f855528"), // 534b3645dd344ab2
+    (245_936, "90634740da783dd9c086d9894b7b5ed975f6578172e0dc5ee5c614bd60243a77"), // 693d1d787d4a22eb
+    (333_200, "e76243686274626c9c66bffeced1221ae5a1a80c4d8e3bbbb16120370f513144"), // 7ec122fc9eedf367
+    (219_156, "a41160ef01a098a5fdf4193136fae6da8cc9dbb6d5deb4193b6dd2ec2b52998b"), // 813783478ebb80e6
+    (30_476, "2d5934c1f54dc3d05342cbff557f9ec00a45808862f93ce0261cec921cd179fa"), // a1b20bc47e3c9597
+    (243_600, "0f3ee7c5a76226881e06a2c9b3eb5d86b2c3f08b6c66bade73cf3fa7c3ebf27a"), // a41f0b553a07e79d
+    (42_268, "b2324d3152a35aec70ce801bae34ffdb52feb93ebbac4b4113fe7d5946c22787"), // afeea48bbb9913ad
+    (12_556, "1aff90e87cb39848472d20bba7fd0a6dcb4b37c489a092626a3a2b4d4d9a614c"), // b8f3f7979d6bbc50
+    (31_552, "f9490cf2c43ba8e80336bd4de589f1d0d294c3cae8d115efe54c9b52817815b6"), // e8c962358d862e3f
+    (279_560, "d0b0f5d4e3003c24f989b831f47c7cf28bb7b8be35280ca871e4f6b3b1c343ab"), // fb515ca95d694c18
+    (327_640, "3ff0d9f8a2da491ad60b28ee50d1464c89e0e95e8d1817621178370996a4f918"), // ffd9788ba9fec033
+    (113_784, "c1c10edf3a19db0a4be9cf2f7dbe5873ebda73615196d6825b6da6119ecbef5d"), // nvidia-od/191ecaed66eea3b1
+    (12_584, "3a6e1934f002089ab1c246c7460138757cd4c3989649a34a595bba84046d8eed"), // b8f3f7979d6bbc50 (larp-60fps)
+    (12_540, "2327e32c3b4c18f732164daf305e0bdccce16985ef313505f31c81bcde8b61b5"), // heap-2097152/b8f3f7979d6bbc50 (LarpCity 1.3.1)
+];
+
+const SHADOW_OD: &str = "nvidia-od/191ecaed66eea3b1.compute.dxil";
+
+fn legacy_lighting_files(dir: &Path, known: &[(usize, &str)]) -> Vec<String> {
+    use std::io::Read;
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    let mut names = entries.flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| {
+            let lower = name.to_ascii_lowercase();
+            lower.ends_with(".compute.dxil") && release_shader_name(&lower)
+        })
+        .chain(std::iter::once(SHADOW_OD.to_owned()))
+        .filter(|name| {
+            let path = dir.join(name);
+            let Ok(meta) = path.metadata() else { return false };
+            if !meta.is_file() || !known.iter().any(|&(size, _)| size as u64 == meta.len()) {
+                return false;
+            }
+            let Ok(file) = fs::File::open(path) else { return false };
+            let mut bytes = Vec::new();
+            if file.take(meta.len() + 1).read_to_end(&mut bytes).is_err() {
+                return false;
+            }
+            known.iter().any(|&(size, digest)| {
+                bytes.len() == size && blake3::hash(&bytes).to_hex().as_str() == digest
+            })
+        })
+        .collect::<Vec<_>>();
+    names.sort_unstable();
+    names
+}
+
+/// The launcher supports rollbacks, custom packs and several runtimes. A
+/// missing file or a different custom build cannot prove a tile mismatch.
+pub(crate) fn check_launch_shaders(root: &Path, dir: &Path) -> Result<()> {
+    if vodka_release(root).as_deref() == Some("0.9.0") {
+        let files = legacy_lighting_files(dir, LEGACY_TILE_DXIL);
+        if !files.is_empty() {
+            bail!(
+                "VODKA v0.9.0 的光照使用 9 位分块，检测到旧版 8 位着色器，混用会导致阴影横纹或光照异常。请从同一版完整安装包恢复 vodka.exe 和 shader-replace 目录。位置 {}，文件 {}",
+                dir.display(), files.join(", ")
+            );
+        }
+    }
+    Ok(())
+}
+
+// The v0.9.0 shader pack (wide lighting tiles PR #3916 + guarded ray-query replacements).
+// Pin one digest over the sorted release manifest (name, NUL, binary SHA-256), including
+// the guarded variant. The v0.9.0 manifest includes the nvidia-od variant.
+const SHADER_PACK_SHA256: &str = "03e8773e743584e3a0e762ad6f9ba4a841188eb80fc4dfc84c0a62004b7a8744";
+
+fn bundled_shader_fingerprint(dir: &Path, names: &[&str]) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+
+    let mut pack = Sha256::new();
+    for &name in names {
+        let file = fs::File::open(dir.join(name))?;
+        let meta = file.metadata()?;
+        let len = meta.len();
+        anyhow::ensure!(meta.is_file() && (1..=16 * 1024 * 1024).contains(&len), "Invalid size for {name}");
+        let mut digest = Sha256::new();
+        let read = std::io::copy(&mut file.take(len + 1), &mut digest)?;
+        anyhow::ensure!(read == len, "Incomplete read of {name}");
+        pack.update(name.as_bytes());
+        pack.update([0]);
+        pack.update(digest.finalize());
+    }
+    Ok(format!("{:x}", pack.finalize()))
 }
 
 fn check_shader_replace(config: &Config, root: &Path) -> Check {
@@ -600,16 +699,34 @@ fn check_shader_replace(config: &Config, root: &Path) -> Check {
             "The shader-replace folder has no VODKA shader files. Re-extract shader-replace from vodka-win64.zip.",
         );
     }
-    if matches_release_manifest(root) && config.paths.shader_replace.as_os_str().is_empty() && !audit.is_source_tree
-        && audit.release_files < RELEASE_SHADERS.len()
-    {
-        let missing = RELEASE_SHADERS.len() - audit.release_files;
-        return Check::new(
-            "shaders",
-            title,
-            Status::Warn,
-            format!("Incomplete bundled shader pack ({missing} missing). Restore shader-replace from the matching VODKA release."),
-        );
+    if let Err(error) = check_launch_shaders(root, &dir) {
+        return Check::new("shaders", title, Status::Bad, error.to_string());
+    }
+    if dir == root.join("shader-replace") && !audit.is_source_tree {
+        let version = vodka_release(root);
+        let names = match version.as_deref() {
+            Some("0.7.0") => RELEASE_SHADERS,
+            Some("0.9.0") => RELEASE_SHADERS_V090,
+            _ => &[],
+        };
+        let missing: Vec<_> = names.iter().copied().filter(|name| !dir.join(name).is_file()).collect();
+        if !missing.is_empty() {
+            return Check::new(
+                "shaders",
+                title,
+                Status::Warn,
+                format!("当前版本的 shader-replace 缺少 {} 个文件，请从对应版本的 VODKA 完整包补齐。{}",
+                    missing.len(), missing.join(", ")),
+            );
+        }
+        if version.as_deref() == Some("0.9.0")
+            && !bundled_shader_fingerprint(&dir, names).is_ok_and(|digest| digest == SHADER_PACK_SHA256)
+        {
+            return Check::new(
+                "shaders", title, Status::Warn,
+                "着色器内容与 VODKA v0.9.0 官方包不同。若未使用自定义着色器，请从同一版本的完整包恢复 shader-replace。",
+            );
+        }
     }
     Check::new(
         "shaders",
@@ -901,6 +1018,76 @@ fn collect_sources(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_portable_release_before_stale_marker_and_excludes_prereleases() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        assert_eq!(vodka_release(root), None);
+        fs::write(root.join(".gbt-vodka-version"), "\u{feff}v0.7.0\r\n").unwrap();
+        assert_eq!(vodka_release(root).as_deref(), Some("0.7.0"));
+        let changelog = root.join("CHANGELOG.md");
+        fs::write(&changelog, "# Changes\n## [v0.9.0] - lighting\n## 0.8.1\n").unwrap();
+        assert_eq!(vodka_release(root).as_deref(), Some("0.9.0"));
+        fs::write(&changelog, "## 0.9.0-rc1 - preview\n## 0.8.1\n").unwrap();
+        assert_eq!(vodka_release(root).as_deref(), Some("0.9.0-rc1"));
+    }
+
+    #[test]
+    fn detects_only_known_legacy_lighting_bytes_including_the_guarded_variant() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let dir = root.join("shader-replace");
+        check_launch_shaders(root, &dir).unwrap();
+        fs::write(root.join(".gbt-vodka-version"), "v0.9.0").unwrap();
+        fs::create_dir_all(dir.join("nvidia-od")).unwrap();
+        check_launch_shaders(root, &dir).unwrap();
+        let name = "191ecaed66eea3b1.compute.dxil";
+        let sample = vec![0x55; 40_636];
+        fs::write(dir.join(name), &sample).unwrap();
+        fs::write(dir.join(SHADOW_OD), &sample).unwrap();
+        // A custom build with the same name and length must still be allowed.
+        check_launch_shaders(root, &dir).unwrap();
+        let digest = blake3::hash(&sample).to_hex();
+        let known = [(sample.len(), digest.as_str())];
+        assert_eq!(legacy_lighting_files(&dir, &known), [name, SHADOW_OD]);
+        fs::write(dir.join(name), vec![0x44; sample.len()]).unwrap();
+        assert_eq!(legacy_lighting_files(&dir, &known), [SHADOW_OD]);
+        fs::write(dir.join(SHADOW_OD), b"new").unwrap();
+        assert!(legacy_lighting_files(&dir, &known).is_empty());
+    }
+
+    #[test]
+    fn v090_pack_includes_promoted_declarations_and_reports_exact_omissions() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let dir = root.join("shader-replace");
+        fs::create_dir_all(dir.join("nvidia-od")).unwrap();
+        fs::write(root.join("CHANGELOG.md"), "## 0.9.0 - release").unwrap();
+        assert_eq!(RELEASE_SHADERS_V090.len(), 183);
+        for &name in RELEASE_SHADERS_V090 {
+            if name != SHADOW_OD {
+                assert!(release_shader_name(name));
+                assert!(SHIPPED_SHADERS.binary_search(&name).is_ok());
+            }
+            fs::write(dir.join(name), b"shader").unwrap();
+        }
+        assert!(audit_shader_replace(&dir).foreign_files.is_empty());
+        let config = Config::default();
+        // Complete names with modified bytes are only a warning.
+        assert_eq!(check_shader_replace(&config, root).status, Status::Warn);
+        check_launch_shaders(root, &dir).unwrap();
+        let missing = "2dc364df5d3278b8.compute.tuavs";
+        fs::remove_file(dir.join(missing)).unwrap();
+        fs::remove_file(dir.join(SHADOW_OD)).unwrap();
+        let check = check_shader_replace(&config, root);
+        assert_eq!(check.status, Status::Warn);
+        assert!(check.detail.contains(missing) && check.detail.contains(SHADOW_OD));
+        assert!(check.fix.is_none());
+        // An unknown newer release can have a different pack.
+        fs::write(root.join("CHANGELOG.md"), "## 0.10.0 - release").unwrap();
+        assert_eq!(check_shader_replace(&config, root).status, Status::Ok);
+    }
 
     #[test]
     fn checks_only_matching_shader_manifest_and_preserves_unrelated_files() {

@@ -4,8 +4,8 @@ param(
     [Parameter(Mandatory)][string]$NewZip,
     [Parameter(Mandatory)][string]$OldZip,
     [Parameter(Mandatory)][string]$AgilityCore,
-    [string]$NewTag = 'v0.7.0',
-    [string]$OldTag = 'v0.6.3'
+    [string]$NewTag = 'v0.9.0',
+    [string]$OldTag = 'v0.8.1'
 )
 $ErrorActionPreference = 'Stop'
 $dll = [Reflection.Assembly]::LoadFrom((Resolve-Path $Helper).Path)
@@ -16,11 +16,25 @@ $fixture = Join-Path $tempBase ('gbt-release-qa-' + [Guid]::NewGuid().ToString('
 $target = [IO.Path]::Combine($fixture, 'VODKA')
 $seed = Join-Path $fixture 'Larp/bin/D3D12'
 function Assert-Value($ok, [string]$message) { if (!$ok) { throw $message } }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+function Get-ReleaseFiles([string]$archive) {
+    $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+    try {
+        foreach ($entry in $zip.Entries) {
+            if ($entry.Name -and $entry.FullName -match '^(shader-replace|licenses)/') {
+                $entry.FullName
+            }
+        }
+    }
+    finally { $zip.Dispose() }
+}
 try {
     [IO.Directory]::CreateDirectory($seed) | Out-Null
     Copy-Item -LiteralPath $AgilityCore -Destination (Join-Path $seed 'D3D12Core.dll')
     $old = [IO.Path]::GetFullPath($OldZip)
     $new = [IO.Path]::GetFullPath($NewZip)
+    $oldFiles = @(Get-ReleaseFiles $old)
+    $newFiles = @(Get-ReleaseFiles $new)
     $null = $install.Invoke($null, @($target, $old, $OldTag, $null))
     $saved = @('data/progress.dat', 'cache/pipeline.bin', 'mods/player.asi', 'bindings.ini',
                'shader-replace/1111222233334444.pixel.dxil')
@@ -38,15 +52,23 @@ try {
     [IO.File]::Move($changelog, $changelog + '.held')
     Assert-Value ($runtime.GetMethod('Version').Invoke($null, @($target)) -eq $OldTag) 'Missing metadata did not fall back to marker'
     [IO.File]::Move($changelog + '.held', $changelog)
-    $optional = Join-Path $target 'shader-replace/nvidia-od/191ecaed66eea3b1.compute.dxil'
-    Assert-Value (Test-Path -LiteralPath $optional) 'Missing optional NVIDIA shader after update'
+    foreach ($name in $newFiles) {
+        Assert-Value (Test-Path -LiteralPath (Join-Path $target $name) -PathType Leaf) "Missing release file after update: $name"
+    }
     $rejected = $false
     try { $null = $install.Invoke($null, @($target, $new, $OldTag, $NewTag)) }
     catch { $rejected = $true }
     Assert-Value $rejected 'Mismatched rollback build should be rejected'
     $null = $install.Invoke($null, @($target, $old, $OldTag, $NewTag))
     Assert-Value ($runtime.GetMethod('Version').Invoke($null, @($target)) -eq $OldTag) 'Rollback tag mismatch'
-    Assert-Value (!(Test-Path -LiteralPath $optional)) 'Retired optional shader remains active'
+    foreach ($name in $newFiles) {
+        if ($name.StartsWith('shader-replace/') -and $oldFiles -notcontains $name) {
+            Assert-Value (!(Test-Path -LiteralPath (Join-Path $target $name))) "Retired shader remains active: $name"
+        }
+    }
+    foreach ($name in $oldFiles) {
+        Assert-Value (Test-Path -LiteralPath (Join-Path $target $name) -PathType Leaf) "Missing release file after rollback: $name"
+    }
     foreach ($name in $saved) {
         Assert-Value ([IO.File]::ReadAllText((Join-Path $target $name)) -ceq 'user content') "User file changed: $name"
     }

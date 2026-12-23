@@ -12,15 +12,15 @@ export type Language =
   | 'pl'
   | 'tr'
   | 'ko'
-export type Tab = 'Play' | 'Setup' | 'Settings' | 'Runtimes' | 'Mods' | 'Trainers' | 'Multiplayer' | 'Console'
+export type Tab = 'Saves' | 'Benchmark' | 'Play' | 'Setup' | 'Settings' | 'Runtimes' | 'Mods' | 'Trainers' | 'Multiplayer' | 'Console'
 export type ProcessKind = 'play' | 'shaders' | 'profile'
-export type SettingsTab = 'graphics' | 'upscaling' | 'keybinds' | 'game' | 'advanced'
+export type SettingsTab = 'display' | 'controls' | 'launcher' | 'graphics' | 'upscaling' | 'keybinds' | 'game' | 'advanced'
 export type SprintMode = 'click' | 'hold' | 'tap' | 'holda'
 export type PromptStyle = 'auto' | 'keys' | 'xbox' | 'playstation'
 export type AutoCenterMode = 'auto' | 'off' | 'on'
 export type LogFilter = 'all' | 'game' | 'shaders'
-export type PresetId = 'ember' | 'obsidian' | 'paper' | 'zinc' | 'chalk' | 'ink'
-export type BackendPresetId = 'ember' | 'obsidian' | 'paper' | 'zinc' | 'chalk'
+export type BackendPresetId = 'ember' | 'obsidian' | 'paper' | 'vice' | 'ocean' | 'leonida' | 'zinc' | 'chalk'
+export type PresetId = BackendPresetId | 'ink'
 
 export interface Paths {
   gameDir: string
@@ -33,6 +33,7 @@ export interface Paths {
 }
 
 export interface LaunchOptions {
+  noLetterbox: boolean
   rainFix: boolean
   console: string
   resolution: string
@@ -77,6 +78,11 @@ export interface Theme {
 }
 
 export interface Config {
+  activeProfile: string
+  profiles: Record<string, { launch: LaunchOptions; settings: Values }>
+  selectedLaunchTrack?: string
+  trackLaunches?: Record<string, LaunchOptions>
+  rainFixDefaultV090: boolean
   bindingsManual?: boolean | null
   paths: Paths
   launch: LaunchOptions
@@ -203,6 +209,8 @@ export interface Bindings {
   keyboardDriving: boolean
   vehicleAutoCenter: AutoCenterMode
   nativeActions: boolean
+  aircraftBumperYaw: boolean
+  aircraftTenkeyless: boolean
   wheelWeaponSwitch: boolean
   sprintMode: SprintMode
   keys: Record<string, string[]>

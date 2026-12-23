@@ -8,7 +8,7 @@ import tempfile
 from playwright.sync_api import expect, sync_playwright
 
 from desktop_lobby_e2e import invoke
-from steam_desktop_ui import isolated_page
+from steam_desktop_ui import isolated_page, select_track
 
 
 ROUTES = {"vodka": "VODKA", "nvidia": "Larp", "amd": "Larp-AMD", "lowvram": "Larp-Delusion"}
@@ -37,7 +37,7 @@ def route_page(page, install, route):
     tracks = page.locator("#gbt-track")
     expect(tracks).to_be_enabled(timeout=30_000)
     if tracks.input_value() != route:
-        tracks.select_option(route)
+        select_track(page, route)
         expect(tracks).to_be_enabled(timeout=30_000)
     expect(tracks).to_have_value(route)
     # The helper can discover installations outside the test folder. Never operate

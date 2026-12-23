@@ -14,7 +14,7 @@ from playwright.sync_api import expect, sync_playwright
 
 BASE = Path(r"F:\Code\larp\tools\launcher\vodka\launcher")
 sys.path.insert(0, str(BASE / "tests"))
-from steam_desktop_ui import isolated_page  # noqa: E402
+from steam_desktop_ui import isolated_page, select_track  # noqa: E402
 
 FIXTURE = """() => {
     const fetch = window.fetch.bind(window);
@@ -82,8 +82,9 @@ def main():
         with isolated_page(pw, root, exe) as (page, context):
             context.add_init_script("(" + FIXTURE + ")()")
             page.reload()
-            page.wait_for_selector("#gbt-track", timeout=30000)
-            page.select_option("#gbt-track", "morebetter")
+            page.locator("#tab-Play").click()
+            page.wait_for_selector("#gbt-track-trigger", timeout=30000)
+            select_track(page, "morebetter")
             expect(page.locator('#gbt-track option[value="morebetter"]')).to_contain_text("v0.7.0-experimental", timeout=20000)
             expect(page.locator('[data-action="gbt-install"]')).to_have_text("检查更新", timeout=20000)
 

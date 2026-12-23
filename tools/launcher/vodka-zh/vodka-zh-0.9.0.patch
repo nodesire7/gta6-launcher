@@ -1,0 +1,472 @@
+diff --git a/crates/larp-overlay/src/lib.rs b/crates/larp-overlay/src/lib.rs
+index f0f9bd6..41d8479 100644
+--- a/crates/larp-overlay/src/lib.rs
++++ b/crates/larp-overlay/src/lib.rs
+@@ -18,6 +18,7 @@ pub mod settings;
+ pub mod text;
+ pub mod theme;
+ pub mod widgets;
++pub mod zh_overlay;
+
+ pub use canvas::{Canvas, Picture};
+ pub use geometry::{Point, Rect, Size};
+diff --git a/crates/larp-overlay/src/text.rs b/crates/larp-overlay/src/text.rs
+index 6a6bb74..16fede7 100644
+--- a/crates/larp-overlay/src/text.rs
++++ b/crates/larp-overlay/src/text.rs
+@@ -3,10 +3,11 @@
+ use crate::canvas::Canvas;
+ use crate::geometry::Point;
+ use crate::theme::Rgb;
+-use ab_glyph::{Font, FontRef, GlyphId, point};
++use ab_glyph::{Font, FontArc, GlyphId, point};
+ use std::cell::RefCell;
+ use std::collections::{HashMap, VecDeque};
+-use std::sync::LazyLock;
++use std::path::PathBuf;
++use std::sync::{LazyLock, OnceLock};
+
+ /// The instances of Archivo the overlays use (weight, width).
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+@@ -43,8 +44,8 @@ const EM: f32 = 1000.0;
+ const CAP_HEIGHT: f32 = 686.0;
+
+ impl Face {
+-    fn font(self) -> &'static FontRef<'static> {
+-        static FONTS: LazyLock<[FontRef<'static>; 6]> = LazyLock::new(|| {
++    fn font(self) -> &'static FontArc {
++        static FONTS: LazyLock<[FontArc; 6]> = LazyLock::new(|| {
+             let files: [&[u8]; 6] = [
+                 include_bytes!("../assets/Regular.ttf"),
+                 include_bytes!("../assets/SemiBold.ttf"),
+@@ -53,14 +54,37 @@ impl Face {
+                 include_bytes!("../assets/ItalicBold.ttf"),
+                 include_bytes!("../assets/ItalicBlack.ttf"),
+             ];
+-            files.map(|bytes| FontRef::try_from_slice(bytes).expect("embedded overlay font"))
++            files.map(|bytes| FontArc::try_from_slice(bytes).expect("embedded overlay font"))
+         });
+         &FONTS[self as usize]
+     }
+ }
+
++/// The system CJK face, loaded only when the launcher supplied a Chinese overlay.
++fn cjk_font() -> Option<&'static FontArc> {
++    static CJK: OnceLock<Option<FontArc>> = OnceLock::new();
++    CJK.get_or_init(|| {
++        if !crate::zh_overlay::enabled() {
++            return None;
++        }
++        let root = std::env::var_os("SystemRoot")
++            .map(PathBuf::from)
++            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
++        for name in ["msyh.ttc", "msyh.ttf", "msjh.ttc", "simsun.ttc", "simhei.ttf"] {
++            let Ok(bytes) = std::fs::read(root.join("Fonts").join(name)) else {
++                continue;
++            };
++            if let Ok(font) = FontArc::try_from_vec(bytes) {
++                return Some(font);
++            }
++        }
++        None
++    })
++    .as_ref()
++}
++
+ enum Mark {
+-    Glyph(GlyphId),
++    Glyph { glyph: GlyphId, cjk: bool },
+     Arrow { left: bool },
+ }
+
+@@ -68,10 +92,10 @@ enum Mark {
+ // at paint time, so changing the output scale cannot change a line break.
+ #[derive(Clone, Copy)]
+ struct Pen {
+-    font: &'static FontRef<'static>,
++    font: &'static FontArc,
+     unit: f32,
+     tracking: f32,
+-    previous: Option<GlyphId>,
++    previous: Option<(bool, GlyphId)>,
+     advance: f32,
+ }
+
+@@ -97,22 +121,43 @@ impl Pen {
+             self.advance += EM;
+             return (Mark::Arrow { left: c == '←' }, x);
+         }
++        let mut cjk = false;
+         let mut id = self.font.glyph_id(c);
+         if id.0 == 0 {
++            if let Some(font) = cjk_font() {
++                let candidate = font.glyph_id(c);
++                if candidate.0 != 0 {
++                    id = candidate;
++                    cjk = true;
++                }
++            }
++        }
++        if !cjk && id.0 == 0 {
+             id = self.font.glyph_id('?');
+         }
+-        if let Some(previous) = self.previous.replace(id) {
+-            self.advance += self.font.kern_unscaled(previous, id) + self.tracking;
++        let font = if cjk { cjk_font().unwrap_or(self.font) } else { self.font };
++        if let Some((was_cjk, previous)) = self.previous.replace((cjk, id))
++            && was_cjk == cjk
++        {
++            self.advance += scale_to_em(font, font.kern_unscaled(previous, id));
++            if !cjk {
++                self.advance += self.tracking;
++            }
+         }
+         let x = self.width();
+-        self.advance += self.font.h_advance_unscaled(id);
+-        (Mark::Glyph(id), x)
++        self.advance += scale_to_em(font, font.h_advance_unscaled(id));
++        (Mark::Glyph { glyph: id, cjk }, x)
+     }
+ }
+
++fn scale_to_em(font: &FontArc, units: f32) -> f32 {
++    units * EM / font.units_per_em().unwrap_or(EM)
++}
++
+ /// The width `text` takes, in design units. Digits are all equally wide,
+ /// so a changing figure does not move what stands beside it.
+ pub fn measure(text: &str, style: TextStyle) -> f32 {
++    let text = crate::zh_overlay::localized(text);
+     let mut pen = Pen::new(style);
+     for c in text.chars() {
+         pen.push(c);
+@@ -123,6 +168,8 @@ pub fn measure(text: &str, style: TextStyle) -> f32 {
+ /// `text` in lines no wider than `width`, broken at spaces. At most
+ /// `most` lines; the last ends in an ellipsis when text is left over.
+ pub fn wrap(text: &str, style: TextStyle, width: f32, most: usize) -> Vec<String> {
++    let text = crate::zh_overlay::localized(text);
++    let text = text.as_ref();
+     let mut lines = Vec::new();
+     let mut rest = text.trim();
+     while !rest.is_empty() && lines.len() < most && width > 0.0 {
+@@ -162,6 +209,8 @@ pub fn wrap(text: &str, style: TextStyle, width: f32, most: usize) -> Vec<String
+
+ /// `text`, cut with an ellipsis to fit `width`.
+ pub fn fit(text: &str, style: TextStyle, width: f32) -> String {
++    let text = crate::zh_overlay::localized(text);
++    let text = text.as_ref();
+     if measure(text, style) <= width {
+         return text.to_owned();
+     }
+@@ -187,6 +236,7 @@ pub fn baseline(middle: f32, style: TextStyle) -> f32 {
+ #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+ struct Key {
+     face: Face,
++    cjk: bool,
+     size_bits: u32,
+     glyph: GlyphId,
+     quarter: u8,
+@@ -202,9 +252,9 @@ struct Mask {
+
+ impl Mask {
+     fn rasterize(key: Key) -> Self {
+-        let font = key.face.font();
++        let font = if key.cjk { cjk_font().unwrap_or_else(|| key.face.font()) } else { key.face.font() };
+         // ab_glyph's scale is ascent minus descent, not the em size.
+-        let scale = f32::from_bits(key.size_bits) * font.height_unscaled() / EM;
++        let scale = f32::from_bits(key.size_bits) * font.height_unscaled() / font.units_per_em().unwrap_or(EM);
+         let glyph = key.glyph.with_scale_and_position(scale, point(f32::from(key.quarter) * 0.25, 0.0));
+         let Some(outline) = font.outline_glyph(glyph) else {
+             return Self::default(); // Spaces.
+@@ -287,6 +337,8 @@ fn arrow(canvas: &mut Canvas, at: Point, size: f32, left: bool, colour: Rgb) {
+
+ /// Draws `text` with its baseline's left end at `at`; its width.
+ pub(crate) fn draw(canvas: &mut Canvas, at: Point, text: &str, style: TextStyle, colour: Rgb) -> f32 {
++    let text = crate::zh_overlay::localized(text);
++    let text = text.as_ref();
+     let scale = canvas.scale();
+     let pixels = style.size * scale;
+     // Reject invalid sizes before allocating raster buffers.
+@@ -300,10 +352,11 @@ pub(crate) fn draw(canvas: &mut Canvas, at: Point, text: &str, style: TextStyle,
+             let (mark, offset) = pen.push(c);
+             let x = at.x + offset;
+             match mark {
+-                Mark::Glyph(glyph) => {
++                Mark::Glyph { glyph, cjk } => {
+                     let quarters = (x * scale * 4.0).round() as i32;
+                     let key = Key {
+                         face: style.face,
++                        cjk,
+                         size_bits: pixels.to_bits(),
+                         glyph,
+                         quarter: quarters.rem_euclid(4) as u8,
+diff --git a/crates/larp-overlay/src/zh_overlay.rs b/crates/larp-overlay/src/zh_overlay.rs
+new file mode 100644
+index 0000000..a4b7fb8
+--- /dev/null
++++ b/crates/larp-overlay/src/zh_overlay.rs
+@@ -0,0 +1,219 @@
++//! Launcher-owned Simplified Chinese overlay for VODKA's in-game UI.
++//!
++//! VODKA v0.9.0's overlay draws English strings directly. This module loads an
++//! independent translation table from the file named by `LARP_ZH_OVERLAY`;
++//! `text` applies it for both measurement and drawing. Missing entries fall
++//! through to the original English text, so new upstream strings do not remove
++//! old translations.
++
++use std::borrow::Cow;
++use std::collections::HashMap;
++use std::sync::OnceLock;
++
++struct Pattern {
++    parts: Vec<String>,
++    translation: String,
++}
++
++struct Overlay {
++    exact: HashMap<String, String>,
++    patterns: Vec<Pattern>,
++}
++
++static OVERLAY: OnceLock<Overlay> = OnceLock::new();
++
++/// Translate `text` for the current language. Pattern entries are used only
++/// when no exact entry exists.
++pub fn enabled() -> bool {
++    std::env::var_os("LARP_ZH_OVERLAY").is_some_and(|path| !path.is_empty())
++}
++
++pub fn localized<'a>(text: &'a str) -> Cow<'a, str> {
++    if !enabled() {
++        return Cow::Borrowed(text);
++    }
++    let overlay = OVERLAY.get_or_init(load);
++    if let Some(value) = overlay.exact.get(text) {
++        return Cow::Borrowed(value);
++    }
++    if let Some(value) = overlay.translate_pattern(text, 0) {
++        return Cow::Owned(value);
++    }
++    Cow::Borrowed(text)
++}
++
++impl Pattern {
++    fn captures<'a>(&self, text: &'a str) -> Option<Vec<&'a str>> {
++        let mut rest = text;
++        if !rest.starts_with(&self.parts[0]) {
++            return None;
++        }
++        rest = &rest[self.parts[0].len()..];
++        let mut captures = Vec::new();
++        let last = self.parts.len() - 1;
++        for (i, part) in self.parts.iter().enumerate().skip(1) {
++            if i == last {
++                if !rest.ends_with(part) {
++                    return None;
++                }
++                captures.push(&rest[..rest.len() - part.len()]);
++            } else {
++                let at = rest.find(part)?;
++                captures.push(&rest[..at]);
++                rest = &rest[at + part.len()..];
++            }
++        }
++        Some(captures)
++    }
++}
++
++impl Overlay {
++    /// Translate a formatted message, translating captured setting names and
++    /// units recursively (bounded, so a malformed table cannot loop).
++    fn translate_pattern(&self, text: &str, depth: u8) -> Option<String> {
++        if depth >= 4 {
++            return None;
++        }
++        for pattern in &self.patterns {
++            let Some(captures) = pattern.captures(text) else {
++                continue;
++            };
++            let mut out = pattern.translation.clone();
++            for (i, capture) in captures.iter().enumerate() {
++                let value = self
++                    .exact
++                    .get(*capture)
++                    .cloned()
++                    .or_else(|| self.translate_pattern(capture, depth + 1))
++                    .unwrap_or_else(|| (*capture).to_owned());
++                out = out.replace(&format!("{{{i}}}"), &value);
++            }
++            return Some(out);
++        }
++        None
++    }
++}
++
++fn load() -> Overlay {
++    let mut overlay = Overlay {
++        exact: HashMap::new(),
++        patterns: Vec::new(),
++    };
++    let Some(path) = std::env::var_os("LARP_ZH_OVERLAY") else {
++        return overlay;
++    };
++    let Ok(bytes) = std::fs::read(path) else {
++        return overlay;
++    };
++    let data = String::from_utf8_lossy(&bytes);
++    for line in data.lines() {
++        if line.is_empty() {
++            continue;
++        }
++        let mut columns = line.split('\t');
++        let Some(source) = columns.next() else {
++            continue;
++        };
++        let Some(target) = columns.next() else {
++            continue;
++        };
++        let source = unescape(source);
++        let target = unescape(target);
++        if source.is_empty() || target.is_empty() {
++            continue;
++        }
++        if columns.next() == Some("p") {
++            let parts: Vec<String> = source
++                .split("{}")
++                .map(|part| part.to_owned())
++                .collect();
++            if parts.len() < 2 {
++                continue;
++            }
++            overlay.patterns.push(Pattern {
++                parts,
++                translation: target,
++            });
++        } else {
++            overlay.exact.insert(source, target);
++        }
++    }
++    // More specific templates win over generic ones.
++    overlay.patterns.sort_by_key(|pattern| {
++        std::cmp::Reverse(pattern.parts.iter().map(String::len).sum::<usize>())
++    });
++    overlay
++}
++
++fn unescape(text: &str) -> String {
++    let mut out = String::with_capacity(text.len());
++    let mut chars = text.chars();
++    while let Some(c) = chars.next() {
++        if c != '\\' {
++            out.push(c);
++            continue;
++        }
++        match chars.next() {
++            Some('n') => out.push('\n'),
++            Some('r') => out.push('\r'),
++            Some('t') => out.push('\t'),
++            Some('\\') => out.push('\\'),
++            Some(other) => {
++                out.push('\\');
++                out.push(other);
++            }
++            None => out.push('\\'),
++        }
++    }
++    out
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn unescapes_tsv_fields() {
++        assert_eq!(unescape(r"a\nb\tc\\d"), "a\nb\tc\\d");
++    }
++
++    #[test]
++    fn patterns_capture_values_in_order() {
++        let overlay = Overlay {
++            exact: HashMap::from([("foo.exe".to_owned(), "测试".to_owned())]),
++            patterns: vec![Pattern {
++                parts: vec![
++                    "Saved ".into(),
++                    " — Saved locally, nothing is uploaded automatically.".into(),
++                ],
++                translation: "已保存 {0} — 仅保存在本地，不会自动上传。".into(),
++            }],
++        };
++        assert_eq!(
++            overlay.translate_pattern(
++                "Saved foo.exe — Saved locally, nothing is uploaded automatically.",
++                0
++            ),
++            Some("已保存 测试 — 仅保存在本地，不会自动上传。".into())
++        );
++        assert!(overlay.translate_pattern("Other text", 0).is_none());
++    }
++
++    #[test]
++    fn multi_slot_pattern_keeps_order() {
++        let overlay = Overlay {
++            exact: HashMap::from([
++                ("HDR Output".to_owned(), "HDR 输出".to_owned()),
++                ("On".to_owned(), "开启".to_owned()),
++            ]),
++            patterns: vec![Pattern {
++                parts: vec!["Auto-Fix: ".into(), " turned ".into(), "".into()],
++                translation: "自动修复：{0} 改为 {1}".into(),
++            }],
++        };
++        assert_eq!(
++            overlay.translate_pattern("Auto-Fix: HDR Output turned On", 0),
++            Some("自动修复：HDR 输出 改为 开启".into())
++        );
++    }
++}
+diff --git a/crates/larp-overlay/tests/zh_overlay.rs b/crates/larp-overlay/tests/zh_overlay.rs
+new file mode 100644
+index 0000000..b6d78db
+--- /dev/null
++++ b/crates/larp-overlay/tests/zh_overlay.rs
+@@ -0,0 +1,39 @@
++#[cfg(windows)]
++#[test]
++fn overlay_translates_measure_and_draw_with_chinese_fallback() {
++    use larp_overlay::text::{Face, TextStyle, measure};
++    use larp_overlay::{Canvas, Point, Rgb, Size};
++
++    let path = std::env::temp_dir().join(format!("vodka-zh-overlay-{}.tsv", std::process::id()));
++    std::fs::write(
++        &path,
++        concat!(
++            "Graphics\t图形\n",
++            "{} settings need a game restart to apply\t{0} 项设置需要重启游戏才能生效\tp\n",
++        ),
++    )
++    .unwrap();
++    // SAFETY: this is a single-test integration binary; no other test reads
++    // this process environment concurrently.
++    unsafe { std::env::set_var("LARP_ZH_OVERLAY", &path) };
++
++    let style = TextStyle::new(Face::Regular, 14.0);
++    let direct = measure("图形", style);
++    assert!(direct > 0.0);
++    assert_eq!(measure("Graphics", style), direct);
++    let translated = larp_overlay::zh_overlay::localized("3 settings need a game restart to apply");
++    assert_eq!(translated.as_ref(), "3 项设置需要重启游戏才能生效");
++    assert!(measure("Graphics", style) > measure("Gr", style));
++    assert_eq!(
++        larp_overlay::zh_overlay::localized("A brand new English label").as_ref(),
++        "A brand new English label"
++    );
++
++    let mut canvas = Canvas::new(Size::new(160.0, 32.0), 1.0, Rgb::default());
++    let drawn = canvas.text(Point::new(2.0, 22.0), "Graphics", style, Rgb([255; 3]));
++    assert_eq!(drawn, direct);
++    let picture = canvas.finish(0.0);
++    assert!(picture.pixels.iter().any(|pixel| pixel[0] > 127), "Chinese glyphs were not drawn");
++
++    let _ = std::fs::remove_file(path);
++}
