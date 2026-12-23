@@ -1,14 +1,9 @@
-**GTA6 中文启动器 v2.29.8 · Menyoo World Landmarks 152 个地标全中文**
+**GTA6 中文启动器 v2.29.9 · 篮球传送点改用新坐标（100 条，精确 Z）**
 
-### 汉化范围
+### 坐标更新
 
-- 将 Menyoo v4.3.2 的 **152 个原有 World Landmarks** 全部翻译：地点名称、底部说明、分类文件夹。
-  - 例：`Synthetics Lab` → `合成物实验室`；`Circles of Hell House` → `地狱圆环鬼屋`；`Cellerica Center (Meditation Room)` → `Cellerica 中心（冥想室）`，说明“Cellerica 赋能中心，带室内冥想室”。
-  - 分类：`Gyms & Fitness` → 健身房与健身、`Landmarks & Secrets` → 地标与秘密 等 11 类。
-- 词条由启动器独立保管：`tools/launcher/menyoo-zh/locations-zh.tsv`（152 条）和 `location-categories-zh.tsv`（11 条），作为 helper 资源嵌入；在 prepare / trainer-status / Menyoo 安装更新后自动应用到已装线路的 `menyooStuff\names.json`。
-- Menyoo 升级替换 `names.json` 后，启动器会重新翻译；不需要改 Menyoo DLL。已有篮球 101 条（分类“篮球场 GBT”）继续保留。
-
-### 说明
-
-- 这次是地名/说明/分类数据，不是 UI 词典；之前 v2.29.6 已补齐 804 条 UI 词（`世界地标` 等菜单文字）。需重启游戏后生效。
-- 其他非地标目录（角色/车辆/武器/服装等 names.json 中的其他大目录）不在本轮范围；截图中的 World Landmarks 已全部覆盖。
+- 使用使用方 2026-12-23 给出的 100 条新坐标（id 1–100），全部 x/y 与旧的 1–100 相同；**100 条的 z 改为使用方给出的精确地面高度**（例如 1 号 z=10.54，46 号 z=30.74，100 号 z=38.58）。
+- 该新列表不含旧的 id 101，因此是 **100 条**，不再有 101 号重复点。
+- `basketball.tsv` 更新为 `id x y z`；旧地图匹配的取整 z 全部作废。
+- Menyoo names.json 的地点标记版本升为 v3：prepare / trainer-status / 安装后会移除旧篮球条目并按新 TSV 重建，100 条新坐标加入「篮球场 GBT」，原有 152 个中文地标继续保留。WorldSmith 的 places.tsv 也同步为这 100 条（只用 x/y）。
+- 修改器更新覆盖 names.json 后仍会自动重加新坐标。

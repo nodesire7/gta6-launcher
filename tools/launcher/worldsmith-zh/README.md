@@ -1,6 +1,6 @@
 # 启动器自带的 WorldSmith 数据
 
-`basketball.tsv` 是使用方提供的 101 个打篮球传送点（id 1–101，其中 46 与 101 坐标相同），由启动器自己保管，不写进 `worldsmith.dll`，也不修改 WorldSmith 上游源码。构建 helper 时作为 `WorldSmithBasketball` 资源嵌入，运行 `prepare` 或读取修改器状态时合并到：
+`basketball.tsv` 是使用方在 2026-12-23 更新的 100 个打篮球传送点（id 1–100，带精确地面高度 z），由启动器自己保管，不写进 `worldsmith.dll`，也不修改 WorldSmith 上游源码。构建 helper 时作为 `WorldSmithBasketball` 资源嵌入，运行 `prepare` 或读取修改器状态时合并到：
 
 `%LOCALAPPDATA%\worldsmith\places.tsv`
 
@@ -11,7 +11,7 @@
 
 ## 同一份坐标也用于 Menyoo DX12（F7）
 
-`basketball.tsv` 第 4 列是从 GTAVIMap 的篮球架数据（经 NotHGM/save-garage `ui/map/places.json`，2026-12-06 快照）按最近坐标匹配得到的 Z；前 3 列仍是使用方提供的 id/x/y。Menyoo 的 `names.json` 的 `locations[]` 需要 z，所以启动器用该 TSV 生成 101 条地点：category=`篮球场 GBT`、name=`打篮球 N`、desc=`打篮球传送点 N（GBT 启动器内置）`，追加到已安装线路的 `mods\menyooStuff\names.json`，并给 notes 加 ASCII 标记 `GBT-BASKETBALL-LOCATIONS v1 (101)`。
+`basketball.tsv` 第 4 列已直接采用使用方 2026-12-23 提供的精确 z（不再依赖地图匹配）；前 3 列是 id/x/y。Menyoo 的 `names.json` 的 `locations[]` 需要 z，所以启动器用该 TSV 生成 100 条地点：category=`篮球场 GBT`、name=`打篮球 N`、desc=`打篮球传送点 N（GBT 启动器内置）`，追加到已安装线路的 `mods\menyooStuff\names.json`，并给 notes 加 ASCII 标记 `GBT-BASKETBALL-LOCATIONS v3 (100 + 152 zh)`。
 
 - Menyoo 的 `传送 → World Landmarks → 篮球场 GBT` 或 `全部` 中可以看到并直接传送到这些地点（Cellerica 等原始地标仍保留）。
 - Menyoo 升级覆盖 `names.json` 后，启动器会在 prepare/trainer-status/安装后重新从内嵌 TSV 加回，不受更新覆盖。

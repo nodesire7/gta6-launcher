@@ -120,7 +120,7 @@ namespace LarpZhLauncher
             if (!File.Exists(file)) return 0;
             string text = File.ReadAllText(file, Encoding.UTF8);
             // ASCII marker in notes survives any JSON escaping; no need to parse every launch.
-            if (text.IndexOf("GBT-BASKETBALL-LOCATIONS v2", StringComparison.Ordinal) >= 0) return 0;
+            if (text.IndexOf("GBT-BASKETBALL-LOCATIONS v3", StringComparison.Ordinal) >= 0) return 0;
             var entries = BasketballEntries();
             if (entries.Count == 0) return 0;
             var namesZh = new Dictionary<string, string[]>();
@@ -183,8 +183,8 @@ namespace LarpZhLauncher
             root["locations"] = merged.ToArray();
             object notesValue;
             string notes = root.TryGetValue("notes", out notesValue) ? Convert.ToString(notesValue) : "";
-            notes = (notes ?? "").Replace(" | GBT-BASKETBALL-LOCATIONS v1 (101)", "");
-            root["notes"] = (notes ?? "") + " | GBT-BASKETBALL-LOCATIONS v2 (101 + 152 zh)";
+            notes = (notes ?? "").Replace(" | GBT-BASKETBALL-LOCATIONS v1 (101)", "").Replace(" | GBT-BASKETBALL-LOCATIONS v2 (101 + 152 zh)", "");
+            root["notes"] = (notes ?? "") + " | GBT-BASKETBALL-LOCATIONS v3 (100 + 152 zh)";
             string backup = file + ".gbt-before-basketball.bak";
             try { if (!File.Exists(backup)) File.Copy(file, backup); } catch { }
             File.WriteAllText(file, ser.Serialize(root), new UTF8Encoding(false));
