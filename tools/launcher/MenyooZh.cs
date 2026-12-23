@@ -120,9 +120,33 @@ namespace LarpZhLauncher
             if (!File.Exists(file)) return 0;
             string text = File.ReadAllText(file, Encoding.UTF8);
             // ASCII marker in notes survives any JSON escaping; no need to parse every launch.
-            if (text.IndexOf("GBT-BASKETBALL-LOCATIONS", StringComparison.Ordinal) >= 0) return 0;
+            if (text.IndexOf("GBT-BASKETBALL-LOCATIONS v2", StringComparison.Ordinal) >= 0) return 0;
             var entries = BasketballEntries();
             if (entries.Count == 0) return 0;
+            var namesZh = new Dictionary<string, string[]>();
+            using (Stream rs = Assembly.GetExecutingAssembly().GetManifestResourceStream("MenyooLocationsZh"))
+            using (var sr = rs == null ? null : new StreamReader(rs, Encoding.UTF8, true))
+            {
+                string row;
+                while (sr != null && (row = sr.ReadLine()) != null)
+                {
+                    if (row.Length == 0 || row.StartsWith("#")) continue;
+                    string[] c = row.Split('\t');
+                    if (c.Length == 4) namesZh[c[0]] = new[] { c[1], c[2] };
+                }
+            }
+            var catsZh = new Dictionary<string, string>(StringComparer.Ordinal);
+            using (Stream rs = Assembly.GetExecutingAssembly().GetManifestResourceStream("MenyooLocationCategoriesZh"))
+            using (var sr = rs == null ? null : new StreamReader(rs, Encoding.UTF8, true))
+            {
+                string row;
+                while (sr != null && (row = sr.ReadLine()) != null)
+                {
+                    if (row.Length == 0 || row.StartsWith("#")) continue;
+                    string[] c = row.Split('\t');
+                    if (c.Length == 2) catsZh[c[0]] = c[1];
+                }
+            }
             var ser = Serializer();
             var root = ser.DeserializeObject(text) as Dictionary<string, object>;
             if (root == null) return 0;
@@ -137,14 +161,30 @@ namespace LarpZhLauncher
             {
                 var d = item as Dictionary<string, object>;
                 object cat;
-                if (d == null || !d.TryGetValue("category", out cat) || !string.Equals(Convert.ToString(cat), "篮球场 GBT", StringComparison.Ordinal)) continue;
-                merged.Remove(item);
+                if (d == null || !d.TryGetValue("category", out cat)) continue;
+                if (string.Equals(Convert.ToString(cat), "篮球场 GBT", StringComparison.Ordinal))
+                {
+                    merged.Remove(item);
+                    continue;
+                }
+                // Translate the upstream 152 World Landmarks themselves (names, descriptions,
+                // and category folders), not just the Menyoo UI strings.
+                object nameValue;
+                string[] zh;
+                if (d.TryGetValue("name", out nameValue) && namesZh.TryGetValue(Convert.ToString(nameValue), out zh))
+                {
+                    d["name"] = zh[0];
+                    d["desc"] = zh[1];
+                }
+                string catZh;
+                if (catsZh.TryGetValue(Convert.ToString(cat), out catZh)) d["category"] = catZh;
             }
             foreach (var e in entries) merged.Add(e);
             root["locations"] = merged.ToArray();
             object notesValue;
             string notes = root.TryGetValue("notes", out notesValue) ? Convert.ToString(notesValue) : "";
-            root["notes"] = (notes ?? "") + " | GBT-BASKETBALL-LOCATIONS v1 (101)";
+            notes = (notes ?? "").Replace(" | GBT-BASKETBALL-LOCATIONS v1 (101)", "");
+            root["notes"] = (notes ?? "") + " | GBT-BASKETBALL-LOCATIONS v2 (101 + 152 zh)";
             string backup = file + ".gbt-before-basketball.bak";
             try { if (!File.Exists(backup)) File.Copy(file, backup); } catch { }
             File.WriteAllText(file, ser.Serialize(root), new UTF8Encoding(false));

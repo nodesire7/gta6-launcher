@@ -1,23 +1,14 @@
-**GTA6 中文启动器 v2.29.7 · 打篮球传送点加入 Menyoo DX12（F7）**
+**GTA6 中文启动器 v2.29.8 · Menyoo World Landmarks 152 个地标全中文**
 
-### 之前的错误
+### 汉化范围
 
-前几轮把篮球传送点加进了 F8 的 WorldSmith 的 `places.tsv`，但截图里的修改器是 F7 的 Menyoo DX12。Menyoo 的「传送 → World Landmarks」读的是 `menyooStuff\names.json` 的 `locations[]`，所以之前的坐标不会出现在截图菜单里。现在已在 Menyoo 里加入。
+- 将 Menyoo v4.3.2 的 **152 个原有 World Landmarks** 全部翻译：地点名称、底部说明、分类文件夹。
+  - 例：`Synthetics Lab` → `合成物实验室`；`Circles of Hell House` → `地狱圆环鬼屋`；`Cellerica Center (Meditation Room)` → `Cellerica 中心（冥想室）`，说明“Cellerica 赋能中心，带室内冥想室”。
+  - 分类：`Gyms & Fitness` → 健身房与健身、`Landmarks & Secrets` → 地标与秘密 等 11 类。
+- 词条由启动器独立保管：`tools/launcher/menyoo-zh/locations-zh.tsv`（152 条）和 `location-categories-zh.tsv`（11 条），作为 helper 资源嵌入；在 prepare / trainer-status / Menyoo 安装更新后自动应用到已装线路的 `menyooStuff\names.json`。
+- Menyoo 升级替换 `names.json` 后，启动器会重新翻译；不需要改 Menyoo DLL。已有篮球 101 条（分类“篮球场 GBT”）继续保留。
 
-### 新增 Menyoo 打篮球传送点
+### 说明
 
-- 101 条（id 1–101，46 已补）写入已安装线路的 `mods\menyooStuff\names.json` 的 `locations[]`。
-- 使用你给的 x/y；z 从公开 GTAVIMap 篮球架数据（NotHGM/save-garage `ui/map/places.json`，2026-12-06 快照）按最近坐标匹配得到；已逐条确认匹配距离 ≤2m。
-- 进入 **F7 修改器 → 传送 → World Landmarks → 篮球场 GBT**（也可在「全部 / All」中搜索或滚动看到）：
-  - 分类：`篮球场 GBT`
-  - 名称：`打篮球 1` … `打篮球 101`
-  - 描述：`打篮球传送点 N（GBT 启动器内置）`
-- 原有的 152 个 World Landmarks 不删除，只追加新分类。`names.json` 被 Menyoo 更新覆盖后，启动器会在 prepare / trainer-status / 安装后从内嵌 TSV 自动重新加回；启动器资源独立，不会被修改器更新覆盖。旧版 WorldSmith 篮球点继续保留，无冲突。
-
-### 附带
-
-- v2.29.6 的 Menyoo 中文补齐仍生效：需重启游戏后语言 JSON 生效；截图显示的 World Landmarks 标题等会显示中文（地名本身是专有名词，暂不在翻译 JSON 内）。
-
-### 验证
-
-- helper 编译、tsc/Vite、cargo build 通过；版本 2.29.7。
+- 这次是地名/说明/分类数据，不是 UI 词典；之前 v2.29.6 已补齐 804 条 UI 词（`世界地标` 等菜单文字）。需重启游戏后生效。
+- 其他非地标目录（角色/车辆/武器/服装等 names.json 中的其他大目录）不在本轮范围；截图中的 World Landmarks 已全部覆盖。
