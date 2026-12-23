@@ -1,0 +1,17 @@
+# Launcher-owned WorldSmith zh-CN supplement for dynamic status reasons.
+# These 12 strings are passed to tr(w) from needs() in WorldSmith v2026.12.21
+# but are not present in upstream translations/zh-CN.toml (and not in en.toml).
+# Source English<TAB>Chinese. At runtime each Chinese value is space-padded to
+# the exact original UTF-8 byte length and patched into worldsmith.dll in-place.
+needs a car near you	需要附近有车
+needs a damaged car near you	附近需要一辆受损车
+needs a flipped car near you	附近需要一辆翻倒车
+needs you in a car	需要你在车内
+needs a wanted level	需要通缉等级
+needs you hurt	需要受伤
+needs a mission GPS route	需要任务GPS路线
+needs a waypoint	需要导航点
+needs you in another character	需要切换到其他角色
+needs your clothes off first	需要先脱掉你的衣服
+needs bodyguards with you	需要保镖跟随你
+needs a mission countdown	需要任务倒计时
