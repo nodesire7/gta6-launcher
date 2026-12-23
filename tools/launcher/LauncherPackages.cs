@@ -254,14 +254,19 @@ namespace LarpZhLauncher
                 if (!ValidMode(mode)) throw new InvalidDataException("无法识别当前模式，请在联机模式中重新选择。");
                 var package = LauncherPackage.Latest(Repo, false);
                 string dll = Path.Combine(mods, Dll);
+                bool current = previous == mode && InstalledTag(mods) == package.Tag
+                    && File.Exists(Path.Combine(mods, "menyooStuff", "names.json"))
+                    && (File.Exists(dll) || File.Exists(dll + ".disabled"));
+                if (current)
+                {
+                    // Already on the latest tag in this mode. Do not download the 50 MB package
+                    // again just to compare a binary; the old path made a second click look hung.
+                    if (!File.Exists(dll)) SwitchFiles(mods, true);
+                }
+                else
                 using (var zip = OpenOfficialArchive(package, progress))
                 {
-                    if (previous == mode && InstalledTag(mods) == package.Tag && File.Exists(Path.Combine(mods, "menyooStuff", "names.json"))
-                        && MatchesBinary(File.Exists(dll) ? dll : dll + ".disabled", ModeBinary(zip, mode)))
-                    {
-                        if (!File.Exists(dll)) SwitchFiles(mods, true);
-                    }
-                    else InstallLocked(mods, zip, package.Tag, mode);
+                    InstallLocked(mods, zip, package.Tag, mode);
                 }
                 try { MenyooZh.Ensure(mods); } catch { }
                 try { MenyooZh.EnsureLocations(mods); } catch { }
