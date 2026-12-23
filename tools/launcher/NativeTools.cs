@@ -67,21 +67,27 @@ namespace LarpZhLauncher
                     if (identity == null) File.WriteAllText(Path.Combine(q.value,".gbt-track"),track.Id);
                     if (!Paths.WriteConfig(track.Id == "vodka" ? "vodka_root" : track.Id == "morebetter" ? "morebetter_root" : "manual_root", q.value)) throw new IOException("保存路径失败");
                     return q.value;
+                case "vodka-zh-repair":
+                    if (track.Id != "vodka" || !VodkaRuntime.Installed(root)) throw new IOException("请先安装 VODKA 主线。");
+                    VodkaZh.Require(root, NativeDownloadProgress);
+                    return "已恢复游戏内中文，未翻译的新词条保留英文。";
+                case "install-vodka-original":
                 case "install-vodka":
                     if (track.Id != "vodka" || string.IsNullOrEmpty(q.value)) throw new IOException("请选择 VODKA 发行版本");
                     var confirmed = VodkaRuntime.Latest(null, 20000, q.value);
-                    return VodkaRuntime.Install(root, confirmed, NativeDownloadProgress);
+                    return VodkaRuntime.Install(root, confirmed, NativeDownloadProgress, null, q.op == "install-vodka-original");
                 case "vodka-history":
                     if (track.Id != "vodka" || !VodkaRuntime.Installed(root)) throw new IOException("请先安装 VODKA 线路。");
                     return VodkaRuntime.Previous(VodkaRuntime.Version(root)).Select(item =>
                         new { tag = item.Tag, title = item.Title, notes = item.Notes }).ToList();
+                case "vodka-rollback-original":
                 case "vodka-rollback":
                     if (track.Id != "vodka" || !VodkaRuntime.Installed(root)) throw new IOException("请先安装 VODKA 线路。");
                     var installed = VodkaRuntime.Version(root);
                     if (!VodkaRuntime.IsPrevious(installed, q.value)) throw new IOException("请选择比当前 VODKA 更早的正式版本。");
                     var older = VodkaRuntime.Previous(installed).SingleOrDefault(item => item.Tag == q.value);
                     if (older == null) throw new IOException("所选发行版已不可用，请重新加载旧版本列表。");
-                    return VodkaRuntime.Install(root, older, NativeDownloadProgress, installed);
+                    return VodkaRuntime.Install(root, older, NativeDownloadProgress, installed, q.op == "vodka-rollback-original");
                 case "offer": {
                     bool manual = string.Equals(q.value, "manual", StringComparison.OrdinalIgnoreCase);
                     bool isInstalled = TrackInstalled(track);

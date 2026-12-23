@@ -159,6 +159,7 @@ ca91c1392fd098a4.compute.views
 caf96a3229145fa6.compute.dxil
 caf96a3229145fa6.compute.views
 d3c330847c597f3c.compute.dxil
+d4f7cbbbf181e452.pixel.dxil
 d50c03da6d935d87.compute.dxil
 d50c03da6d935d87.compute.views
 d5f6125b52723fc9.compute.dxil

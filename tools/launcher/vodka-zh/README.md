@@ -1,60 +1,47 @@
-# VODKA v0.9.0 独立中文覆盖表
+# VODKA 独立中文覆盖表
 
-启动器在首次启动时将内置的 `zh-CN.tsv` 写入 `%LOCALAPPDATA%\GBTGame\Launcher\vodka-zh\<版本>`，由独立的 `vodka-zh.exe` 通过 `LARP_ZH_OVERLAY` 读取。官方 `vodka.exe` 保持原样。其他线路使用各自的启动方式。
+GTA6 中文启动器保留上游 `vodka.exe`。同目录的 `vodka-zh.exe` 由对应上游版本的源码构建，给文字测量和绘制增加中文覆盖、Windows 字体回退。启动器通过 `LARP_ZH_OVERLAY` 指定独立的 UTF-8 词库。其他线路按各自的流程启动。
 
-## 适配版本
+## 玩家使用
 
-- **v0.9.0** 支持随启动器内嵌的 `VodkaZhRuntime090` 或同版本本地缓存，无需另行联网。覆盖平滑帧间隔、纹理锐度、16x 各向异性过滤、全细节反射、色彩滤镜、八项 DLSS 5 调节、性能面板快捷键和飞机操控。
-- **v0.8.1** 仍可使用原来的独立资源包。回退时会重新核对版本和文件。
-- 启动前检查官方版本、文件长度和 SHA-256，再核对该版本对应的中文运行时。缺少匹配资源、校验失败或遇到未知版本时，启动器使用官方程序。目录内的旧中文程序不会代替新版。
+更新到启动器 v2.29.2 后，通过中文启动器进入 VODKA 主线，或在「线路」点击「恢复游戏内中文」。0.9.0 和 0.9.1 自带对应中文程序。已运行的游戏需下次启动才会加载。直接使用上游启动器仍运行官方程序。
 
-## 词条格式
+启动器在临时目录校验新版官方文件和配套中文程序，成功后再一并安装。回退旧版也会重新匹配。配套包尚未就绪时，可以保留已安装的版本，或选择安装英文原版。使用其他工具覆盖游戏目录后，下次正常启动时会重新检查。中文程序和官方文件必须匹配，不会用旧引擎启动新版。
 
-覆盖表共 643 行，其中 592 条精确匹配，51 条模板。F10 设置菜单、性能面板、提示和警告使用同一套词条。未匹配的内容保留英文。
+## 词库
 
-- 精确匹配行使用 `英文原文<TAB>中文译文`。
-- 模板行使用 `英文模板<TAB>中文模板<TAB>p`。英文中的 `{}` 表示变量，中文中的 `{0}`、`{1}` 等按编号引用。捕获的设置名称与单位会继续查询覆盖表。
+[zh-CN.tsv](zh-CN.tsv) 随启动器维护，包含 592 条固定译文和 51 条模板。按原文精确匹配，找不到时再查模板。新增或改写的原文找不到译文时保留英文。比如 0.9.1 沿用的 `Graphics` 显示「图形」，新增的 `Raw reflections` 保留英文。
 
-## 构建
+玩家可在 `%LOCALAPPDATA%\GBTGame\Launcher\vodka-zh\zh-CN.user.tsv` 增加自己的翻译。文件使用 UTF-8 编码，各列之间是一个制表符。自定义的同名原文优先，更新、修复和回退均保留此文件。启动器将合并结果写入同目录的 `zh-CN.tsv`，此文件会自动重建。
 
-独立中文运行时基于 [VODKA v0.9.0](https://github.com/skuza-oss/vodka/tree/e71f45ab581e2a6e4562e3dd4413ee72a29add5b)，沿用 GPL-3.0-or-later。本目录的 [vodka-zh-0.9.0.patch](./vodka-zh-0.9.0.patch) 仅调整 `larp-overlay` 的文字测量、绘制、Windows 中文字体回退和对应测试。使用完整源码包 `vodka-zh-0.9.0-source.zip` 时可跳过克隆与应用补丁步骤。
+```text
+Graphics	图形设置
+Raw reflections	原始反射
+{} settings need a game restart to apply	{0} 项设置需要重启游戏才能生效	p
+```
 
-Windows x64 编译环境需要 Git、Rustup、MSVC C++ 工具链和含 DXC 的 Windows SDK。从中文启动器仓库根目录运行下列 PowerShell 命令。上游源码与产物会放在仓库旁的独立目录。
+模板第三列为 `p`。原文中的 `{}` 按顺序对应译文中的 `{0}`、`{1}` 等。变量中的设置名和单位也会查询词库。
+
+## 后续正式版
+
+[独立构建任务](../../../.github/workflows/vodka-zh.yml) 每半小时查询 [VODKA 主站](https://git.vodka.build/skuza/vodka/releases)，不可用时改用 [GTA HUB](https://git.gtahub.st/skuza/vodka/releases)。也可以在 Actions 手动指定稳定版标签。已存在的配套包会跳过。
+
+1. 只读的 Windows 构建任务验证版本、ZIP 摘要、源码提交及官方两份 EXE 的构建编号。随后应用 [文字覆盖补丁](vodka-zh-0.9.0.patch)，运行词典和绘制测试，编译同版引擎。
+2. 单独的发布任务只上传中文程序和对应源码包。发布标签为 `vodka-zh-版本号`，标为预发布，不会占用启动器的 Latest。
+3. 启动器根据本机官方 EXE 的 SHA-256 从本仓库查找 `vodka-zh-版本号-官方摘要.exe`，核验 GitHub 附件元数据、文件长度、SHA-256 和源码提交前缀。校验后的配套包按版本缓存，可离线复用。
+4. 如上游更改了文字绘制接口，补丁无法应用或测试失败时不会自动发包。维护者需更新补丁并重新运行构建。
+
+## 本地构建与测试
+
+使用 Windows x64、PowerShell 7.4 或以上、Git、Rustup、Visual Studio C++ 工具和带 DXC 的 Windows SDK。在独立的构建环境中从仓库根目录执行。工作和输出目录需为空。
 
 ```powershell
-$launcher = (Get-Location).Path
-$patch = Join-Path $launcher 'tools/launcher/vodka-zh/vodka-zh-0.9.0.patch'
-$work = Join-Path (Split-Path $launcher -Parent) 'vodka-zh-0.9.0'
-git -c core.autocrlf=false clone --depth 1 --branch v0.9.0 https://github.com/skuza-oss/vodka.git $work
-if ($LASTEXITCODE -or (git -C $work rev-parse HEAD) -ne 'e71f45ab581e2a6e4562e3dd4413ee72a29add5b') { throw '上游版本不匹配' }
-git -C $work apply --check $patch
-if ($LASTEXITCODE) { throw '无法应用补丁' }
-git -C $work apply $patch
-if ($LASTEXITCODE) { throw '应用补丁失败' }
-Set-Location -LiteralPath $work
 rustup toolchain install 1.99.1-x86_64-pc-windows-msvc --profile minimal
-$env:CARGO_TARGET_DIR = Join-Path $work 'target'
-$env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
-$env:VODKA_BUILD_ID = 'e71f45ab581e-20261222201842'
-cargo +1.99.1-x86_64-pc-windows-msvc build --release --locked -p larp --bin vodka
-if ($LASTEXITCODE) { throw '运行时编译失败' }
-cargo +1.99.1-x86_64-pc-windows-msvc test --locked -p larp-overlay
-if ($LASTEXITCODE) { throw '覆盖层测试失败' }
-$runtime = Join-Path $work 'vodka-zh-0.9.0.exe'
-Copy-Item -LiteralPath target/release/vodka.exe -Destination $runtime
-Get-Item -LiteralPath $runtime | Select-Object Length
-Get-FileHash -LiteralPath $runtime -Algorithm SHA256
+pwsh -File tools/launcher/vodka-zh/build-overlay.ps1 -Tag v0.9.1 -WorkDir ../work-091 -OutDir ../pack-091
 ```
 
-本次构建使用 release 配置和 fat LTO，未使用官方 PGO 训练数据。中文文件长度为 38,953,472 字节，SHA-256 为 `c2902671bd3a406c08f19d870eb2d3dcf7d7ace4a045abd266420527565b205f`。不同环境下文件哈希可能不同。打包前先核对构建来源和版本，必要时只更新 [VodkaZh.cs](../VodkaZh.cs) 和 [运行时测试](../vodka/launcher/tests/vodka_zh_runtime.py) 中 v0.9.0 的中文运行时长度和 SHA-256，保留官方文件校验值。
+打包时使用 `-VodkaZhRuntime090` 和 `-VodkaZhRuntime091` 指定对应的中文 EXE，构建脚本自动压缩资源。内置版本配对的文件大小和摘要见 [VodkaZh.cs](../VodkaZh.cs)。重新编译产生的中文文件如果不同，应先核实构建来源再更新配对值和测试，保持官方校验值不变。省略内置包时可使用已验证的本地缓存或本仓库已发布的配套包。
 
-另开 PowerShell 窗口，在中文启动器仓库根目录构建并测试，避免沿用上游编译所用的环境变量。
-
-```powershell
-$runtime = (Resolve-Path '../vodka-zh-0.9.0/vodka-zh-0.9.0.exe').Path
-pwsh -File tools/launcher/build.ps1 -VodkaZhRuntime090 $runtime
-if ($LASTEXITCODE) { throw '启动器构建失败' }
-python tools/launcher/vodka/launcher/tests/vodka_zh_runtime.py
-```
-
-测试默认从本机的 VODKA 主线目录读取官方文件，可用 `GBT_VODKA_OFFICIAL` 指向解压后的官方 `vodka.exe`。测试仅在临时目录中安装副本。省略构建参数 `-VodkaZhRuntime090` 时，启动器只在本地已有匹配中文副本的情况下启用 v0.9.0 汉化。
+- [vodka_zh_runtime.py](../vodka/launcher/tests/vodka_zh_runtime.py) 验证独立词库、用户词条、篡改修复和线路隔离。
+- [vodka-release-cycle.ps1](../vodka/launcher/tests/vodka-release-cycle.ps1) 使用官方压缩包验证 0.9.0 → 0.9.1 → 0.9.0。
+- [vodka-zh-release.ps1](../vodka/launcher/tests/vodka-zh-release.ps1) 验证 GitHub 中文包匹配。使用未内嵌中文包的工具配合 `-Live -OfficialZip <0.9.1 的 ZIP 路径>` 可测试在线下载及离线恢复。

@@ -501,28 +501,103 @@ function showVodkaVersion(): void {
   const row = document.getElementById('gbt-vodka-version')
   if (track && row) row.textContent = versionText(track)
 }
-async function offerVodka(track: LauncherTrack, release: VodkaRelease, mode: 'manual' | 'play' | 'automatic'): Promise<void> {
-  if (!vodkaUpdateAvailable(track.version, release.tag)) {
+let vodkaZhCheck = 0
+async function refreshVodkaZhStatus(): Promise<void> {
+  const row = document.getElementById('gbt-vodka-zh')
+  if (!row || !selectedVodka()?.installed) return
+  const check = ++vodkaZhCheck
+  try {
+    const status = await trackCall<{ready: boolean; message: string}>('vodka-zh-status')
+    if (!row.isConnected || check !== vodkaZhCheck) return
+    row.dataset.ready = String(status.ready)
+    row.textContent = status.message
+  } catch {
+    if (row.isConnected && check === vodkaZhCheck) row.textContent = '暂时无法检查，请刷新线路。'
+  }
+}
+
+// Only the backend's explicit missing-pack signal permits a second, original-only request.
+// Network, integrity and filesystem errors must never trigger that fallback.
+function pendingVodkaZh(error: unknown): string {
+  const marker = '[VODKA_ZH_PENDING]'
+  const message = String(error)
+  const start = message.indexOf(marker)
+  if (start < 0) throw error
+  return message.slice(start + marker.length).trim()
+}
+
+type VodkaInstall = 'zh' | 'original' | undefined
+async function installVodka(tag: string, rollback = false): Promise<VodkaInstall> {
+  const request = workRequest(trackCall, 'vodka')
+  const op = rollback ? 'vodka-rollback' : 'install-vodka'
+  const installed = selectedVodka()?.installed
+  setNotice('正在安装 VODKA ' + tag + ' 并恢复游戏内中文…')
+  try {
+    await request(op, { value: tag })
+    return 'zh'
+  } catch (error) {
+    const reason = pendingVodkaZh(error)
+    setNotice()
+    const keep = await decide('VODKA ' + tag + ' 暂时无法启用游戏内中文',
+      reason + '\n\n' + (installed ? '当前安装未更改。' : '') +
+      '如果安装英文原版，游戏内菜单将显示英文，已有中文词库会保留。之后可在线路页恢复游戏内中文。',
+      installed ? '保留当前版本' : '暂不安装', '仍安装英文原版')
+    if (keep !== false) return
+    setNotice('正在安装 VODKA ' + tag + ' 英文原版…')
+    await request(op + '-original', { value: tag })
+    return 'original'
+  }
+}
+
+async function repairVodkaZh(play: boolean): Promise<boolean> {
+  setNotice('正在检查并恢复 VODKA 游戏内中文…')
+  try {
+    const result = await workRequest(trackCall, 'vodka')<string>('vodka-zh-repair')
+    setNotice(play ? undefined : result)
+    return true
+  } catch (error) {
+    const reason = pendingVodkaZh(error)
+    if (!play) {
+      setNotice(reason || '此版本暂时无法恢复游戏内中文。', true)
+      return false
+    }
+    setNotice()
+    const cancel = await decide('暂时无法启用 VODKA 游戏内中文',
+      reason + '\n\n可以稍后在线路页恢复游戏内中文。仅本次使用英文不会清除已有词库。',
+      '取消启动', '本次用英文启动')
+    return cancel === false
+  } finally {
+    if (play) void refreshVodkaZhStatus()
+  }
+}
+
+async function offerVodka(track: LauncherTrack, release: VodkaRelease, mode: 'manual' | 'play' | 'automatic'): Promise<VodkaInstall> {
+  if (track.installed && !vodkaUpdateAvailable(track.version, release.tag)) {
     if (mode === 'manual') setNotice('VODKA 当前已是最新版本' + (track.version ? '（' + track.version + '）' : '') + '，可以开始游戏。')
     return
   }
   const key = [track.root,track.version,release.tag].join('|')
   if (mode !== 'manual' && declinedVodka === key) return
-  const info = '本地版本：' + (track.version || '版本未知') + '　上游版本：' + release.tag + '\n更新目录：' + track.root
-  const accept = await decide(track.version ? 'VODKA 有新版本，是否更新？' : '要更新到上游 VODKA 版本吗？',
+  const info = '本地版本：' + (track.installed ? track.version || '版本未知' : '未安装') + '　上游版本：' + release.tag + '\n安装目录：' + track.root
+  const accept = await decide(track.installed ? 'VODKA 有新版本，是否更新？' : '要安装 VODKA 吗？',
     info + '\n\n更新内容\n' + (release.tag === 'v0.7.0'
       ? '新增实验性 Radeon RDNA 2 及更新显卡支持、后台顺序写入存档、第一人称视野和模组管理。着色器可选择快速、均衡或完整准备，升级时请保留缓存。另有键盘扳机、飞行操作、光追阴影与反射修复。'
       : releaseDetails(release.notes, release.title)),
-    mode === 'play' ? '是，更新并启动' : mode === 'manual' ? '更新' : '是，立即更新',
+    !track.installed ? '安装' : mode === 'play' ? '是，更新并启动' : mode === 'manual' ? '更新' : '是，立即更新',
     mode === 'play' ? '否，直接启动' : mode === 'manual' ? '跳过' : '否，保留当前版本')
   if (!accept) {
     declinedVodka = key
     return
   }
-  setNotice('正在更新 VODKA 至 ' + release.tag + '…')
-  await workRequest(trackCall,'vodka')('install-vodka',{value:release.tag})
+  const result = await installVodka(release.tag)
+  if (!result) {
+    declinedVodka = key
+    return
+  }
   await readTracks()
-  setNotice('已更新至 VODKA ' + release.tag)
+  if (mode === 'play' && tab === 'Play') renderPane()
+  setNotice((track.installed ? '已更新至' : '已安装') + ' VODKA ' + release.tag + (result === 'original' ? ' 英文原版' : '，游戏内中文已恢复。'))
+  return result
 }
 async function checkSelectedVodka(): Promise<void> {
   const track = selectedVodka()
@@ -559,6 +634,9 @@ function renderTrackPanel(): string {
     note + '<p class="setting-desc">更新来源　<button class="link-btn" data-action="gbt-source">' + esc(source) + '</button></p>' +
     (vodka ? '<p class="setting-desc" id="gbt-vodka-version">' + esc(versionText(vodka)) + '</p>' : '') +
     '<p class="setting-desc" id="gbt-track-root">线路目录：' + esc(target || '未识别，请重新定位') + '</p>' +
+    (vodka?.installed ? '<div class="setting-row"><div class="setting-info"><div class="setting-label">游戏内中文</div>' +
+      '<p class="setting-desc" role="status" id="gbt-vodka-zh">正在检查…</p></div>' +
+      '<button type="button" class="btn sm" data-action="gbt-vodka-zh-repair">恢复游戏内中文</button></div>' : '') +
     (delusion && !selected.installed ? '' : '<div class="setting-row"><div class="setting-info"><div class="setting-label">共用存档目录</div><p class="setting-desc">' +
     esc(trackState.save ? trackState.save + (trackState.saveAvailable ? '' : '（不可用）') : '首次启动时选择，所有线路共用。') +
     '</p></div><button class="btn sm" data-action="gbt-save">选择或输入路径</button></div>') +
@@ -594,6 +672,10 @@ async function trackAction(name: string, id = ''): Promise<void> {
       }
       await trackCall('select', id)
     }
+    else if (name === 'gbt-vodka-zh-repair') {
+      if (selectedVodka()?.installed) await repairVodkaZh(false)
+      return
+    }
     else if (name === 'gbt-previous-versions') {
       const vodka = selectedVodka()
       if (!vodka?.installed) return
@@ -603,10 +685,10 @@ async function trackAction(name: string, id = ''): Promise<void> {
       setNotice()
       const selected = await choosePreviousVodka(versions, vodka.version)
       if (!selected) return
-      setNotice('正在安装 VODKA ' + selected + '…')
-      await request('vodka-rollback', { value: selected })
+      const result = await installVodka(selected, true)
+      if (!result) return
       if (vodkaRelease) declinedVodka = [vodka.root, selected, vodkaRelease.tag].join('|')
-      setNotice('已切换至 VODKA ' + selected)
+      setNotice('已切换至 VODKA ' + selected + (result === 'original' ? ' 英文原版' : '，游戏内中文已恢复。'))
     }
     else if (name === 'gbt-refresh-tracks') {
       setNotice('正在刷新线路…')
@@ -614,7 +696,7 @@ async function trackAction(name: string, id = ''): Promise<void> {
     else if (name === 'gbt-install') {
       const vodka = selectedVodka()
       const selected = trackState.tracks.find(track => track.id === trackState.track)
-      if (vodka?.installed) {
+      if (vodka) {
         setNotice('正在检查 VODKA 更新…')
         const release = await checkVodka(true)
         setNotice()
@@ -4710,6 +4792,7 @@ function renderPane(): void {
   switch (tab) {
     case 'Play':
       pane.innerHTML = renderPlay()
+      void refreshVodkaZhStatus()
       if (trackState.track === 'victory') pane.querySelector('[aria-label="Quick graphics settings"]')?.remove()
       break
     case 'Setup':
@@ -4988,6 +5071,7 @@ async function launchProcess(kind: ProcessKind): Promise<boolean> {
     if (kind === 'play') {
       await readTracks()
       if (trackState.track !== 'victory' && !trackState.saveAvailable) await chooseSharedSave()
+      let vodkaInstall: VodkaInstall
       if (config.autoCheckUpstream !== false) {
         const vodka = selectedVodka()
         if (vodka?.installed) {
@@ -4996,7 +5080,7 @@ async function launchProcess(kind: ProcessKind): Promise<boolean> {
             checkVodka().catch(() => undefined),
             new Promise<undefined>(resolve => window.setTimeout(resolve, 4500)),
           ])
-          if (release) await offerVodka(vodka, release, 'play')
+          if (release) vodkaInstall = await offerVodka(vodka, release, 'play')
         } else if (!vodka) {
           const request = workRequest(trackCall,trackState.track)
           setNotice('正在检查线路更新…')
@@ -5018,6 +5102,8 @@ async function launchProcess(kind: ProcessKind): Promise<boolean> {
           }
         }
       }
+      // An explicit original install during this launch already includes consent for English.
+      if (selectedVodka()?.installed && vodkaInstall !== 'original' && !await repairVodkaZh(true)) return false
       setNotice()
       const applied = await trackCall<UnifiedStatus>('workspace', JSON.stringify({op:'unified-input-apply', track: trackState.track}))
       unifiedInput = applied

@@ -16,6 +16,7 @@ namespace LarpZhLauncher
         internal object BridgeCall(string action, string arg, string game, string model)
         {
             if (action != "state" && Paths.HasGame(game)) _gameDir = game;
+            if (action == "vodka-zh-status") return VodkaZh.Status(TrackRoot(Tracks.ById("vodka")));
             if (action == "state")
             {
                 var tracks = Tracks.All.Where(t => t.Id != "trainer").Select(t => new {

@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Web.Script.Serialization;
 using System.Text;
 
 namespace LarpZhLauncher
@@ -13,7 +17,7 @@ namespace LarpZhLauncher
     {
         sealed class Pack
         {
-            public string Version, OfficialSha, RuntimeSha, Resource, DownloadUrl;
+            public string Version, OfficialSha, RuntimeSha, Resource, DownloadUrl, Commit;
             public long OfficialSize, RuntimeSize;
             public string RuntimeName { get { return "vodka-zh-" + Version + ".exe"; } }
         }
@@ -21,6 +25,14 @@ namespace LarpZhLauncher
         // Keep both sides of each pairing pinned. A downgrade must never
         // reuse the localized executable left beside a different release.
         static readonly Pack[] Packs = {
+            new Pack {
+                Version = "0.9.1",
+                OfficialSha = "b9df5fb8354f0c940c2549e86c330996f026f0b571927f3e58c8b7a2148aa346",
+                OfficialSize = 41388032,
+                RuntimeSha = "cb5828dac31fe9b2fd9f56a12021721a4c30435570fb40e9aa7f54e537f9ffc7",
+                RuntimeSize = 39977472,
+                Resource = "VodkaZhRuntime091"
+            },
             new Pack {
                 Version = "0.9.0",
                 OfficialSha = "815b6ab5012f08f1cb6d917ce56204da7303aa794b2c5ef74b22354ab74ecb87",
@@ -42,12 +54,17 @@ namespace LarpZhLauncher
         const string OverlayName = "zh-CN.tsv";
         const string TargetExe = "vodka-zh.exe";
 
-        static string CacheDir(Pack pack)
+        static string BaseDir()
         {
             string local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
             if (string.IsNullOrEmpty(local)) local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (string.IsNullOrEmpty(local)) local = Path.GetTempPath();
-            return Path.Combine(local, "GBTGame", "Launcher", "vodka-zh", pack.Version);
+            return Path.Combine(local, "GBTGame", "Launcher", "vodka-zh");
+        }
+
+        static string CacheDir(Pack pack)
+        {
+            return Path.Combine(BaseDir(), pack.Version);
         }
 
         static bool Matches(string path, long size, string sha)
@@ -56,17 +73,88 @@ namespace LarpZhLauncher
                 && string.Equals(Updater.Hash(path), sha, StringComparison.OrdinalIgnoreCase);
         }
 
-        static Pack OfficialPack(string root)
+        const string Repo = "nodesire7/gta6-launcher";
+        const string Pending = "[VODKA_ZH_PENDING] ";
+
+        static string AssetName(Pack pack)
         {
-            if (!VodkaRuntime.Installed(root)) return null;
-            string tag = VodkaRuntime.Version(root).TrimStart('v', 'V');
-            foreach (Pack pack in Packs)
-                if (pack.Version == tag && Matches(Paths.RuntimeExe(root), pack.OfficialSize, pack.OfficialSha))
-                    return pack;
-            return null;
+            return "vodka-zh-" + pack.Version + "-" + pack.OfficialSha + ".exe";
         }
 
-        static void WriteOverlay(string path)
+        static string Receipt(Pack pack)
+        {
+            return Path.Combine(CacheDir(pack), AssetName(pack) + ".verified");
+        }
+
+        // The upstream ZIP cannot point us to an executable. Only a release published
+        // by this launcher repository can supply a matching runtime and its digest.
+        static void ReadRelease(Pack pack, string json)
+        {
+            string tag = "vodka-zh-" + pack.Version;
+            string assetName = AssetName(pack);
+            var release = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
+            if (!object.Equals(release["draft"], false) || !object.Equals(release["tag_name"], tag))
+                throw new InvalidDataException("中文包标签不匹配。");
+            var asset = ((System.Collections.IEnumerable)release["assets"]).Cast<Dictionary<string, object>>()
+                .Single(a => object.Equals(a["name"], assetName));
+            string url = "https://github.com/" + Repo + "/releases/download/" + tag + "/" + assetName;
+            string digest = Convert.ToString(asset["digest"]);
+            long size = Convert.ToInt64(asset["size"]);
+            if (!object.Equals(asset["browser_download_url"], url) || !object.Equals(asset["state"], "uploaded") ||
+                !Regex.IsMatch(digest ?? "", @"\Asha256:[0-9a-f]{64}\z") || size < 1 || size > (128L << 20))
+                throw new InvalidDataException("中文包校验信息不完整。");
+            pack.RuntimeSize = size;
+            pack.RuntimeSha = digest.Substring(7);
+            pack.DownloadUrl = url;
+        }
+
+        static Pack OfficialPack(string root, bool online)
+        {
+            if (!VodkaRuntime.Installed(root)) return null;
+            string tag = VodkaRuntime.Version(root);
+            string official = Paths.RuntimeExe(root);
+            foreach (Pack pinned in Packs)
+            {
+                if ("v" + pinned.Version != tag) continue;
+                if (!Matches(official, pinned.OfficialSize, pinned.OfficialSha)) return null;
+                if (pinned.Resource == null || typeof(VodkaZh).Assembly.GetManifestResourceInfo(pinned.Resource) != null ||
+                    Matches(Path.Combine(root, TargetExe), pinned.RuntimeSize, pinned.RuntimeSha) ||
+                    Matches(Path.Combine(CacheDir(pinned), pinned.RuntimeName), pinned.RuntimeSize, pinned.RuntimeSha))
+                    return pinned;
+                // A source build may omit embedded engines and use the same published packages.
+                break;
+            }
+
+            // New stable releases share the same dictionary. The binary pair is
+            // identified by the official executable, never by a user-editable marker alone.
+            Version version;
+            if (!Regex.IsMatch(tag, @"\Av[0-9]+\.[0-9]+\.[0-9]+\z") ||
+                !Version.TryParse(tag.Substring(1), out version) || tag != "v" + version ||
+                version < new Version(0, 9, 0)) return null;
+            string commit = VodkaRuntime.BuildStamp(official).Substring(0, 12);
+            var pack = new Pack { Version = version.ToString(), Commit = commit,
+                OfficialSha = Updater.Hash(official).ToLowerInvariant() };
+            string receipt = Receipt(pack);
+            if (File.Exists(receipt) && new FileInfo(receipt).Length <= 128)
+            {
+                var fields = File.ReadAllText(receipt).Trim().Split(' ');
+                if (fields.Length == 2 && Regex.IsMatch(fields[0], @"\A[0-9a-f]{64}\z") &&
+                    long.TryParse(fields[1], out pack.RuntimeSize) && pack.RuntimeSize > 0 && pack.RuntimeSize <= (128L << 20))
+                {
+                    pack.RuntimeSha = fields[0];
+                    if (Matches(Path.Combine(CacheDir(pack), pack.RuntimeName), pack.RuntimeSize, pack.RuntimeSha) ||
+                        Matches(Path.Combine(root, TargetExe), pack.RuntimeSize, pack.RuntimeSha)) return pack;
+                }
+            }
+            if (!online) return null;
+            ReadRelease(pack, Updater.GetText("https://api.github.com/repos/" + Repo +
+                "/releases/tags/vodka-zh-" + pack.Version, 12000));
+            return pack;
+        }
+
+        // Keep both the launcher dictionary and optional local additions outside
+        // the game and version directories. A local key takes precedence.
+        static byte[] OverlayBytes()
         {
             using (Stream stream = typeof(VodkaZh).Assembly.GetManifestResourceStream(OverlayResource))
             {
@@ -75,10 +163,35 @@ namespace LarpZhLauncher
                 {
                     stream.CopyTo(memory);
                     byte[] bytes = memory.ToArray();
-                    if (File.Exists(path) && string.Equals(Updater.Hash(path), HashBytes(bytes), StringComparison.OrdinalIgnoreCase)) return;
-                    WriteAtomic(path, bytes);
+                    string user = Path.Combine(BaseDir(), "zh-CN.user.tsv");
+                    if (!File.Exists(user)) return bytes;
+                    if (new FileInfo(user).Length > (2 << 20)) throw new IOException("自定义词库超过 2 MB。");
+                    var rows = new Dictionary<string, string>(StringComparer.Ordinal);
+                    foreach (string line in File.ReadLines(user, Encoding.UTF8))
+                    {
+                        var fields = line.Split('\t');
+                        if ((fields.Length == 2 || (fields.Length == 3 && fields[2] == "p" && fields[0].Contains("{}")))
+                            && fields[0].Length > 0 && fields[1].Length > 0)
+                            rows[fields[0]] = line;
+                    }
+                    if (rows.Count == 0) return bytes;
+                    var merged = new List<string>(rows.Values);
+                    using (var reader = new StringReader(Encoding.UTF8.GetString(bytes))) {
+                        string line;
+                        while ((line = reader.ReadLine()) != null)
+                            if (!rows.ContainsKey(line.Split('\t')[0])) merged.Add(line);
+                    }
+                    return new UTF8Encoding(false).GetBytes(string.Join("\n", merged) + "\n");
                 }
             }
+        }
+
+        static string WriteOverlay()
+        {
+            string path = Path.Combine(BaseDir(), OverlayName);
+            byte[] bytes = OverlayBytes();
+            if (!Matches(path, bytes.Length, HashBytes(bytes))) WriteAtomic(path, bytes);
+            return path;
         }
 
         static string HashBytes(byte[] bytes)
@@ -121,11 +234,15 @@ namespace LarpZhLauncher
                         {
                             // A build without the optional pack runs the official engine offline.
                             if (stream == null) return null;
+                            using (var gzip = new GZipStream(stream, CompressionMode.Decompress))
                             using (var file = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                                stream.CopyTo(file);
+                                gzip.CopyTo(file);
                         }
                     }
-                    else Updater.DownloadVerified(pack.DownloadUrl, tmp, pack.RuntimeSha, 180000, progress);
+                    else {
+                        if (string.IsNullOrEmpty(pack.DownloadUrl)) throw new IOException("需要重新获取已验证的中文包。");
+                        Updater.DownloadVerified(pack.DownloadUrl, tmp, pack.RuntimeSha, 180000, progress);
+                    }
                     if (!Matches(tmp, pack.RuntimeSize, pack.RuntimeSha))
                         throw new InvalidDataException("VODKA 中文运行时校验失败");
                     if (File.Exists(cache)) File.Replace(tmp, cache, null);
@@ -136,36 +253,73 @@ namespace LarpZhLauncher
             return cache;
         }
 
-        /// <summary>
-        /// Returns the executable to launch. On any failure to match official
-        /// releases or prepare the overlay, the official executable is used and
-        /// left untouched.
-        /// </summary>
+        static string Prepare(string root, bool online, Action<long, long> progress, out string overlay)
+        {
+            Pack pack = OfficialPack(root, online);
+            if (pack == null) throw new IOException("当前官方版本没有匹配的中文程序，或官方文件校验不符。");
+            string target = Path.Combine(root, TargetExe);
+            if (!Matches(target, pack.RuntimeSize, pack.RuntimeSha))
+            {
+                if (!online && pack.Resource == null &&
+                    !Matches(Path.Combine(CacheDir(pack), pack.RuntimeName), pack.RuntimeSize, pack.RuntimeSha))
+                    throw new IOException("中文程序尚未下载。");
+                string cache = EnsureRuntime(pack, progress);
+                if (cache == null) throw new IOException("缺少配套的中文程序。");
+                string staged = target + "." + Guid.NewGuid().ToString("N") + ".new";
+                try
+                {
+                    File.Copy(cache, staged);
+                    if (!Matches(staged, pack.RuntimeSize, pack.RuntimeSha) ||
+                        (pack.Commit != null && !VodkaRuntime.BuildStamp(staged).StartsWith(pack.Commit + "-", StringComparison.Ordinal)))
+                        throw new InvalidDataException("VODKA 中文程序与上游构建不匹配。");
+                    if (File.Exists(target)) File.Replace(staged, target, null);
+                    else File.Move(staged, target);
+                }
+                finally { try { if (File.Exists(staged)) File.Delete(staged); } catch { } }
+            }
+            if (pack.Commit != null && pack.DownloadUrl != null) {
+                if (!VodkaRuntime.BuildStamp(target).StartsWith(pack.Commit + "-", StringComparison.Ordinal))
+                    throw new InvalidDataException("中文程序与上游构建不匹配。");
+                WriteAtomic(Receipt(pack), Encoding.ASCII.GetBytes(pack.RuntimeSha + " " + pack.RuntimeSize));
+            }
+            overlay = WriteOverlay();
+            return target;
+        }
+
+        public static object Status(string root)
+        {
+            try {
+                var pack = OfficialPack(root, false);
+                if (pack != null && Matches(Path.Combine(root, TargetExe), pack.RuntimeSize, pack.RuntimeSha)) {
+                    byte[] bytes = OverlayBytes();
+                    if (Matches(Path.Combine(BaseDir(), OverlayName), bytes.Length, HashBytes(bytes)))
+                        return new { ready = true, message = "游戏内中文已就绪，新词条保留英文" };
+                }
+            } catch (Exception ex) { AppendLog(ex.Message); }
+            return new { ready = false, message = "启动时将尝试恢复游戏内中文" };
+        }
+
+        public static void Require(string root, Action<long, long> progress)
+        {
+            try {
+                string overlay;
+                Prepare(root, true, progress, out overlay);
+            }
+            catch (Exception ex)
+            {
+                AppendLog(ex.Message);
+                throw new IOException(Pending + "VODKA " + VodkaRuntime.Version(root) +
+                    " 暂时无法加载游戏内中文。配套程序可能仍在构建，或下载、校验失败。", ex);
+            }
+        }
+
+        // The UI has already requested a repair or obtained the user's consent
+        // to run in English. Never use an old engine or issue a second download.
         public static string Ensure(string root, IDictionary<string, string> env, Action<long, long> progress)
         {
-            Pack pack = null;
-            try
-            {
-                pack = OfficialPack(root);
-                if (pack == null) return Paths.RuntimeExe(root);
-                string target = Path.Combine(root, TargetExe);
-                if (!Matches(target, pack.RuntimeSize, pack.RuntimeSha))
-                {
-                    string cache = EnsureRuntime(pack, progress);
-                    if (cache == null) return Paths.RuntimeExe(root);
-                    string staged = target + "." + Guid.NewGuid().ToString("N") + ".new";
-                    try
-                    {
-                        File.Copy(cache, staged);
-                        if (!Matches(staged, pack.RuntimeSize, pack.RuntimeSha))
-                            throw new InvalidDataException("VODKA 中文运行时副本校验失败");
-                        if (File.Exists(target)) File.Replace(staged, target, null);
-                        else File.Move(staged, target);
-                    }
-                    finally { try { if (File.Exists(staged)) File.Delete(staged); } catch { } }
-                }
-                string overlay = Path.Combine(CacheDir(pack), OverlayName);
-                WriteOverlay(overlay);
+            try {
+                string overlay;
+                string target = Prepare(root, false, progress, out overlay);
                 if (env != null)
                 {
                     env["LARP_ZH_OVERLAY"] = overlay;
@@ -175,16 +329,16 @@ namespace LarpZhLauncher
             }
             catch (Exception ex)
             {
-                if (pack != null) AppendLog(pack, "failed: " + ex.Message);
+                AppendLog(ex.Message);
                 return Paths.RuntimeExe(root);
             }
         }
 
-        static void AppendLog(Pack pack, string line)
+        static void AppendLog(string line)
         {
             try
             {
-                string dir = CacheDir(pack);
+                string dir = BaseDir();
                 Directory.CreateDirectory(dir);
                 File.AppendAllText(Path.Combine(dir, "vodka-zh.log"),
                     DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + line + "\r\n",

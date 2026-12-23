@@ -234,7 +234,7 @@ async fn unified_input_status(arg: String, game: PathBuf) -> Reply<serde_json::V
 async fn gbt_action(app: AppHandle, state: State<'_, Launcher>, action: String, arg: String, game: PathBuf) -> Reply<serde_json::Value> {
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || reply((|| {
-        if action == "trainer-status" {
+        if matches!(action.as_str(), "trainer-status" | "vodka-zh-status") {
             return gbt::call(&action, &arg, &game, "");
         }
         if action == "vodka-latest" {

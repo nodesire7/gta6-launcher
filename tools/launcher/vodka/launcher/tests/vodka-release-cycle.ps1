@@ -1,11 +1,11 @@
-# Exercise the installed C# helper against two official Windows release archives in a private fixture.
+﻿# Exercise the installed C# helper against two official Windows release archives in a private fixture.
 param(
     [Parameter(Mandatory)][string]$Helper,
     [Parameter(Mandatory)][string]$NewZip,
     [Parameter(Mandatory)][string]$OldZip,
     [Parameter(Mandatory)][string]$AgilityCore,
-    [string]$NewTag = 'v0.9.0',
-    [string]$OldTag = 'v0.8.1'
+    [string]$NewTag = 'v0.9.1',
+    [string]$OldTag = 'v0.9.0'
 )
 $ErrorActionPreference = 'Stop'
 $dll = [Reflection.Assembly]::LoadFrom((Resolve-Path $Helper).Path)
@@ -28,7 +28,9 @@ function Get-ReleaseFiles([string]$archive) {
     }
     finally { $zip.Dispose() }
 }
+$originalLocal = $env:LOCALAPPDATA
 try {
+    $env:LOCALAPPDATA = Join-Path $fixture 'local'
     [IO.Directory]::CreateDirectory($seed) | Out-Null
     Copy-Item -LiteralPath $AgilityCore -Destination (Join-Path $seed 'D3D12Core.dll')
     $old = [IO.Path]::GetFullPath($OldZip)
@@ -36,6 +38,12 @@ try {
     $oldFiles = @(Get-ReleaseFiles $old)
     $newFiles = @(Get-ReleaseFiles $new)
     $null = $install.Invoke($null, @($target, $old, $OldTag, $null))
+    $zh = Join-Path $target 'vodka-zh.exe'
+    $dict = Join-Path $env:LOCALAPPDATA 'GBTGame/Launcher/vodka-zh/zh-CN.tsv'
+    $first = (Get-FileHash -LiteralPath $zh).Hash
+    $words = (Get-FileHash -LiteralPath $dict).Hash
+    $custom = Join-Path (Split-Path $dict -Parent) 'zh-CN.user.tsv'
+    [IO.File]::WriteAllText($custom, "Graphics`t自定义画面")
     $saved = @('data/progress.dat', 'cache/pipeline.bin', 'mods/player.asi', 'bindings.ini',
                'shader-replace/1111222233334444.pixel.dxil')
     foreach ($name in $saved) {
@@ -43,8 +51,27 @@ try {
         [IO.Directory]::CreateDirectory((Split-Path $path -Parent)) | Out-Null
         [IO.File]::WriteAllText($path, 'user content')
     }
+    # A different official build with the same version must not replace a working Chinese installation.
+    $unpaired = Join-Path $fixture "different-build.zip"
+    Copy-Item -LiteralPath $new -Destination $unpaired
+    $zip = [IO.Compression.ZipFile]::Open($unpaired, [IO.Compression.ZipArchiveMode]::Update)
+    try {
+        $stream = $zip.GetEntry('vodka.exe').Open()
+        try { $stream.Position = $stream.Length; $stream.WriteByte(1) } finally { $stream.Dispose() }
+    } finally { $zip.Dispose() }
+    $pending = $false
+    try { $null = $install.Invoke($null, @($target, $unpaired.ToString(), $NewTag, $null)) }
+    catch { if (!$_.Exception.ToString().Contains('[VODKA_ZH_PENDING]')) { throw }; $pending = $true }
+    Assert-Value $pending 'Unpaired build should wait for explicit user choice'
+    Assert-Value ($runtime.GetMethod('Version').Invoke($null, @($target)) -eq $OldTag) 'Unpaired upgrade changed current release'
+    Assert-Value ((Get-FileHash -LiteralPath $zh).Hash -eq $first) 'Unpaired upgrade changed working Chinese binary'
+    Assert-Value ((Get-FileHash -LiteralPath $dict).Hash -eq $words) 'Unpaired upgrade changed active dictionary'
     $null = $install.Invoke($null, @($target, $new, $NewTag, $null))
     Assert-Value ($runtime.GetMethod('Version').Invoke($null, @($target)) -eq $NewTag) 'Upgrade tag mismatch'
+    Assert-Value ((Get-FileHash -LiteralPath $zh).Hash -ne $first) 'Old Chinese runtime was reused'
+    Assert-Value ([IO.File]::ReadAllText($dict).Contains("Graphics`t自定义画面")) 'Custom overlay missing after upgrade'
+    $customHash = (Get-FileHash -LiteralPath $dict).Hash
+    Assert-Value ($customHash -ne $words) 'Dictionary was not rebuilt'
     $marker = Join-Path $target '.gbt-vodka-version'
     [IO.File]::WriteAllText($marker, $OldTag)
     Assert-Value ($runtime.GetMethod('Version').Invoke($null, @($target)) -eq $NewTag) 'Manual ZIP update hidden by stale marker'
@@ -61,6 +88,8 @@ try {
     Assert-Value $rejected 'Mismatched rollback build should be rejected'
     $null = $install.Invoke($null, @($target, $old, $OldTag, $NewTag))
     Assert-Value ($runtime.GetMethod('Version').Invoke($null, @($target)) -eq $OldTag) 'Rollback tag mismatch'
+    Assert-Value ((Get-FileHash -LiteralPath $zh).Hash -eq $first) 'Incorrect Chinese build on rollback'
+    Assert-Value ((Get-FileHash -LiteralPath $dict).Hash -eq $customHash) 'Dictionary changed on rollback'
     foreach ($name in $newFiles) {
         if ($name.StartsWith('shader-replace/') -and $oldFiles -notcontains $name) {
             Assert-Value (!(Test-Path -LiteralPath (Join-Path $target $name))) "Retired shader remains active: $name"
@@ -77,6 +106,7 @@ try {
     Write-Host "PASS $OldTag -> $NewTag -> $OldTag; build validation, shader retirement, and all five user files"
 }
 finally {
+    $env:LOCALAPPDATA = $originalLocal
     $actual = [IO.Path]::GetFullPath($fixture)
     if ((Split-Path $actual -Parent) -eq $tempBase -and (Split-Path $actual -Leaf) -match '^gbt-release-qa-[a-f0-9]{32}$') {
         if (Test-Path -LiteralPath $actual) { Remove-Item -LiteralPath $actual -Recurse -Force }

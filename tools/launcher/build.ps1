@@ -14,6 +14,7 @@ param(
     # 编译后额外复制到这个目录（例如游戏目录）
     [string]$OutDir,
     [string]$VodkaZhRuntime090,
+    [string]$VodkaZhRuntime091,
     [switch]$ToolsOnly
 )
 
@@ -151,9 +152,20 @@ $cscArgs = @(
     (Join-Path $here 'input/BindingEditor.cs'),
     (Join-Path $here 'garage/GarageAddon.cs')
 )
-if ($VodkaZhRuntime090) {
-    $zhRuntime = Get-Item -LiteralPath $VodkaZhRuntime090 -ErrorAction Stop
-    $cscArgs += ('/resource:' + $zhRuntime.FullName + ',VodkaZhRuntime090')
+foreach ($pair in @(@('090', $VodkaZhRuntime090), @('091', $VodkaZhRuntime091))) {
+    if (!$pair[1]) { continue }
+    $resource = 'VodkaZhRuntime' + $pair[0]
+    $zhRuntime = Get-Item -LiteralPath $pair[1] -ErrorAction Stop
+    $compressed = Join-Path $here ("obj/" + $resource + ".gz")
+    $inputFile = $zhRuntime.OpenRead()
+    try {
+        $outputFile = [IO.File]::Create($compressed)
+        try {
+            $zip = [IO.Compression.GZipStream]::new($outputFile, [IO.Compression.CompressionMode]::Compress)
+            try { $inputFile.CopyTo($zip) } finally { $zip.Dispose() }
+        } finally { $outputFile.Dispose() }
+    } finally { $inputFile.Dispose() }
+    $cscArgs += ('/resource:' + $compressed + ',' + $resource)
 }
 & $csc @cscArgs
 if ($LASTEXITCODE -ne 0) {

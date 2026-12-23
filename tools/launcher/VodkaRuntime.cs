@@ -91,7 +91,8 @@ namespace LarpZhLauncher
             if (matches.Count != 1) throw new InvalidDataException("VODKA 发行包校验项缺失或重复");
             string actual = matches[0].Groups[1].Value.ToLowerInvariant();
             // The two localized builds and regression fixture predate the host move.
-            string pinned = tag == "v0.9.0" ? "c748557fd805ee45d5ee331cae6b08790b490f0882333018be9ce4759eaa437e"
+            string pinned = tag == "v0.9.1" ? "4d03d6493c246b33a69490f38fe852b56cd525ea1ff137b9d4b28b870410e068"
+                : tag == "v0.9.0" ? "c748557fd805ee45d5ee331cae6b08790b490f0882333018be9ce4759eaa437e"
                 : tag == "v0.8.1" ? "e12bd35aa927ef22825e6ae130b85f83de66baf06bf6e869c755f0d3662de040"
                 : tag == "v0.6.3" ? "648141989cbd35a587e784c62411f35020a91a6a2b477e69dbe3951f2b952786"
                 : null;
@@ -321,7 +322,7 @@ namespace LarpZhLauncher
             throw new IOException("VODKA 下载失败：" + (last == null ? "没有可用的下载源" : last.Message), last);
         }
 
-        public static string Install(string target, UpstreamRelease release, Action<long, long> progress, string expectedCurrent = null)
+        public static string Install(string target, UpstreamRelease release, Action<long, long> progress, string expectedCurrent = null, bool original = false)
         {
             if (string.IsNullOrEmpty(target))
                 throw new IOException("找不到 VODKA 安装目录");
@@ -329,7 +330,7 @@ namespace LarpZhLauncher
             try
             {
                 DownloadPackage(release, temp, progress);
-                return InstallArchive(target, temp, release.Tag, expectedCurrent);
+                return InstallStaged(target, temp, release.Tag, expectedCurrent, original, progress);
             }
             finally
             {
@@ -338,7 +339,7 @@ namespace LarpZhLauncher
             }
         }
 
-        static string BuildStamp(string path)
+        internal static string BuildStamp(string path)
         {
             if (new FileInfo(path).Length > (128L << 20)) throw new InvalidDataException("VODKA 运行文件过大。");
             var buildIds = Regex.Matches(Encoding.ASCII.GetString(File.ReadAllBytes(path)), "VODKA-BUILD-ID:([A-Fa-f0-9]{12}-[0-9]{14});")
@@ -368,6 +369,12 @@ namespace LarpZhLauncher
 
         public static string InstallArchive(string target, string zipFile, string tag, string expectedCurrent = null)
         {
+            return InstallStaged(target, zipFile, tag, expectedCurrent, false, null);
+        }
+
+        static string InstallStaged(string target, string zipFile, string tag, string expectedCurrent,
+                                    bool original, Action<long, long> progress)
+        {
             target = Path.GetFullPath(target);
             string stage = target + ".install-" + Guid.NewGuid().ToString("N");
             string backup = stage + ".previous";
@@ -389,6 +396,12 @@ namespace LarpZhLauncher
                 PrepareCore(stage, target);
                 File.WriteAllText(Path.Combine(stage, TagFile), tag);
                 File.WriteAllText(Path.Combine(stage, ".gbt-track"), "vodka");
+                // Validate both engines in the temporary directory. The existing installation
+                // stays intact if the matching Chinese build is not yet available.
+                if (!original) {
+                    if (Version(stage) != tag) throw new InvalidDataException("VODKA 版本与所选发行版不符。");
+                    VodkaZh.Require(stage, progress);
+                }
                 using (new FileStream(target + ".update-lock", FileMode.OpenOrCreate, FileAccess.ReadWrite,
                                       FileShare.None, 1, FileOptions.DeleteOnClose))
                 {

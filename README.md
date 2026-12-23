@@ -10,6 +10,10 @@
 - 最新版本：[Releases](../../releases/latest)，文件为 `GTA6-Launcher-vX.Y.Z.exe` 与 `SHA256SUMS.txt`。
 - 启动器的「检查更新」与自动更新只检查本仓库的发布（`nodesire7/gta6-launcher`）。
 
+## VODKA 游戏内中文
+
+从中文启动器运行 VODKA 即可加载独立词库。更新或回退时会匹配对应版本的中文程序，未翻译的新内容保留英文。已通过其他方式更新的玩家也可以在线路页点击「恢复游戏内中文」。详见[自定义词库和自动构建说明](tools/launcher/vodka-zh/README.md)。
+
 ## 功能概览
 
 - 采用 VODKA v0.9.0 的 Dawn 界面，支持命名配置、显存估算和 VIrage 性能测试。
@@ -34,6 +38,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\launcher\build.ps1
 ```
 
 产物：`tools\launcher\bin\GTA6中文启动器.exe`。
-要在离线时使用 VODKA v0.9.0 游戏内中文，请按[中文运行时构建说明](tools/launcher/vodka-zh/README.md)准备文件，并将 `-VodkaZhRuntime090 <文件路径>` 传给构建脚本。
+要在离线时使用 VODKA v0.9.0 和 v0.9.1 游戏内中文，请按[中文运行时构建说明](tools/launcher/vodka-zh/README.md)准备文件，并将 `-VodkaZhRuntime090 <文件路径>` 和 `-VodkaZhRuntime091 <文件路径>` 传给构建脚本。
 
 构建过程会从上游下载 GPL 源码与校验过的运行库（SDL、ViceHook、WorldSmith 热修数据等），请保持网络可用。
