@@ -1,29 +1,14 @@
-**GTA6 中文启动器 v2.30.0 · Menyoo names.json 其余目录整批中英双语**
+**GTA6 中文启动器 v2.30.1 · 修复「安装或更新 Menyoo」重复下载导致像卡死**
 
-### 新增：其余修改器内容全部汉化，保留英文
+### 问题
 
-用启动器独立翻译表覆盖 `names.json` 其余目录，共 **38,081 条去重文本**，显示为 **中文（English）**，英文原文保留在括号内、也保留搜索命中：
+Menyoo 管理页点「安装或更新」时，即使已装的就是最新 v4.3.2，旧逻辑仍会下载完整官方包（约 50 MB）来逐字节比较 DLL，然后才返回。网络/解压慢时 UI 一直显示检查中，看起来像卡死；测试中同版本重装耗时约 22 秒。
 
-- `peds` 人物模型 2,714
-- `vehicles` 载具 327
-- `weapons` 武器 151
-- `outfits` 套装 357
-- `animations` 动作 141
-- `wardrobe_items` 衣柜/服装部件 10,263
-- `missions` 任务 145（名称 + 章节 + 说明）
-- `stats` 属性 379
-- `body_morphs` 体型 27（名称 + 部位）
-- `tattoos` 纹身 1,458（名称 + 区域）
-- `items` 物品 241（名称 + 说明 + 分类）
-- `vehicle_mod_items` 改车零件 27,400
+### 修复
 
-例如：`Afro Hairstyle` → `非洲发型（Afro Hairstyle）`；`Bravado '19 Buffalo` → `布拉瓦多 '19 水牛城（Bravado '19 Buffalo）`；`Accuracy` → `准确度（Accuracy）`。
+- `Menyoo.InstallLatest` 增加同版本快速路径：安装模式相同、`version.txt` 等于最新 tag、`names.json` 存在且 `MenyooDX12.dll`（或 `.disabled`）存在时，不再下载官方包；直接确保启用状态并返回。
+- 需要真正更新、缺少文件、模式切换时仍走原下载与安装流程。
+- 翻译仍由 prepare / trainer-status / 安装后调用；更新后首次应用 38k 中英词条约 0.6 秒，会在安装流程内完成，不是卡死源。
+- 隔离复现：v2.30.0 在干净环境点击安装完整完成约 22 秒（结果已启用 v4.3.2 且 names.json 已双语）；v2.30.1 对已最新安装应快速返回。若仍是永久无响应，请重启启动器后重试并告知。
 
-- 翻译表由 Google Translate 英→简中批量生成并逐条核对无空值；属于机器翻译，品牌/车型音译可能不理想，所以每条都保留英文原文，菜单、搜索仍可按英文找。
-- 数据由启动器资源 `menyoo-zh/data-zh.json` 保管；`MenyooZh.EnsureDataTranslations` 在 prepare、trainer-status、Menyoo 安装更新后写回 `menyooStuff\names.json`，标记 `GBT-DATA-ZH v1`。修改器更新覆盖 names.json 后会自动重新应用；不改 DLL。
-- 原文件备份 `names.json.gbt-before-data-zh.bak`。之前完成的 152 个中文地标、100 个篮球传送点（`篮球场 GBT`，精确 z=10.54..38.58）和 6043 条 UI 中文都保留。
-
-### 验证
-
-- 翻译表：38,081 条，无空值；146 条纯型号/代号与英文相同（如 `AdB M350`、`CR5013`）按原文保留。
-- helper 编译、tsc/Vite、cargo build 通过；本机 VODKA/MoreBetter 的 names.json 已应用并核对计数。
+版本 2.30.1。保留 v2.30.0 所有中英双语、152 地标、100 篮球点。
