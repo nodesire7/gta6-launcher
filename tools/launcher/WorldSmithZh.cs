@@ -90,5 +90,62 @@ namespace LarpZhLauncher
                 if (line.IndexOf('\t') >= 0) count++;
             return count;
         }
+
+        static bool Contains(byte[] hay, byte[] needle)
+        {
+            for (int i = 0; i <= hay.Length - needle.Length; i++)
+            {
+                int k = 0;
+                while (k < needle.Length && hay[i + k] == needle[k]) k++;
+                if (k == needle.Length) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// WorldSmith v2026.12.21 passes the needs() reasons to tr(w), but they are missing from
+        /// its compiled zh-CN table. The launcher owns the supplement separately from the DLL.
+        /// Each Chinese value is space-padded to the original UTF-8 length and written in place,
+        /// so no code or fat-pointer lengths change. After an upstream update only the DLL is
+        /// replaced; the next prepare/trainer-status re-applies this table from our resources.
+        /// </summary>
+        internal static int PatchFile(string dllPath)
+        {
+            if (!File.Exists(dllPath)) return 0;
+            byte[] data = File.ReadAllBytes(dllPath);
+            if (data.Length < 2 || data[0] != 'M' || data[1] != 'Z') return 0;
+            int changed = 0;
+            using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("WorldSmithZhOverlay"))
+            {
+                if (s == null) return 0;
+                using (var r = new StreamReader(s, Encoding.UTF8, true))
+                {
+                    string line;
+                    while ((line = r.ReadLine()) != null)
+                    {
+                        if (line.Length == 0 || line.StartsWith("#")) continue;
+                        string[] f = line.Split('\t');
+                        if (f.Length != 2) continue;
+                        byte[] from = Encoding.UTF8.GetBytes(f[0]);
+                        byte[] to = Encoding.UTF8.GetBytes(f[1]);
+                        if (from.Length == 0 || to.Length > from.Length) continue;
+                        Array.Resize(ref to, from.Length);
+                        for (int i = Encoding.UTF8.GetByteCount(f[1]); i < to.Length; i++) to[i] = 0x20;
+                        if (Contains(data, to)) continue;
+                        for (int i = 0; i <= data.Length - from.Length; i++)
+                        {
+                            bool same = true;
+                            for (int k = 0; k < from.Length; k++)
+                                if (data[i + k] != from[k]) { same = false; break; }
+                            if (!same) continue;
+                            Buffer.BlockCopy(to, 0, data, i, to.Length);
+                            changed++;
+                        }
+                    }
+                }
+            }
+            if (changed > 0) File.WriteAllBytes(dllPath, data);
+            return changed;
+        }
     }
 }

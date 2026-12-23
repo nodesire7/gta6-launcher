@@ -108,6 +108,7 @@ $cscArgs = @(
     ('/resource:' + (Join-Path $here 'morebetter-zh/zh-CN.tsv') + ',MoreBetterZhOverlay'),
     ('/resource:' + (Join-Path $here 'vodka-zh/zh-CN.tsv') + ',VodkaZhOverlay'),
     ('/resource:' + (Join-Path $here 'worldsmith-zh/basketball.tsv') + ',WorldSmithBasketball'),
+    ('/resource:' + (Join-Path $here 'worldsmith-zh/zh-CN.tsv') + ',WorldSmithZhOverlay'),
     ('/resource:' + (Join-Path $here 'vodka/shipped-shaders.txt') + ',VodkaShippedShaders'),
     ('/out:' + $out),
     ('/resource:' + (Join-Path $here 'input/xbox.png') + ',Pad_xbox'),
