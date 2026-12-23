@@ -16,6 +16,9 @@ namespace LarpZhLauncher
         internal object BridgeCall(string action, string arg, string game, string model)
         {
             if (action != "state" && Paths.HasGame(game)) _gameDir = game;
+            // Keep the launcher-owned places list in the shared WorldSmith data folder. The
+            // trainer replaces only its DLL on update, so this survives every update.
+            if (action == "prepare") { try { WorldSmithZh.Ensure(); } catch { } }
             if (action == "vodka-zh-status") return VodkaZh.Status(TrackRoot(Tracks.ById("vodka")));
             if (action == "state")
             {
@@ -60,6 +63,7 @@ namespace LarpZhLauncher
             }
             if (action == "trainer-status")
             {
+                try { WorldSmithZh.Ensure(); } catch { }
                 var track = Tracks.All.Single(t => t.Id == arg && t.Id != "trainer");
                 string root = TrackRoot(track);
                 var status = new Dictionary<string,string> { { "menyoo", "线路未安装" }, { "coop", "线路未安装" }, { "trainer", "线路未安装" },
