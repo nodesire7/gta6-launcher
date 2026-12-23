@@ -45,6 +45,17 @@ $release.draft = $false
 $release.tag_name = 'vodka-zh-0.9.3'
 Test-OverlayManifest $false
 Write-Output 'PASS release and digest bound to a single matching asset, rejected wrong tag, draft, host, sizes, state and duplicates'
+$htmlParser = $zh.GetMethod('ReadAssetPage', $flags)
+$row = '<li><a href="' + ([Uri]$url).AbsolutePath + '">runtime</a><span>sha256:' + ('c' * 64) + '</span></li>'
+$other = $row.Replace($name, 'another.exe').Replace('c' * 64, 'a' * 64)
+$null = $htmlParser.Invoke($null,@($pack,($other+$row)))
+if ($pack.DownloadUrl -ne $url -or $pack.RuntimeSha -ne ('c' * 64)) { throw 'Wrong release page asset or hash' }
+foreach ($invalid in @($other, ($row+$row), ($other+$row.Replace('sha256:', '')), $row.Replace('</li>', (' sha256:' + ('d' * 64) + '</li>')))) {
+    $accepted = $false
+    try { $null = $htmlParser.Invoke($null,@($pack,$invalid.ToString())); $accepted = $true } catch { }
+    if ($accepted) { throw 'Accepted an invalid public asset row' }
+}
+Write-Output 'PASS anonymous API fallback binds the unique release row to the correct SHA-256'
 if (!$Live) { return }
 if (!$OfficialZip -or $dll.GetManifestResourceInfo('VodkaZhRuntime091')) {
     throw 'For a real download, provide the official 0.9.1 ZIP and build GbtTools without embedded packs.'
@@ -67,11 +78,11 @@ try {
         }
     } finally { $zip.Dispose() }
     $original = (Get-FileHash -LiteralPath (Join-Path $dir 'vodka.exe')).Hash
-    $zh.GetMethod('Require').Invoke($null,@($dir,$null))
+    $zh.GetMethod('Require').Invoke($null,@($dir.ToString(),$null))
     $localized = Join-Path $dir 'vodka-zh.exe'
     $hash = (Get-FileHash -LiteralPath $localized).Hash
     [IO.File]::WriteAllText($localized,'stale')
-    $used = $zh.GetMethod('Ensure').Invoke($null,@($dir,$null,$null))
+    $used = $zh.GetMethod('Ensure').Invoke($null,@($dir.ToString(),$null,$null))
     if ($used -ne $localized -or (Get-FileHash -LiteralPath $localized).Hash -ne $hash -or
         (Get-FileHash -LiteralPath (Join-Path $dir 'vodka.exe')).Hash -ne $original) { throw 'Offline repair failed' }
     Write-Output "PASS dynamic runtime release, validated official engine and offline restoration ($hash)"

@@ -108,6 +108,20 @@ namespace LarpZhLauncher
             pack.DownloadUrl = url;
         }
 
+        // GitHub can rate-limit anonymous API calls from shared networks.
+        // Use only the exact asset row on our own public release page.
+        static void ReadAssetPage(Pack pack, string html)
+        {
+            string path = "/" + Repo + "/releases/download/vodka-zh-" + pack.Version + "/" + AssetName(pack);
+            string href = "href=\"" + path + "\"";
+            var row = Regex.Matches(html, @"<li\b[^>]*>.*?</li>", RegexOptions.Singleline).Cast<Match>()
+                .Single(m => m.Value.Contains(href)).Value;
+            pack.RuntimeSha = Regex.Matches(row, @"\bsha256:([a-f0-9]{64})\b").Cast<Match>()
+                .Select(m => m.Groups[1].Value).Distinct().Single();
+            pack.DownloadUrl = "https://github.com" + path;
+            pack.RuntimeSize = 0; // The public page rounds sizes. Record the verified download length.
+        }
+
         static Pack OfficialPack(string root, bool online)
         {
             if (!VodkaRuntime.Installed(root)) return null;
@@ -147,8 +161,14 @@ namespace LarpZhLauncher
                 }
             }
             if (!online) return null;
-            ReadRelease(pack, Updater.GetText("https://api.github.com/repos/" + Repo +
-                "/releases/tags/vodka-zh-" + pack.Version, 12000));
+            try {
+                ReadRelease(pack, Updater.GetText("https://api.github.com/repos/" + Repo +
+                    "/releases/tags/vodka-zh-" + pack.Version, 9000));
+            }
+            catch (System.Net.WebException) {
+                ReadAssetPage(pack, Updater.GetText("https://github.com/" + Repo +
+                    "/releases/expanded_assets/vodka-zh-" + pack.Version, 12000));
+            }
             return pack;
         }
 
@@ -243,7 +263,9 @@ namespace LarpZhLauncher
                         if (string.IsNullOrEmpty(pack.DownloadUrl)) throw new IOException("需要重新获取已验证的中文包。");
                         Updater.DownloadVerified(pack.DownloadUrl, tmp, pack.RuntimeSha, 180000, progress);
                     }
-                    if (!Matches(tmp, pack.RuntimeSize, pack.RuntimeSha))
+                    if (pack.RuntimeSize == 0) pack.RuntimeSize = new FileInfo(tmp).Length;
+                    if (pack.RuntimeSize <= 0 || pack.RuntimeSize > (128L << 20) ||
+                        !Matches(tmp, pack.RuntimeSize, pack.RuntimeSha))
                         throw new InvalidDataException("VODKA 中文运行时校验失败");
                     if (File.Exists(cache)) File.Replace(tmp, cache, null);
                     else File.Move(tmp, cache);
