@@ -605,6 +605,7 @@ async function offerVodka(track: LauncherTrack, release: VodkaRelease, mode: 'ma
   }
   clearDeclinedVodka()
   await readTracks()
+  void refreshSetup()
   if (mode === 'play' && tab === 'Play') renderPane()
   setNotice((track.installed ? '已更新至' : '已安装') + ' VODKA ' + release.tag + (result === 'original' ? ' 英文原版' : '，游戏内中文已恢复。'))
   return result
@@ -698,6 +699,7 @@ async function trackAction(name: string, id = ''): Promise<void> {
       const result = await installVodka(selected, true)
       if (!result) return
       if (vodkaRelease) rememberDeclinedVodka([vodka.root, selected, vodkaRelease.tag].join('|'))
+      void refreshSetup()
       setNotice('已切换至 VODKA ' + selected + (result === 'original' ? ' 英文原版' : '，游戏内中文已恢复。'))
     }
     else if (name === 'gbt-refresh-tracks') {

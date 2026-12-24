@@ -707,6 +707,10 @@ fn check_shader_replace(config: &Config, root: &Path) -> Check {
         let names = match version.as_deref() {
             Some("0.7.0") => RELEASE_SHADERS,
             Some("0.9.0") => RELEASE_SHADERS_V090,
+            // 0.9.1 and 0.9.2 ship the same 184-file pack. Without this arm a
+            // stale check result could keep showing the v0.9.0 omissions after
+            // an update; verify the actual current manifest instead.
+            Some("0.9.1") | Some("0.9.2") => RELEASE_SHADERS_V092,
             _ => &[],
         };
         let missing: Vec<_> = names.iter().copied().filter(|name| !dir.join(name).is_file()).collect();
@@ -1087,6 +1091,27 @@ mod tests {
         // An unknown newer release can have a different pack.
         fs::write(root.join("CHANGELOG.md"), "## 0.10.0 - release").unwrap();
         assert_eq!(check_shader_replace(&config, root).status, Status::Ok);
+    }
+
+    #[test]
+    fn v092_pack_has_its_own_184_file_manifest_and_no_v090_omissions() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let dir = root.join("shader-replace");
+        fs::write(root.join("CHANGELOG.md"), "## 0.9.2 - release").unwrap();
+        assert_eq!(RELEASE_SHADERS_V092.len(), 184);
+        for &name in RELEASE_SHADERS_V092 {
+            let path = dir.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, b"shader").unwrap();
+        }
+        let config = Config::default();
+        assert_eq!(check_shader_replace(&config, root).status, Status::Ok);
+        let missing = "2dc364df5d3278b8.compute.tuavs";
+        fs::remove_file(dir.join(missing)).unwrap();
+        let check = check_shader_replace(&config, root);
+        assert_eq!(check.status, Status::Warn);
+        assert!(check.detail.contains(missing));
     }
 
     #[test]
