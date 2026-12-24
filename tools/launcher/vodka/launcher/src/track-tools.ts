@@ -11,6 +11,7 @@ type Request = <T>(op: string, params?: Record<string, unknown>) => Promise<T>
 type Row = { id: string; label: string; value: string }
 type ToolResult = { message: string; mode?: string; actions?: string[] }
 type CoopState = { external: boolean; enabled: boolean; mode: string | null; tag: string }
+type ExtraTrainerInfo = { message: string; enabled: boolean; installed: boolean; canToggle: boolean }
 const art: Record<string,string> = { xbox, dualshock4, dualsense, switch_pro: switchPro }
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', label = '') {
@@ -210,12 +211,24 @@ export async function openTool(name:string,call:Call,track:string,title:string,r
       sheet.body.append(element('p','setting-desc','已安装版本 · '+(await request<string>('trainer-info') || '未安装')+'\n更新会部署到已安装的兼容线路。'))
       sheet.foot.append(action('安装或更新 WorldSmith',async()=>{sheet.status.textContent=await request<string>('trainer-install')},true))
     } else if(['kerosene','vise','modmee','gta6master','vicehook'].includes(name)) {
-      const info=element('p','setting-desc',await request<string>('extra-trainer-info',{value:name}))
+      const info=element('p','setting-desc')
       sheet.body.append(info)
+      let state=await request<ExtraTrainerInfo>('extra-trainer-info',{value:name})
+      const toggle=button('停用',()=>void sheet.run(async()=>{
+        sheet.status.textContent=await request<string>('extra-trainer-toggle',{value:name,key:state.enabled?'off':'on'})
+        await refresh()
+      }))
+      const refresh=async()=>{
+        state=await request<ExtraTrainerInfo>('extra-trainer-info',{value:name})
+        info.textContent=state.message
+        toggle.hidden=!state.canToggle
+        toggle.textContent=state.enabled?'停用':'启用'
+      }
+      await refresh()
       sheet.foot.append(action('安装或更新 '+titles[name],async()=>{
         sheet.status.textContent=await request<string>('extra-trainer-install',{value:name})
-        info.textContent=await request<string>('extra-trainer-info',{value:name})
-      },true))
+        await refresh()
+      },true),toggle)
     } else if(name==='trainer-hotfix') {
       const state=await request<ToolResult>('hotfix')
       sheet.body.append(element('p','setting-desc',state.message))
