@@ -6184,18 +6184,9 @@ async function checkForUpdates(manual: boolean): Promise<void> {
     updateChecking = false
     drawUpdateUi()
   }
-  if (updateInfo?.updateAvailable && !updateDismissed && !document.querySelector('dialog[open]') && !isBusyProcess() && !starting && !runtimeBusy) {
-    const offer = updateInfo
-    const accept = await decide('中文启动器有新版本 ' + offer.latestVersion,
-      '当前 v' + offer.currentVersion + '\n启动器更新目录：' + trackState.installDir +
-      '\n\n更新内容\n' + releaseDetails(offer.notes), '更新并重启', '稍后更新')
-    if (updateInfo !== offer) return
-    if (accept) await installUpdate()
-    else {
-      updateDismissed = true
-      drawUpdateUi()
-    }
-  } else if (manual && updateInfo?.updateAvailable) {
+  // The in-window update banner is the single place for notes and actions.
+  // Do not stack an identical modal on top of it (it repeated the full changelog).
+  if (manual && updateInfo?.updateAvailable) {
     el('update-banner')?.scrollIntoView({ block: 'nearest' })
   }
 }
