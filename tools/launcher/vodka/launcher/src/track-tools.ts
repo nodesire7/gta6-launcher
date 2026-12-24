@@ -153,7 +153,7 @@ export async function openTool(name:string,call:Call,track:string,title:string,r
   if(name==='docs') { await request('docs'); return }
   if(name==='auto-path') { await request('reset-paths'); return }
   if(name==='input') { await inputPanel(request,title,keyToken,bindings);return }
-  const titles:Record<string,string> = {menyoo:'Menyoo DX12',trainer:'WorldSmith', 'trainer-hotfix':'车辆及模型列表修复',kerosene:'Kerosene',vise:'VISE',modmee:'Modmee Character Editor',gta6master:'GTA6Master-Vodka',vicehook:'ViceHook',heap:'NVIDIA 着色器堆',defender:'Defender 缓存白名单',relocate:'重新定位运行时',about:'关于中文启动器',proxy:'线路更新代理'}
+  const titles:Record<string,string> = {menyoo:'Menyoo DX12',trainer:'WorldSmith', 'trainer-hotfix':'车辆及模型列表修复',kerosene:'Kerosene',vise:'VISE',modmee:'Modmee Character Editor',gta6master:'GTA6Master-Vodka',vicehook:'ViceHook',leonida:'Leonida Map Tracker',nativequit:'NativeQuit',x3gps:'x3GPS',heap:'NVIDIA 着色器堆',defender:'Defender 缓存白名单',relocate:'重新定位运行时',about:'关于中文启动器',proxy:'线路更新代理'}
   const sheet=new Sheet(name === 'coop' ? 'Menyoo 联机组件' : titles[name] || name,name==='about'||name==='proxy'?'':title)
   const complete = sheet.closed()
   const action=(label:string, op:()=>Promise<void>,primary=false)=>button(label,()=>void sheet.run(op),primary)
@@ -210,7 +210,7 @@ export async function openTool(name:string,call:Call,track:string,title:string,r
     } else if(name==='trainer') {
       sheet.body.append(element('p','setting-desc','已安装版本 · '+(await request<string>('trainer-info') || '未安装')+'\n更新会部署到已安装的兼容线路。'))
       sheet.foot.append(action('安装或更新 WorldSmith',async()=>{sheet.status.textContent=await request<string>('trainer-install')},true))
-    } else if(['kerosene','vise','modmee','gta6master','vicehook'].includes(name)) {
+    } else if(['kerosene','vise','modmee','gta6master','vicehook','leonida','nativequit','x3gps'].includes(name)) {
       const info=element('p','setting-desc')
       sheet.body.append(info)
       let state=await request<ExtraTrainerInfo>('extra-trainer-info',{value:name})

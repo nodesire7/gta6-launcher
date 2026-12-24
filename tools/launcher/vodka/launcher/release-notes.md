@@ -1,17 +1,19 @@
-**GTA6 中文启动器 v2.31.1 · 为新增修改器补上启用 / 停用开关**
+**GTA6 中文启动器 v2.32.0 · 新增 Leonida Map Tracker、NativeQuit、x3GPS 三个模组支持**
 
-### 本次修复
+### 新增模组
 
-v2.31.0 新增的 5 个修改器管理弹窗只有「安装或更新」，没有像 Menyoo / WorldSmith 那样的开关。v2.31.1 已补上：
+在「修改器与车库」新增三个模组卡片，均只对支持的线路显示：
 
-- 新增修改器安装后，管理弹窗会显示 **「停用」**；已停用则显示 **「启用」**。线路状态也改为 `已启用 vX` / `已停用 vX`，与已有修改器一致。
-- 停用实现：
-  - Kerosene：`mods\Kerosene.asi` ↔ `.disabled`
-  - VISE：`vise_core.dll` ↔ `.disabled`
-  - Modmee：`plugins\modmee.asi` ↔ `.disabled`
-  - GTA6Master：`gta6master.exe` ↔ `.disabled`（停用后开始游戏不再自动启动）
-  - ViceHook：`mods\ViceHook.dll` ↔ `.disabled`
-- 点击「安装或更新」会清掉旧的 `.disabled`，恢复为启用状态。
-- 依赖保护：Kerosene 正在使用时不能直接停用 ViceHook；Modmee 或 Kerosene 正在使用时不能直接停用 VISE（会提示先停用它们），避免把依赖加载器一起拔掉却仍显示启用。
-- 若游戏/加载器正在占用文件，停用会给出中文提示而不是静默失败。重新检查会即时显示开关后的状态。
-- 其余 v2.31.0 内容不变：Kerosene、VISE、Modmee Character Editor、GTA6Master-Vodka、ViceHook 已接入；不支持的线路不显示；Menyoo/WorldSmith 已有修改器不重复添加；本机 VODKA 的 Kerosene 和安装前备份保持原样。
+| 模组 | 作用 | 支持线路 / 安装位置 |
+|---|---|---|
+| **Leonida Map Tracker** | 把收藏品和探索进度标到游戏大地图/小地图并自动勾选 | 六条 VISE/ViceHook 线路；装到 VISE `plugins\`（缺 VISE 自动先装；推荐 VISE 以获得彩色自定义图标） |
+| **NativeQuit** | 暂停菜单增加 Quit Game 和原版风格确认窗口（可选保存后退出） | 六条 VISE 线路，需 VISE；缺 VISE 时自动先装；`plugins\NativeQuit.asi` 和 `NativeQuit.ini` |
+| **x3GPS** | 更聪明的 GPS 路线、小地图缩放、道路箭头 | 六条支持线路；独立 `x3GPS.dll`，不需要脚本扩展；VODKA/RDNA/MoreBetter/Victory 放线路 `mods\`，Larp/larp-amd 按上游说明放 `%LOCALAPPDATA%\larp\mods`。按 Home 打开菜单 |
+
+支持线路：Larp、larp-amd、More Better、VODKA、VODKA RDNA、VIctory（Delusion 低配线路不显示）。
+
+- 三个模组都支持安装/更新，并带有与其它新增修改器一致的 **停用 / 启用** 开关、`.disabled` 无损停放、`已启用 vX / 已停用 vX` 状态显示。
+- 更新时保留已有用户配置：NativeQuit.ini、x3gps.ini、LeonidaNativeMap.ini 不被升级覆盖。
+- 安装均从各自官方 GitHub Release：dimouch-design/Leonida-Map-Tracker v1.39、0xAuro/NativeQuit v0.4.4、Alexr03/x3GPS v0.3.2。下载通过现有 GitHub 路由/代理。
+- 依赖保护：Modmee、NativeQuit、Leonida Map Tracker 使用 VISE 时，不能直接停用 VISE（会提示先停用这些插件）。
+- 本机已安装的 Kerosene 与原有 Menyoo/WorldSmith 不变；此版本不会自动安装这三个新模组。
