@@ -756,7 +756,7 @@ async function trackAction(name: string, id = ''): Promise<void> {
       const selected = trackState.tracks.find(t => t.id === trackState.track)!
       await openTool(name.slice('gbt-tool-'.length), trackCall, selected.id, selected.name, selected.root, domKeyToToken, selected.id === 'vodka' ? config.paths.bindings : '', boot.appVersion)
       if (name === 'gbt-tool-input') await refreshBindings()
-      if (tab === 'Trainers') void refreshTrainers()
+      if (tab === 'Trainers' || tab === 'Mods') void refreshTrainers()
       if (name === 'gbt-tool-auto-path') {
         config.paths.cacheDir = ''
         config.paths.gameDir = ''
@@ -782,7 +782,7 @@ async function trackAction(name: string, id = ''): Promise<void> {
     trackBusy = false
     renderPane()
     if (name === 'gbt-select' && config.autoCheckUpstream !== false) void checkSelectedVodka()
-    if (tab === 'Mods') void refreshMods()
+    if (tab === 'Mods') { void refreshMods(); void refreshTrainers() }
     if (tab === 'Trainers') void refreshTrainers()
   }
 }
@@ -4317,6 +4317,8 @@ const trainerTools: TrainerToolCard[] = [
   { id: 'modmee', title: 'Modmee Character Editor', detail: '角色外观编辑器，是 VISE 插件（安装时会先确保 VISE 已安装）。菜单键 F5。', action: '管理 Modmee', tracks: larpTrainerTracks },
   { id: 'gta6master', title: 'GTA6Master-Vodka', detail: '独立注入式剧情修改器，仅支持 VODKA 系列；启动游戏时自动启动加载器。', action: '管理 GTA6Master', tracks: ['vodka', 'vodka-rdna'] },
   { id: 'vicehook', title: 'ViceHook', detail: 'ASI 脚本钩子、Lua 模组加载器与自带 ViceMenu 修改器。菜单键 F4。', action: '管理 ViceHook', tracks: larpTrainerTracks },
+]
+const modTools: TrainerToolCard[] = [
   { id: 'leonida', title: 'Leonida Map Tracker', detail: '在游戏大地图和迷你地图显示收藏品与进度并自动勾选。使用 VISE 插件（缺 VISE 时自动安装）。', action: '管理 Leonida 地图', tracks: larpTrainerTracks },
   { id: 'nativequit', title: 'NativeQuit', detail: '在暂停菜单加入原版风格的退出游戏与保存确认窗口。使用 VISE 插件（缺 VISE 时自动安装）。', action: '管理 NativeQuit', tracks: larpTrainerTracks },
   { id: 'x3gps', title: 'x3GPS', detail: '改进 GPS 导航：更好的路线、小地图缩放和道路箭头。独立 DLL，Home 打开菜单。', action: '管理 x3GPS', tracks: larpTrainerTracks },
@@ -4331,7 +4333,7 @@ async function refreshTrainers(): Promise<void> {
   trainerLoading = true
   trainerStatus = {}
   trainerStatusError = ''
-  if (tab === 'Trainers') renderPane()
+  if (tab === 'Trainers' || tab === 'Mods') renderPane()
   try {
     const result = await trackCall<Record<string,string>>('trainer-status',trackState.track)
     if (request === trainerRequest) trainerStatus = result
@@ -4340,7 +4342,7 @@ async function refreshTrainers(): Promise<void> {
   } finally {
     if (request === trainerRequest) {
       trainerLoading = false
-      if (tab === 'Trainers') renderPane()
+      if (tab === 'Trainers' || tab === 'Mods') renderPane()
     }
   }
 }
@@ -4356,6 +4358,16 @@ function renderTrainers(): string {
       <button type="button" class="btn sm" data-action="refresh-trainers" ${trainerLoading ? 'disabled' : ''}>${icons.refresh}重新检查</button></section>
     ${trainerStatusError ? '<p class="runtime-files-note" role="status">' + esc(trainerStatusError) + '</p>' : ''}
     <section class="card" aria-label="修改器列表">${rows}</section></div>`
+}
+
+function renderExtraMods(): string {
+  const rows = modTools.filter(tool => !tool.tracks || tool.tracks.includes(trackState.track)).map(tool => `<article class="runtime-row">
+    <div class="runtime-info"><h2 class="runtime-title">${esc(tool.title)}</h2><p class="runtime-detail">${esc(tool.detail)}</p></div>
+    <div class="runtime-actions"><span class="verify-badge">${esc(trainerStatus[tool.id] || (trainerLoading ? '检查中…' : '状态未知'))}</span>
+      <button type="button" class="btn sm" data-action="gbt-tool-${tool.id}">${tool.action}</button></div>
+  </article>`).join('')
+  if (!rows) return ''
+  return `<section class="card" aria-label="功能模组"><h2 class="card-title">功能模组</h2>${rows}</section>`
 }
 
 function renderRuntimeBadgeHtml(status: string): string {
@@ -4838,7 +4850,7 @@ function renderPane(): void {
       drawRuntimeProgress()
       break
     case 'Mods':
-      pane.innerHTML = meritCard() + (vodkaAtLeast('v0.7.0')
+      pane.innerHTML = meritCard() + renderExtraMods() + (vodkaAtLeast('v0.7.0')
         ? renderMods(mods, config.paths.modsDir, config.launch.disableNativeMods, modsLocked())
         : '<section class="card"><p class="setting-desc">管理其他原生模组、VISE 插件与脚本需要 VODKA v0.7.0 或更高版本。</p><button class="btn sm" data-tab="Play">前往开始游戏</button></section>')
       break
@@ -5752,7 +5764,7 @@ function selectTab(next: Tab, focus = false): void {
     if (tab === 'Settings' || tab === 'Play') void refreshSettings()
     if (tab === 'Play' || tab === 'Settings' || tab === 'Setup') void syncTrackState()
     if (tab === 'Runtimes' && !runtimeBusy) void refreshRuntimes()
-    if (tab === 'Mods') void refreshMods()
+    if (tab === 'Mods') { void refreshMods(); void refreshTrainers() }
     if (tab === 'Trainers') void refreshTrainers()
     if (tab === 'Setup') void refreshSetup()
     if (tab === 'Saves') void refreshSaveSources().then(() => { if (tab === 'Saves') renderPane() }).catch(e => setNotice(e, true))
@@ -5795,7 +5807,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     }
     case 'mods-refresh':
-      await refreshMods()
+      await Promise.all([refreshMods(), refreshTrainers()])
       break
     case 'mods-open':
       if (vodkaAtLeast('v0.7.0')) await invoke('open_mods_folder', { config, kind: triggerBtn?.dataset.folder })
