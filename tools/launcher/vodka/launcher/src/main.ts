@@ -4317,6 +4317,9 @@ const trainerTools: TrainerToolCard[] = [
   { id: 'modmee', title: 'Modmee Character Editor', detail: '角色外观编辑器，是 VISE 插件（安装时会先确保 VISE 已安装）。菜单键 F5。', action: '管理 Modmee', tracks: larpTrainerTracks },
   { id: 'gta6master', title: 'GTA6Master-Vodka', detail: '独立注入式剧情修改器，仅支持 VODKA 系列；启动游戏时自动启动加载器。', action: '管理 GTA6Master', tracks: ['vodka', 'vodka-rdna'] },
   { id: 'vicehook', title: 'ViceHook', detail: 'ASI 脚本钩子、Lua 模组加载器与自带 ViceMenu 修改器。菜单键 F4。', action: '管理 ViceHook', tracks: larpTrainerTracks },
+  { id: 'leonida', title: 'Leonida Map Tracker', detail: '在游戏大地图和迷你地图显示收藏品与进度并自动勾选。使用 VISE 插件（缺 VISE 时自动安装）。', action: '管理 Leonida 地图', tracks: larpTrainerTracks },
+  { id: 'nativequit', title: 'NativeQuit', detail: '在暂停菜单加入原版风格的退出游戏与保存确认窗口。使用 VISE 插件（缺 VISE 时自动安装）。', action: '管理 NativeQuit', tracks: larpTrainerTracks },
+  { id: 'x3gps', title: 'x3GPS', detail: '改进 GPS 导航：更好的路线、小地图缩放和道路箭头。独立 DLL，Home 打开菜单。', action: '管理 x3GPS', tracks: larpTrainerTracks },
 ]
 let trainerStatus: Record<string,string> = {}
 let trainerStatusError = ''

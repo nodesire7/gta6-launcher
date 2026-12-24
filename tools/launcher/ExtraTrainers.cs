@@ -47,6 +47,21 @@ namespace LarpZhLauncher
                 Id = "vicehook", Name = "ViceHook", Repo = "0x000NULL/vicehook",
                 Detail = "ASI 脚本钩子、Lua 模组加载器和自带 ViceMenu 修改器。菜单键 F4。",
                 Keys = "F4", Tracks = LarpTracks
+            },
+            new Definition {
+                Id = "leonida", Name = "Leonida Map Tracker", Repo = "dimouch-design/Leonida-Map-Tracker",
+                Detail = "在游戏大地图和迷你地图上显示收藏品与探索进度并自动勾选。使用 VISE 插件；安装时若缺 VISE 会先自动安装。",
+                Keys = "地图标记", Tracks = LarpTracks
+            },
+            new Definition {
+                Id = "nativequit", Name = "NativeQuit", Repo = "0xAuro/NativeQuit",
+                Detail = "在暂停菜单加入原版风格的退出游戏和保存确认窗口（VISE 插件，安装时若缺 VISE 会先自动安装）。",
+                Keys = "暂停菜单", Tracks = LarpTracks
+            },
+            new Definition {
+                Id = "x3gps", Name = "x3GPS", Repo = "Alexr03/x3GPS",
+                Detail = "改进 GPS 导航：更好的路线、小地图缩放和道路箭头。独立的 DLL，不需要脚本扩展；菜单键 Home。",
+                Keys = "Home", Tracks = LarpTracks
             }
         };
 
@@ -96,7 +111,7 @@ namespace LarpZhLauncher
             File.WriteAllText(path, tag, new UTF8Encoding(false));
         }
 
-        static bool Present(string id, string root)
+        static bool Present(string id, string root, string track = null)
         {
             switch (id)
             {
@@ -106,17 +121,28 @@ namespace LarpZhLauncher
                     && File.Exists(Path.Combine(ViseDir(root), "plugins", "modmee_core", "modmee_core.dll"));
                 case "gta6master": return File.Exists(Path.Combine(Gta6Dir(), "gta6master.exe"));
                 case "vicehook": return File.Exists(Path.Combine(Mods(root), "ViceHook.dll"));
+                case "leonida": return File.Exists(Path.Combine(ViseDir(root), "plugins", "LeonidaNativeMap.asi"));
+                case "nativequit": return File.Exists(Path.Combine(ViseDir(root), "plugins", "NativeQuit.asi"));
+                case "x3gps": return File.Exists(Path.Combine(X3GpsModsDir(track, root), "x3GPS.dll"));
                 default: return false;
             }
         }
 
-        static bool Parked(string id, string root)
+        static bool Parked(string id, string root, string track = null)
         {
-            string active = ActivePath(id, root);
+            string active = ActivePath(id, root, track);
             return !string.IsNullOrEmpty(active) && File.Exists(active + ".disabled");
         }
 
-        static string ActivePath(string id, string root)
+        static string X3GpsModsDir(string track, string root)
+        {
+            // x3GPS documents larp's runner mods folder as the AppData location.
+            if (track == "nvidia" || track == "amd")
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "larp", "mods");
+            return Mods(root);
+        }
+
+        static string ActivePath(string id, string root, string track = null)
         {
             switch (id)
             {
@@ -125,6 +151,9 @@ namespace LarpZhLauncher
                 case "modmee": return Path.Combine(ViseDir(root), "plugins", "modmee.asi");
                 case "gta6master": return Path.Combine(Gta6Dir(), "gta6master.exe");
                 case "vicehook": return Path.Combine(Mods(root), "ViceHook.dll");
+                case "leonida": return Path.Combine(ViseDir(root), "plugins", "LeonidaNativeMap.asi");
+                case "nativequit": return Path.Combine(ViseDir(root), "plugins", "NativeQuit.asi");
+                case "x3gps": return Path.Combine(X3GpsModsDir(track, root), "x3GPS.dll");
                 default: return "";
             }
         }
@@ -141,13 +170,13 @@ namespace LarpZhLauncher
             if (!Supports(def, track)) return "当前线路不支持";
             if (string.IsNullOrEmpty(root) || !File.Exists(Paths.RuntimeExe(root))) return "线路未安装";
             string tag = ReadTag(TagPath(id, root));
-            if (Present(id, root))
+            if (Present(id, root, track))
             {
                 if (id == "vicehook" && tag.Length == 0 && File.Exists(Path.Combine(Mods(root), "Kerosene.asi")))
                     return "已启用（随 Kerosene 附带）";
                 return tag.Length > 0 ? "已启用 " + tag : "已启用（版本未知）";
             }
-            if (Parked(id, root))
+            if (Parked(id, root, track))
                 return tag.Length > 0 ? "已停用 " + tag : "已停用（版本未知）";
             return "未安装";
         }
@@ -164,7 +193,7 @@ namespace LarpZhLauncher
             Definition def = Find(id);
             if (!Supports(def, track)) throw new IOException("当前线路不支持 " + def.Name);
             if (string.IsNullOrEmpty(root) || !File.Exists(Paths.RuntimeExe(root))) throw new IOException("请先安装所选线路");
-            string active = ActivePath(id, root);
+            string active = ActivePath(id, root, track);
             string parked = active + ".disabled";
             if (enable)
             {
@@ -175,8 +204,10 @@ namespace LarpZhLauncher
             if (!File.Exists(active)) throw new IOException(def.Name + " 尚未安装或已经是停用状态");
             if (id == "vicehook" && File.Exists(Path.Combine(Mods(root), "Kerosene.asi")))
                 throw new IOException("Kerosene 正在使用 ViceHook，请先停用 Kerosene。");
-            if (id == "vise" && File.Exists(Path.Combine(ViseDir(root), "plugins", "modmee.asi")))
-                throw new IOException("Modmee 需要 VISE，请先停用 Modmee。");
+            if (id == "vise" && (File.Exists(Path.Combine(ViseDir(root), "plugins", "modmee.asi"))
+                || File.Exists(Path.Combine(ViseDir(root), "plugins", "NativeQuit.asi"))
+                || File.Exists(Path.Combine(ViseDir(root), "plugins", "LeonidaNativeMap.asi"))))
+                throw new IOException("Modmee / NativeQuit / Leonida Map Tracker 需要 VISE，请先停用这些插件。");
             if (id == "vise" && File.Exists(Path.Combine(Mods(root), "Kerosene.asi")))
                 throw new IOException("Kerosene 可能正在使用 VISE 加载器，请先停用 Kerosene。");
             if (id == "gta6master" && Process.GetProcessesByName("gta6master").Length > 0)
@@ -228,6 +259,15 @@ namespace LarpZhLauncher
                 case "vicehook":
                     return names.FirstOrDefault(name => name.StartsWith("ViceHook-", StringComparison.OrdinalIgnoreCase)
                         && name.EndsWith("-windows-x64.zip", StringComparison.OrdinalIgnoreCase));
+                case "leonida":
+                    return names.FirstOrDefault(name => name.StartsWith("Leonida-Map-Tracker-", StringComparison.OrdinalIgnoreCase)
+                        && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+                case "nativequit":
+                    return names.FirstOrDefault(name => name.StartsWith("NativeQuit-", StringComparison.OrdinalIgnoreCase)
+                        && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+                case "x3gps":
+                    return names.FirstOrDefault(name => name.StartsWith("x3GPS-", StringComparison.OrdinalIgnoreCase)
+                        && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
                 default: return null;
             }
         }
@@ -337,9 +377,9 @@ namespace LarpZhLauncher
             if (!Supports(def, track)) throw new IOException("当前线路不支持 " + def.Name);
             if (string.IsNullOrEmpty(root) || !File.Exists(Paths.RuntimeExe(root))) throw new IOException("请先安装所选线路");
 
-            if (id == "modmee" && !Present("vise", root))
+            if ((id == "modmee" || id == "leonida" || id == "nativequit") && !Present("vise", root))
             {
-                Report("Modmee 需要 VISE，正在先安装 VISE…");
+                Report(def.Name + " 需要 VISE，正在先安装 VISE…");
                 Install("vise", track, root, progress);
             }
 
@@ -384,6 +424,47 @@ namespace LarpZhLauncher
                     ClearParked(Path.Combine(target, "modmee.asi"));
                     WriteTag(id, root, release.Tag);
                     return "Modmee Character Editor " + release.Tag + " 已安装。按 F5 打开。";
+                }
+                if (id == "leonida")
+                {
+                    string source = Path.Combine(SingleFolder(stage), "mods");
+                    if (!File.Exists(Path.Combine(source, "LeonidaNativeMap.asi"))
+                        || !Directory.Exists(Path.Combine(source, "LeonidaMap")))
+                        throw new IOException("Leonida Map Tracker 压缩包缺少 mods 内容");
+                    string target = Path.Combine(ViseDir(root), "plugins");
+                    CopyTree(source, target);
+                    ClearParked(Path.Combine(target, "LeonidaNativeMap.asi"));
+                    WriteTag(id, root, release.Tag);
+                    return "Leonida Map Tracker " + release.Tag + " 已安装到 VISE 插件。地图上会显示收藏品进度。";
+                }
+                if (id == "nativequit")
+                {
+                    string target = Path.Combine(ViseDir(root), "plugins");
+                    Directory.CreateDirectory(target);
+                    foreach (string file in Directory.GetFiles(stage))
+                    {
+                        string name = Path.GetFileName(file);
+                        string destination = Path.Combine(target, name);
+                        // NativeQuit.ini holds the user's save-before-quit preference.
+                        if (name == "NativeQuit.ini" && File.Exists(destination)) continue;
+                        File.Copy(file, destination, true);
+                    }
+                    if (!File.Exists(Path.Combine(target, "NativeQuit.asi"))) throw new IOException("NativeQuit 压缩包缺少 NativeQuit.asi");
+                    ClearParked(Path.Combine(target, "NativeQuit.asi"));
+                    WriteTag(id, root, release.Tag);
+                    return "NativeQuit " + release.Tag + " 已安装到 VISE 插件。暂停菜单会出现 Quit Game。";
+                }
+                if (id == "x3gps")
+                {
+                    string source = Path.Combine(stage, "x3GPS.dll");
+                    if (!File.Exists(source)) throw new IOException("x3GPS 压缩包缺少 x3GPS.dll");
+                    string target = X3GpsModsDir(track, root);
+                    Directory.CreateDirectory(target);
+                    string destination = Path.Combine(target, "x3GPS.dll");
+                    File.Copy(source, destination, true);
+                    ClearParked(destination);
+                    WriteTag(id, root, release.Tag);
+                    return "x3GPS " + release.Tag + " 已安装到 " + target + "。游戏内按 Home 打开菜单。";
                 }
                 if (id == "gta6master")
                 {
@@ -453,8 +534,8 @@ namespace LarpZhLauncher
         {
             Definition def = Find(id);
             if (!Supports(def, track)) return new { message = def.Name + " 不支持当前线路。", enabled = false, installed = false, canToggle = false };
-            bool enabled = Present(id, root);
-            bool installed = enabled || Parked(id, root);
+            bool enabled = Present(id, root, track);
+            bool installed = enabled || Parked(id, root, track);
             return new {
                 message = Status(id, track, root) + "\n" + def.Detail + "\n上游仓库：https://github.com/" + def.Repo,
                 enabled = enabled, installed = installed, canToggle = installed
