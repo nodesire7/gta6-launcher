@@ -44,8 +44,8 @@ using System.Threading.Tasks;
 [assembly: AssemblyProduct("larp 简体中文整合包")]
 [assembly: AssemblyCompany("A-FEI-")]
 [assembly: AssemblyCopyright("GPL-3.0-or-later | 上游 git.larpcity.xyz/larpcity/larp | 网盘 pan.gbtgame.me")]
-[assembly: AssemblyVersion("2.30.3.0")]
-[assembly: AssemblyFileVersion("2.30.3.0")]
+[assembly: AssemblyVersion("2.30.4.0")]
+[assembly: AssemblyFileVersion("2.30.4.0")]
 
 namespace LarpZhLauncher
 {
@@ -57,7 +57,7 @@ namespace LarpZhLauncher
         public const string NetDiskText = "pan.gbtgame.me";
         public const string Upstream = "https://git.larpcity.xyz/larpcity/larp";
         public const string DocsUrl = "https://github.com/nodesire7/gta6-launcher/blob/main/zh-cn/README.md";
-        public const string Version = "2.30.3";
+        public const string Version = "2.30.4";
 
         /// <summary>这份汉化对齐的上游版本；运行时更新后文档可能滞后，界面上会提示。</summary>
         public const string LocalizedBaseline = "v1.1.11";
