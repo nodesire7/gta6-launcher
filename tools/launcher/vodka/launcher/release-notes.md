@@ -1,19 +1,18 @@
-**GTA6 中文启动器 v2.32.0 · 新增 Leonida Map Tracker、NativeQuit、x3GPS 三个模组支持**
+**GTA6 中文启动器 v2.32.1 · 把三个功能模组从修改器页移到「模组」页**
 
-### 新增模组
+### 位置修正
 
-在「修改器与车库」新增三个模组卡片，均只对支持的线路显示：
+v2.32.0 把三个功能模组卡片放进了「修改器与车库」页；它们不是修改器，现已移至 **「模组」页**（Mods）上方单独的「功能模组」区：
 
-| 模组 | 作用 | 支持线路 / 安装位置 |
-|---|---|---|
-| **Leonida Map Tracker** | 把收藏品和探索进度标到游戏大地图/小地图并自动勾选 | 六条 VISE/ViceHook 线路；装到 VISE `plugins\`（缺 VISE 自动先装；推荐 VISE 以获得彩色自定义图标） |
-| **NativeQuit** | 暂停菜单增加 Quit Game 和原版风格确认窗口（可选保存后退出） | 六条 VISE 线路，需 VISE；缺 VISE 时自动先装；`plugins\NativeQuit.asi` 和 `NativeQuit.ini` |
-| **x3GPS** | 更聪明的 GPS 路线、小地图缩放、道路箭头 | 六条支持线路；独立 `x3GPS.dll`，不需要脚本扩展；VODKA/RDNA/MoreBetter/Victory 放线路 `mods\`，Larp/larp-amd 按上游说明放 `%LOCALAPPDATA%\larp\mods`。按 Home 打开菜单 |
+- **Leonida Map Tracker**：大地图/小地图的收藏品位置、进度和自动勾选。
+- **NativeQuit**：暂停菜单的 Quit Game 和原版风格确认窗口。
+- **x3GPS**：GPS 路线优化、小地图缩放、道路箭头。
 
-支持线路：Larp、larp-amd、More Better、VODKA、VODKA RDNA、VIctory（Delusion 低配线路不显示）。
+三个模组仍然保留：
 
-- 三个模组都支持安装/更新，并带有与其它新增修改器一致的 **停用 / 启用** 开关、`.disabled` 无损停放、`已启用 vX / 已停用 vX` 状态显示。
-- 更新时保留已有用户配置：NativeQuit.ini、x3gps.ini、LeonidaNativeMap.ini 不被升级覆盖。
-- 安装均从各自官方 GitHub Release：dimouch-design/Leonida-Map-Tracker v1.39、0xAuro/NativeQuit v0.4.4、Alexr03/x3GPS v0.3.2。下载通过现有 GitHub 路由/代理。
-- 依赖保护：Modmee、NativeQuit、Leonida Map Tracker 使用 VISE 时，不能直接停用 VISE（会提示先停用这些插件）。
-- 本机已安装的 Kerosene 与原有 Menyoo/WorldSmith 不变；此版本不会自动安装这三个新模组。
+- 六条线路可见：Larp、larp-amd、More Better、VODKA、VODKA RDNA、VIctory；不支持的线路不显示。
+- 安装/更新、启用/停用开关、`已启用 vX / 已停用 vX` 状态。
+- 自动安装依赖（VISE）、保留用户设置、从官方 GitHub Release 下载。
+- 「修改器与车库」页现在只保留真正的修改器：Menyoo DX12、WorldSmith、车辆列表修复、Kerosene、VISE、Modmee Character Editor、GTA6Master-Vodka、ViceHook。
+
+已安装的 Kerosene、备份、其他修改器和模组文件不受影响。
