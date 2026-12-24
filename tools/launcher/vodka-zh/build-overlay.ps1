@@ -95,8 +95,25 @@ function Confirm-OverlayRelease([string]$Release, [string]$Source, [string]$Rele
     $current = "v$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart)"
     $id = Get-OverlayBuildId $engine
     if ($current -cne $ReleaseTag -or $info.FilePrivatePart -ne 0 -or
-        (Get-OverlayBuildId $launcher) -cne $id -or !$id.StartsWith($commit.Substring(0,12) + '-')) {
-        throw 'Official package does not match the source commit and requested version.'
+        (Get-OverlayBuildId $launcher) -cne $id -or $id -cnotmatch '\A([0-9a-f]{12})-[0-9]{14}\z') {
+        throw 'Official package version or build id is invalid.'
+    }
+    # Upstream builds the Windows package first and only later tags that commit.
+    # v0.9.2 is built from 91e3fde (recorded in the exe build id), while the tag
+    # was placed one commit later on 330ec30. Build the overlay from the exact
+    # commit named by the official exe, provided it is an ancestor of the tag.
+    $buildPrefix = $Matches[1]
+    if (!$commit.StartsWith($buildPrefix)) {
+        git -C $Source fetch --deepen=100 origin
+        $buildCommit = (git -C $Source rev-parse $buildPrefix).Trim()
+        git -C $Source merge-base --is-ancestor $buildCommit $commit
+        if ($LASTEXITCODE -ne 0) { throw 'Official build commit is not an ancestor of the release tag.' }
+        git -C $Source checkout --quiet --detach $buildCommit
+        $manifest = Get-Content -LiteralPath (Join-Path $Source 'launcher/package.json') -Raw | ConvertFrom-Json
+        if ("v$($manifest.version)" -cne $ReleaseTag) {
+            throw 'Official build commit does not carry the requested launcher version.'
+        }
+        $commit = $buildCommit
     }
     return [pscustomobject]@{ Commit = $commit; BuildId = $id; Sha = Get-OverlaySha256 $engine }
 }
