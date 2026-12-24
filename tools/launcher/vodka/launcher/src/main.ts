@@ -756,6 +756,7 @@ async function trackAction(name: string, id = ''): Promise<void> {
       const selected = trackState.tracks.find(t => t.id === trackState.track)!
       await openTool(name.slice('gbt-tool-'.length), trackCall, selected.id, selected.name, selected.root, domKeyToToken, selected.id === 'vodka' ? config.paths.bindings : '', boot.appVersion)
       if (name === 'gbt-tool-input') await refreshBindings()
+      if (tab === 'Trainers') void refreshTrainers()
       if (name === 'gbt-tool-auto-path') {
         config.paths.cacheDir = ''
         config.paths.gameDir = ''
@@ -4305,10 +4306,17 @@ function runtimeFolderFor(pkg: Package): string {
   return pkg.folder ? `${root}\\${pkg.folder}` : root
 }
 
-const trainerTools = [
+type TrainerToolCard = { id: string; title: string; detail: string; action: string; tracks?: string[] }
+const larpTrainerTracks = ['nvidia', 'amd', 'morebetter', 'vodka', 'vodka-rdna', 'victory']
+const trainerTools: TrainerToolCard[] = [
   { id: 'menyoo', title: 'Menyoo DX12', detail: '管理 Menyoo 的更新、启用状态和车库插件。', action: '管理 Menyoo' },
   { id: 'trainer', title: 'WorldSmith', detail: '安装或更新已安装线路的 WorldSmith 修改器。', action: '管理 WorldSmith' },
   { id: 'trainer-hotfix', title: '车辆及模型列表修复', detail: '为 WorldSmith 安装或撤销列表数据修复。', action: '管理修复' },
+  { id: 'kerosene', title: 'Kerosene', detail: '开源剧情修改器，基于 ViceHook。菜单键 F4（VIctory 上为 F7）。', action: '管理 Kerosene', tracks: larpTrainerTracks },
+  { id: 'vise', title: 'VISE', detail: 'VI Script Extender 脚本扩展和自带菜单，也可加载 Luau/ASI 插件。', action: '管理 VISE', tracks: larpTrainerTracks },
+  { id: 'modmee', title: 'Modmee Character Editor', detail: '角色外观编辑器，是 VISE 插件（安装时会先确保 VISE 已安装）。菜单键 F5。', action: '管理 Modmee', tracks: larpTrainerTracks },
+  { id: 'gta6master', title: 'GTA6Master-Vodka', detail: '独立注入式剧情修改器，仅支持 VODKA 系列；启动游戏时自动启动加载器。', action: '管理 GTA6Master', tracks: ['vodka', 'vodka-rdna'] },
+  { id: 'vicehook', title: 'ViceHook', detail: 'ASI 脚本钩子、Lua 模组加载器与自带 ViceMenu 修改器。菜单键 F4。', action: '管理 ViceHook', tracks: larpTrainerTracks },
 ]
 let trainerStatus: Record<string,string> = {}
 let trainerStatusError = ''
@@ -4335,7 +4343,7 @@ async function refreshTrainers(): Promise<void> {
 }
 
 function renderTrainers(): string {
-  const rows = trainerTools.map(tool => `<article class="runtime-row">
+  const rows = trainerTools.filter(tool => !tool.tracks || tool.tracks.includes(trackState.track)).map(tool => `<article class="runtime-row">
     <div class="runtime-info"><h2 class="runtime-title">${esc(tool.title)}</h2><p class="runtime-detail">${esc(tool.detail)}</p></div>
     <div class="runtime-actions"><span class="verify-badge">${esc(trainerStatus[tool.id] || (trainerLoading ? '检查中…' : '状态未知'))}</span>
       <button type="button" class="btn sm" data-action="gbt-tool-${tool.id}">${tool.action}</button></div>
@@ -5138,6 +5146,13 @@ async function launchProcess(kind: ProcessKind): Promise<boolean> {
     }
     if (kind === 'play' && (!vodkaAtLeast('v0.9.0') || trackResolution() !== launchConfig.launch.resolution)) {
       launchConfig = { ...launchConfig, launch: { ...launchConfig.launch, noLetterbox: false, resolution: trackResolution() } }
+    }
+    if (kind === 'play') {
+      // Optional external injector: only launches when GTA6Master is installed
+      // and the selected track is one of its supported VODKA runtimes.
+      try {
+        await trackCall<string>('workspace', JSON.stringify({ op: 'extra-trainer-autostart', track: trackState.track, value: 'gta6master' }))
+      } catch { /* an optional trainer must never block game launch */ }
     }
     await invoke<void>('start_process', { config: launchConfig, kind, changes: {}, track: kind === 'profile' ? 'vodka' : trackState.track })
     return true

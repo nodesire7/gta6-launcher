@@ -1,4 +1,4 @@
-﻿# 编译「GTA6 中文启动器」——单个独立 exe，用 Windows 自带的 .NET Framework 4.8 编译器。
+# 编译「GTA6 中文启动器」——单个独立 exe，用 Windows 自带的 .NET Framework 4.8 编译器。
 #
 # 为什么用系统自带的 csc.exe：不装 SDK、不装运行时、不用 PyInstaller，
 # Windows 10/11 出厂就带 .NET Framework 4.8，编出来的 exe 只有几十 KB，双击即开。
@@ -151,6 +151,7 @@ $cscArgs = @(
     (Join-Path $here "MenyooZh.cs"),
     (Join-Path $here "WorldSmithZh.cs"),
     (Join-Path $here "SaveDirectory.cs"),
+    (Join-Path $here "ExtraTrainers.cs"),
     (Join-Path $here "LauncherBridge.cs"),
     (Join-Path $here "NativeTools.cs"),
     (Join-Path $here 'LauncherPackages.cs'),

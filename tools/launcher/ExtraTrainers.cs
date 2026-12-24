@@ -1,0 +1,395 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace LarpZhLauncher
+{
+    // Optional third-party trainers installed from their official GitHub releases.
+    // Only the tracks for which the upstream project documents support are offered.
+    internal static class ExtraTrainers
+    {
+        internal sealed class Definition
+        {
+            public string Id, Name, Repo, Detail, Keys;
+            public string[] Tracks;
+        }
+
+        static readonly string[] LarpTracks = { "nvidia", "amd", "morebetter", "vodka", "vodka-rdna", "victory" };
+
+        internal static readonly Definition[] All =
+        {
+            new Definition {
+                Id = "kerosene", Name = "Kerosene", Repo = "ACDevkit/Kerosene",
+                Detail = "开源剧情修改器，基于 ViceHook。菜单键 F4（VIctory 上为 F7）。",
+                Keys = "F4", Tracks = LarpTracks
+            },
+            new Definition {
+                Id = "vise", Name = "VISE", Repo = "letilav0/VISE",
+                Detail = "VI Script Extender：脚本扩展、自带修改器菜单和插件加载器。菜单键通常为 Insert / F4。",
+                Keys = "Insert / F4", Tracks = LarpTracks
+            },
+            new Definition {
+                Id = "modmee", Name = "Modmee Character Editor", Repo = "Modmee/modmee-character-editor",
+                Detail = "角色外观编辑器（是 VISE 插件，安装时会先确保 VISE 已安装）。菜单键 F5。",
+                Keys = "F5", Tracks = LarpTracks
+            },
+            new Definition {
+                Id = "gta6master", Name = "GTA6Master-Vodka", Repo = "dliedke/gta6master-vodka",
+                Detail = "独立注入式 GTA VI 剧情修改器，支持 VODKA 系列。菜单键 Insert / Home；安装后启动 VODKA 时自动启动加载器。",
+                Keys = "Insert / Home", Tracks = new[] { "vodka", "vodka-rdna" }
+            },
+            new Definition {
+                Id = "vicehook", Name = "ViceHook", Repo = "0x000NULL/vicehook",
+                Detail = "ASI 脚本钩子、Lua 模组加载器和自带 ViceMenu 修改器。菜单键 F4。",
+                Keys = "F4", Tracks = LarpTracks
+            }
+        };
+
+        internal static Definition Find(string id)
+        {
+            Definition def = All.FirstOrDefault(item => item.Id == id);
+            if (def == null) throw new IOException("未知修改器");
+            return def;
+        }
+
+        internal static bool Supports(Definition def, string track)
+        {
+            return def.Tracks.Contains(track, StringComparer.OrdinalIgnoreCase);
+        }
+
+        static string Mods(string root) { return Path.Combine(root, "mods"); }
+
+        static string ViseDir(string root)
+        {
+            // Larp/larp-amd keep the runner in bin\; VODKA/Victory keep it at the root.
+            return Path.GetDirectoryName(Paths.RuntimeExe(root));
+        }
+
+        static string Gta6Dir()
+        {
+            string local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+            if (string.IsNullOrEmpty(local)) local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            return Path.Combine(local, "GBTGame", "Launcher", "trainers", "gta6master");
+        }
+
+        static string TagPath(string id, string root)
+        {
+            if (id == "gta6master") return Path.Combine(Gta6Dir(), "gbt-gta6master.tag");
+            return Path.Combine(Mods(root), ".gbt-" + id + ".tag");
+        }
+
+        static string ReadTag(string path)
+        {
+            try { return File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8).Trim() : ""; }
+            catch { return ""; }
+        }
+
+        static void WriteTag(string id, string root, string tag)
+        {
+            string path = TagPath(id, root);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllText(path, tag, new UTF8Encoding(false));
+        }
+
+        static bool Present(string id, string root)
+        {
+            switch (id)
+            {
+                case "kerosene": return File.Exists(Path.Combine(Mods(root), "Kerosene.asi"));
+                case "vise": return File.Exists(Path.Combine(ViseDir(root), "vise_core.dll"));
+                case "modmee": return File.Exists(Path.Combine(ViseDir(root), "plugins", "modmee.asi"))
+                    && File.Exists(Path.Combine(ViseDir(root), "plugins", "modmee_core", "modmee_core.dll"));
+                case "gta6master": return File.Exists(Path.Combine(Gta6Dir(), "gta6master.exe"));
+                case "vicehook": return File.Exists(Path.Combine(Mods(root), "ViceHook.dll"));
+                default: return false;
+            }
+        }
+
+        internal static string Status(string id, string track, string root)
+        {
+            Definition def = Find(id);
+            if (!Supports(def, track)) return "当前线路不支持";
+            if (string.IsNullOrEmpty(root) || !File.Exists(Paths.RuntimeExe(root))) return "线路未安装";
+            if (!Present(id, root)) return "未安装";
+            string tag = ReadTag(TagPath(id, root));
+            if (id == "vicehook" && tag.Length == 0 && File.Exists(Path.Combine(Mods(root), "Kerosene.asi")))
+                return "随 Kerosene 附带";
+            return tag.Length > 0 ? "已安装 " + tag : "已安装（版本未知）";
+        }
+
+        internal static Dictionary<string, string> Statuses(string track, string root)
+        {
+            var values = new Dictionary<string, string>();
+            foreach (Definition def in All) if (Supports(def, track)) values[def.Id] = Status(def.Id, track, root);
+            return values;
+        }
+
+        static void Report(string message)
+        {
+            if (Environment.GetEnvironmentVariable("GBT_UI_PROGRESS") != "1") return;
+            Console.Error.WriteLine("GBT " + new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(message));
+        }
+
+        static UpstreamRelease Latest(Definition def, string track, out Endpoint route, out string asset)
+        {
+            route = Updater.RouteFor(def.Repo);
+            List<UpstreamRelease> releases = Updater.FetchReleases(def.Repo, route, 30000);
+            foreach (UpstreamRelease release in releases)
+            {
+                if (release.AllAssets.Count == 0)
+                    release.AllAssets = Updater.FetchAssetNames(route, def.Repo, release.Tag, 30000);
+                asset = PickAsset(def.Id, track, release.AllAssets);
+                if (asset != null) { release.AssetName = asset; return release; }
+            }
+            throw new IOException("最新发行版中没有找到 Windows 安装包");
+        }
+
+        static string PickAsset(string id, string track, List<string> names)
+        {
+            switch (id)
+            {
+                case "kerosene":
+                    string suffix = track == "victory" ? "-victory-darner.zip" : "-larp.zip";
+                    return names.FirstOrDefault(name => name.StartsWith("Kerosene-", StringComparison.OrdinalIgnoreCase)
+                        && name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
+                case "vise":
+                    return names.FirstOrDefault(name => name.StartsWith("VISE-Runner-Bundle-", StringComparison.OrdinalIgnoreCase)
+                        && name.EndsWith("-windows-x64.zip", StringComparison.OrdinalIgnoreCase));
+                case "modmee":
+                    return names.FirstOrDefault(name => name.StartsWith("ModmeeCharacterEditor-", StringComparison.OrdinalIgnoreCase)
+                        && name.EndsWith("-Universal.zip", StringComparison.OrdinalIgnoreCase));
+                case "gta6master":
+                    return names.FirstOrDefault(name => string.Equals(name, "gta6master-vodka-x64.zip", StringComparison.OrdinalIgnoreCase));
+                case "vicehook":
+                    return names.FirstOrDefault(name => name.StartsWith("ViceHook-", StringComparison.OrdinalIgnoreCase)
+                        && name.EndsWith("-windows-x64.zip", StringComparison.OrdinalIgnoreCase));
+                default: return null;
+            }
+        }
+
+        static void ExtractZip(string zipFile, string directory)
+        {
+            Directory.CreateDirectory(directory);
+            string root = Path.GetFullPath(directory).TrimEnd('\\') + "\\";
+            using (var zip = ZipFile.OpenRead(zipFile))
+            {
+                foreach (ZipArchiveEntry entry in zip.Entries)
+                {
+                    if (entry.FullName.EndsWith("/", StringComparison.Ordinal)) continue;
+                    string relative = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
+                    string destination = Path.GetFullPath(Path.Combine(directory, relative));
+                    if (!destination.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("ZIP 路径越界");
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                    entry.ExtractToFile(destination, true);
+                }
+            }
+        }
+
+        static void CopyTree(string source, string destination)
+        {
+            Directory.CreateDirectory(destination);
+            foreach (string file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+            {
+                string relative = file.Substring(source.Length).TrimStart('\\', '/');
+                string target = Path.Combine(destination, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                File.Copy(file, target, true);
+            }
+        }
+
+        static string SingleFolder(string directory)
+        {
+            string[] files = Directory.GetFiles(directory);
+            string[] dirs = Directory.GetDirectories(directory);
+            return files.Length == 0 && dirs.Length == 1 ? dirs[0] : directory;
+        }
+
+        static void WriteDefaultViseConfig(string directory, string bundle)
+        {
+            string ini = Path.Combine(directory, "vise.ini");
+            string bundleIni = Path.Combine(bundle, "vise.ini");
+            // The official installer replaces its own unchanged ini with defaults
+            // that enable overlays (needed for Kerosene/Modmee) and raises the Luau
+            // script cap. Preserve a user-edited ini on updates.
+            bool unchanged = !File.Exists(ini) || (File.Exists(bundleIni)
+                && string.Equals(File.ReadAllText(ini).Trim(), File.ReadAllText(bundleIni).Trim(), StringComparison.Ordinal));
+            if (unchanged)
+                File.WriteAllText(ini, "[vise]\r\ntick_hz = 60\r\ngame_tick = frame\r\nlog_level = info\r\n" +
+                    "enable_luau_watch = true\r\nenable_overlay = true\r\nhide_cursor = false\r\nauto_skip_intro = false\r\n" +
+                    "\r\n[luau]\r\nmax_scripts = 64\r\n", new UTF8Encoding(false));
+            string viceHook = Path.Combine(directory, "ViceHook.ini");
+            if (!File.Exists(viceHook)) File.WriteAllText(viceHook, "[keys]\r\nreload_key=145\r\n", new UTF8Encoding(false));
+        }
+
+        static string ApplyVise(string stage, string root)
+        {
+            string bundle = SingleFolder(stage);
+            string target = ViseDir(root);
+            Directory.CreateDirectory(target);
+            string[] roots = { "ViceHook.dll", "vise-bundle.json", "vise.ini", "vise_core.dll", "xinput1_4.dll" };
+            foreach (string name in roots)
+            {
+                string source = Path.Combine(bundle, name);
+                if (!File.Exists(source)) continue;
+                string dest = Path.Combine(target, name);
+                if (name == "vise.ini" && File.Exists(dest)) continue;
+                File.Copy(source, dest, true);
+            }
+            foreach (string folder in new[] { "mods", "plugins", "profiles", "scripts" })
+            {
+                string source = Path.Combine(bundle, folder);
+                if (Directory.Exists(source)) CopyTree(source, Path.Combine(target, folder));
+            }
+            WriteDefaultViseConfig(target, bundle);
+            return target;
+        }
+
+        static string DownloadRelease(Definition def, string track, Action<long, long> progress, out string temp, out UpstreamRelease release)
+        {
+            Endpoint route; string asset;
+            release = Latest(def, track, out route, out asset);
+            temp = Path.Combine(Path.GetTempPath(), "gbt-trainer-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(temp);
+            try
+            {
+                string zip = Path.Combine(temp, asset);
+                Report("正在下载 " + def.Name + " " + release.Tag + "…");
+                Updater.Download(route, release.UpdateUrl, zip, 900000, progress);
+                string stage = Path.Combine(temp, "unpacked");
+                ExtractZip(zip, stage);
+                return stage;
+            }
+            catch
+            {
+                try { Directory.Delete(temp, true); } catch { }
+                throw;
+            }
+        }
+
+        internal static string Install(string id, string track, string root, Action<long, long> progress)
+        {
+            Definition def = Find(id);
+            if (!Supports(def, track)) throw new IOException("当前线路不支持 " + def.Name);
+            if (string.IsNullOrEmpty(root) || !File.Exists(Paths.RuntimeExe(root))) throw new IOException("请先安装所选线路");
+
+            if (id == "modmee" && !Present("vise", root))
+            {
+                Report("Modmee 需要 VISE，正在先安装 VISE…");
+                Install("vise", track, root, progress);
+            }
+
+            string temp = null;
+            try
+            {
+                UpstreamRelease release;
+                string stage = DownloadRelease(def, track, progress, out temp, out release);
+                if (id == "kerosene")
+                {
+                    string mods = Mods(root);
+                    CopyTree(Path.Combine(stage, "mods"), mods);
+                    // Larp/larp-amd/VODKA/VODKA RDNA use the loader beside the runner exe.
+                    // More Better and Victory load mods natively; their upstream installer
+                    // deliberately does not add the xinput loader. If VISE is already the
+                    // active loader, keep it: VISE can host ViceHook/Kerosene plugins.
+                    bool needsLoader = track == "nvidia" || track == "amd" || track == "vodka" || track == "vodka-rdna";
+                    if (needsLoader && !Present("vise", root))
+                    {
+                        string loader = Path.Combine(stage, "bin", "xinput1_4.dll");
+                        if (!File.Exists(loader)) throw new IOException("Kerosene 压缩包缺少 xinput1_4.dll");
+                        string destDir = Path.GetDirectoryName(Paths.RuntimeExe(root));
+                        File.Copy(loader, Path.Combine(destDir, "xinput1_4.dll"), true);
+                    }
+                    WriteTag(id, root, release.Tag);
+                    return "Kerosene " + release.Tag + " 已安装到 " + track + "。按 " + def.Keys + " 打开菜单。";
+                }
+                if (id == "vise")
+                {
+                    string target = ApplyVise(stage, root);
+                    WriteTag(id, root, release.Tag);
+                    return "VISE " + release.Tag + " 已安装到 " + target + "。按 Insert / F4 打开菜单。";
+                }
+                if (id == "modmee")
+                {
+                    string pluginSource = Path.Combine(stage, "payload", "editor", "plugins");
+                    if (!Directory.Exists(pluginSource)) throw new IOException("Modmee 压缩包缺少 payload\\editor\\plugins");
+                    string target = Path.Combine(ViseDir(root), "plugins");
+                    CopyTree(pluginSource, target);
+                    WriteTag(id, root, release.Tag);
+                    return "Modmee Character Editor " + release.Tag + " 已安装。按 F5 打开。";
+                }
+                if (id == "gta6master")
+                {
+                    string target = Gta6Dir();
+                    if (Directory.Exists(target)) Directory.Delete(target, true);
+                    CopyTree(SingleFolder(stage), target);
+                    if (!File.Exists(Path.Combine(target, "gta6master.exe"))) throw new IOException("GTA6Master 压缩包缺少 gta6master.exe");
+                    Directory.CreateDirectory(Path.GetDirectoryName(TagPath(id, root)));
+                    File.WriteAllText(TagPath(id, root), release.Tag, new UTF8Encoding(false));
+                    return "GTA6Master " + release.Tag + " 已安装。启动 VODKA 时会自动启动它；菜单键 Insert / Home。";
+                }
+                // ViceHook standalone: copy its bin payload into mods\ beside the runner.
+                string bin = Path.Combine(stage, "bin");
+                if (!Directory.Exists(bin)) throw new IOException("ViceHook 压缩包缺少 bin 目录");
+                CopyTree(bin, Mods(root));
+                if ((track == "nvidia" || track == "amd") && !Present("vise", root))
+                {
+                    string destDir = Path.GetDirectoryName(Paths.RuntimeExe(root));
+                    string activeLoader = Path.Combine(destDir, "xinput1_4.dll");
+                    if (!File.Exists(activeLoader))
+                    {
+                        string loaderName = release.AllAssets.FirstOrDefault(name => name.StartsWith("ViceHook-loader-", StringComparison.OrdinalIgnoreCase)
+                            && name.EndsWith("-x64.zip", StringComparison.OrdinalIgnoreCase));
+                        if (loaderName != null)
+                        {
+                            Endpoint route = Updater.RouteFor(def.Repo);
+                            release.AssetName = loaderName;
+                            string loaderZip = Path.Combine(temp, loaderName);
+                            Updater.Download(route, release.UpdateUrl, loaderZip, 300000, progress);
+                            string loaderStage = Path.Combine(temp, "loader");
+                            ExtractZip(loaderZip, loaderStage);
+                            string loader = Path.Combine(loaderStage, "xinput1_4.dll");
+                            if (File.Exists(loader)) File.Copy(loader, activeLoader, true);
+                        }
+                    }
+                }
+                WriteTag(id, root, release.Tag);
+                return "ViceHook " + release.Tag + " 已安装。按 F4 打开 ViceMenu。";
+            }
+            finally
+            {
+                if (!string.IsNullOrEmpty(temp)) try { Directory.Delete(temp, true); } catch { }
+            }
+        }
+
+        // Called just before starting a supported VODKA runtime. The injector waits
+        // for vodka.exe itself, so launching it first is safe and means no separate
+        // click is needed in normal play.
+        internal static string AutoStart(string id, string track, string root)
+        {
+            if (id != "gta6master") return "";
+            Definition def = Find(id);
+            if (!Supports(def, track) || !Present(id, null)) return "";
+            string exe = Path.Combine(Gta6Dir(), "gta6master.exe");
+            if (!File.Exists(exe)) return "";
+            try
+            {
+                if (Process.GetProcessesByName("gta6master").Length > 0) return "";
+                Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = Gta6Dir(), UseShellExecute = true });
+                return "已启动 GTA6Master，等待游戏窗口自动注入。";
+            }
+            catch { return ""; }
+        }
+
+        internal static string Info(string id, string track, string root)
+        {
+            Definition def = Find(id);
+            if (!Supports(def, track)) return def.Name + " 不支持当前线路。";
+            return Status(id, track, root) + "\n" + def.Detail + "\n上游仓库：https://github.com/" + def.Repo;
+        }
+    }
+}

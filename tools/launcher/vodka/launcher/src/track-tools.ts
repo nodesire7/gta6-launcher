@@ -152,7 +152,7 @@ export async function openTool(name:string,call:Call,track:string,title:string,r
   if(name==='docs') { await request('docs'); return }
   if(name==='auto-path') { await request('reset-paths'); return }
   if(name==='input') { await inputPanel(request,title,keyToken,bindings);return }
-  const titles:Record<string,string> = {menyoo:'Menyoo DX12',trainer:'WorldSmith', 'trainer-hotfix':'车辆及模型列表修复',heap:'NVIDIA 着色器堆',defender:'Defender 缓存白名单',relocate:'重新定位运行时',about:'关于中文启动器',proxy:'线路更新代理'}
+  const titles:Record<string,string> = {menyoo:'Menyoo DX12',trainer:'WorldSmith', 'trainer-hotfix':'车辆及模型列表修复',kerosene:'Kerosene',vise:'VISE',modmee:'Modmee Character Editor',gta6master:'GTA6Master-Vodka',vicehook:'ViceHook',heap:'NVIDIA 着色器堆',defender:'Defender 缓存白名单',relocate:'重新定位运行时',about:'关于中文启动器',proxy:'线路更新代理'}
   const sheet=new Sheet(name === 'coop' ? 'Menyoo 联机组件' : titles[name] || name,name==='about'||name==='proxy'?'':title)
   const complete = sheet.closed()
   const action=(label:string, op:()=>Promise<void>,primary=false)=>button(label,()=>void sheet.run(op),primary)
@@ -209,6 +209,13 @@ export async function openTool(name:string,call:Call,track:string,title:string,r
     } else if(name==='trainer') {
       sheet.body.append(element('p','setting-desc','已安装版本 · '+(await request<string>('trainer-info') || '未安装')+'\n更新会部署到已安装的兼容线路。'))
       sheet.foot.append(action('安装或更新 WorldSmith',async()=>{sheet.status.textContent=await request<string>('trainer-install')},true))
+    } else if(['kerosene','vise','modmee','gta6master','vicehook'].includes(name)) {
+      const info=element('p','setting-desc',await request<string>('extra-trainer-info',{value:name}))
+      sheet.body.append(info)
+      sheet.foot.append(action('安装或更新 '+titles[name],async()=>{
+        sheet.status.textContent=await request<string>('extra-trainer-install',{value:name})
+        info.textContent=await request<string>('extra-trainer-info',{value:name})
+      },true))
     } else if(name==='trainer-hotfix') {
       const state=await request<ToolResult>('hotfix')
       sheet.body.append(element('p','setting-desc',state.message))
@@ -364,4 +371,3 @@ async function inputPanel(request: Request, title: string, keyToken: (e:Keyboard
   document.removeEventListener('keydown',key,true)
   document.removeEventListener('mousedown',mouse,true)
 }
-
