@@ -6101,14 +6101,11 @@ function drawUpdateUi(): void {
   const railBtn = el<HTMLButtonElement>('rail-update-btn')
   if (railBtn) {
     railBtn.disabled = updateChecking || updateInstalling
-    railBtn.classList.toggle('has-update', Boolean(updateInfo?.updateAvailable))
+    railBtn.classList.remove('has-update')
     if (updateInstalling) {
       railBtn.innerHTML = `<span class="dot live"></span><span class="rail-update-label">${esc(t('Updating…'))}</span>`
     } else if (updateChecking) {
       railBtn.innerHTML = `<span class="rail-update-ver">v${esc(version)}</span><span class="rail-update-label">${esc(t('Checking…'))}</span>`
-    } else if (updateInfo?.updateAvailable) {
-      railBtn.innerHTML = `<span class="dot live"></span><span class="rail-update-label">${esc(t('Update v{0}',latest))}</span>`
-      railBtn.title = t('VODKA v{0} is available — click to install',latest)
     } else {
       railBtn.innerHTML = `<span class="rail-update-ver">v${esc(version)}</span><span class="rail-update-label">${esc(t('Check updates'))}</span>`
       railBtn.title = `检查中文启动器 v${version} 更新`
@@ -6117,7 +6114,9 @@ function drawUpdateUi(): void {
 
   const banner = el('update-banner')
   if (!banner) return
-  const show = updateInstalling || (Boolean(updateInfo?.updateAvailable) && !updateDismissed)
+  // Launcher updates are announced by the confirmation dialog only. The banner is
+  // reserved for install progress after the user accepts that dialog.
+  const show = updateInstalling
   banner.hidden = !show
   if (!show) return
 
@@ -6184,9 +6183,21 @@ async function checkForUpdates(manual: boolean): Promise<void> {
     updateChecking = false
     drawUpdateUi()
   }
-  // The in-window update banner is the single place for notes and actions.
-  // Do not stack an identical modal on top of it (it repeated the full changelog).
-  if (manual && updateInfo?.updateAvailable) {
+  // The confirmation dialog is the single launcher-update prompt (it contains
+  // version, notes and update/later buttons). The main-window banner stays hidden
+  // until the user accepts, then only shows installation progress.
+  if (updateInfo?.updateAvailable && !updateDismissed && !document.querySelector('dialog[open]') && !isBusyProcess() && !starting && !runtimeBusy) {
+    const offer = updateInfo
+    const accept = await decide('中文启动器有新版本 ' + offer.latestVersion,
+      '当前 v' + offer.currentVersion + '\n启动器更新目录：' + trackState.installDir +
+      '\n\n更新内容\n' + releaseDetails(offer.notes), '更新并重启', '稍后更新')
+    if (updateInfo !== offer) return
+    if (accept) await installUpdate()
+    else {
+      updateDismissed = true
+      drawUpdateUi()
+    }
+  } else if (manual && updateInfo?.updateAvailable) {
     el('update-banner')?.scrollIntoView({ block: 'nearest' })
   }
 }
