@@ -455,7 +455,16 @@ let vodkaRelease: VodkaRelease | undefined
 let vodkaQuery: Promise<VodkaRelease> | undefined
 let vodkaCheckedAt = 0
 let vodkaCheckFailed = false
-let declinedVodka = ''
+const VODKA_SKIP_KEY = 'gbt-vodka-declined-update'
+let declinedVodka = (() => { try { return localStorage.getItem(VODKA_SKIP_KEY) || '' } catch { return '' } })()
+function rememberDeclinedVodka(key: string): void {
+  declinedVodka = key
+  try { localStorage.setItem(VODKA_SKIP_KEY, key) } catch { /* optional persistence */ }
+}
+function clearDeclinedVodka(): void {
+  declinedVodka = ''
+  try { localStorage.removeItem(VODKA_SKIP_KEY) } catch { /* optional persistence */ }
+}
 
 function checkVodka(force = false): Promise<VodkaRelease> {
   if (vodkaQuery) return vodkaQuery
@@ -586,14 +595,15 @@ async function offerVodka(track: LauncherTrack, release: VodkaRelease, mode: 'ma
     !track.installed ? '安装' : mode === 'play' ? '是，更新并启动' : mode === 'manual' ? '更新' : '是，立即更新',
     mode === 'play' ? '否，直接启动' : mode === 'manual' ? '跳过' : '否，保留当前版本')
   if (!accept) {
-    declinedVodka = key
+    rememberDeclinedVodka(key)
     return
   }
   const result = await installVodka(release.tag)
   if (!result) {
-    declinedVodka = key
+    rememberDeclinedVodka(key)
     return
   }
+  clearDeclinedVodka()
   await readTracks()
   if (mode === 'play' && tab === 'Play') renderPane()
   setNotice((track.installed ? '已更新至' : '已安装') + ' VODKA ' + release.tag + (result === 'original' ? ' 英文原版' : '，游戏内中文已恢复。'))
@@ -687,7 +697,7 @@ async function trackAction(name: string, id = ''): Promise<void> {
       if (!selected) return
       const result = await installVodka(selected, true)
       if (!result) return
-      if (vodkaRelease) declinedVodka = [vodka.root, selected, vodkaRelease.tag].join('|')
+      if (vodkaRelease) rememberDeclinedVodka([vodka.root, selected, vodkaRelease.tag].join('|'))
       setNotice('已切换至 VODKA ' + selected + (result === 'original' ? ' 英文原版' : '，游戏内中文已恢复。'))
     }
     else if (name === 'gbt-refresh-tracks') {

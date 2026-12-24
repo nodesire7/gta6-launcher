@@ -84,6 +84,7 @@ def check(launcher: Path, previous: Path):
             expect(sheet).to_contain_text("v0.7.0")
             expect(sheet).to_contain_text("第一人称视野")
             sheet.get_by_role("button", name="否，保留当前版本").click()
+            assert page.evaluate("localStorage.getItem('gbt-vodka-declined-update')")
             page.locator("#tab-Play").click()
             status = page.locator("#gbt-vodka-zh")
             expect(status).to_contain_text("需要恢复")
