@@ -65,6 +65,39 @@ namespace LarpZhLauncher
             }
         };
 
+        // Launcher-owned x3GPS menu localization. The upstream x3GPS.dll in the
+        // game's mods folder is never edited. Only a launcher process gets a
+        // higher-priority LARP_MODS_DIR with this same-named DLL, so direct
+        // starts and upstream launchers continue to show the original English UI.
+        const string X3GpsZhTag = "v0.3.2";
+        const string X3GpsZhHash = "ee218afb6ecfc5828f3f63ec6557765e55a9ed6aad9c8ca99e4db6600023b053";
+        const string X3GpsOfficialHash = "075e4fdcfb0af129bb8b6f912ba8070999fe050463b98128a1d4fb615df71502";
+
+        static string X3GpsShadowDir()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrEmpty(local)) local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+            return Path.Combine(local, "GBTGame", "Launcher", "x3gps-zh", "0.3.2");
+        }
+
+        static string EnsureX3GpsShadow()
+        {
+            string dir = X3GpsShadowDir();
+            string path = Path.Combine(dir, "x3GPS.dll");
+            if (File.Exists(path) && string.Equals(Updater.Hash(path), X3GpsZhHash, StringComparison.OrdinalIgnoreCase))
+                return path;
+            using (Stream source = typeof(ExtraTrainers).Assembly.GetManifestResourceStream("X3GpsZhRuntime"))
+            {
+                if (source == null) throw new IOException("启动器未内置 x3GPS 独立汉化文件");
+                Directory.CreateDirectory(dir);
+                string temp = path + ".tmp";
+                using (var target = File.Create(temp)) source.CopyTo(target);
+                if (File.Exists(path)) File.Delete(path);
+                File.Move(temp, path);
+            }
+            return path;
+        }
+
         internal static Definition Find(string id)
         {
             Definition def = All.FirstOrDefault(item => item.Id == id);
@@ -174,10 +207,14 @@ namespace LarpZhLauncher
             {
                 if (id == "vicehook" && tag.Length == 0 && File.Exists(Path.Combine(Mods(root), "Kerosene.asi")))
                     return "已启用（随 Kerosene 附带）";
+                if (id == "x3gps" && tag == X3GpsZhTag) return "已启用 " + tag + " · 启动器汉化";
                 return tag.Length > 0 ? "已启用 " + tag : "已启用（版本未知）";
             }
             if (Parked(id, root, track))
+            {
+                if (id == "x3gps" && tag == X3GpsZhTag) return "已停用 " + tag + " · 启动器汉化";
                 return tag.Length > 0 ? "已停用 " + tag : "已停用（版本未知）";
+            }
             return "未安装";
         }
 
@@ -186,6 +223,24 @@ namespace LarpZhLauncher
             var values = new Dictionary<string, string>();
             foreach (Definition def in All) if (Supports(def, track)) values[def.Id] = Status(def.Id, track, root);
             return values;
+        }
+
+        // Called by the launcher's prepared launch environment.  VODKA accepts
+        // LARP_MODS_DIR through its explicit helper allow-list; the other larp
+        // family engines receive the same environment from their prepared plan.
+        internal static void ApplyX3GpsChineseEnvironment(string track, string root, IDictionary<string, string> environment)
+        {
+            try
+            {
+                if (!Supports(Find("x3gps"), track)) return;
+                if (!Present("x3gps", root, track)) return;
+                if (ReadTag(TagPath("x3gps", root)) != X3GpsZhTag) return;
+                string installed = Path.Combine(X3GpsModsDir(track, root), "x3GPS.dll");
+                if (!string.Equals(Updater.Hash(installed), X3GpsOfficialHash, StringComparison.OrdinalIgnoreCase)) return;
+                string shadow = EnsureX3GpsShadow();
+                environment["LARP_MODS_DIR"] = Path.GetDirectoryName(shadow);
+            }
+            catch { /* x3GPS still works in English if localization is unavailable */ }
         }
 
         internal static string SetEnabled(string id, string track, string root, bool enable)
@@ -456,6 +511,8 @@ namespace LarpZhLauncher
                 }
                 if (id == "x3gps")
                 {
+                    if (release.Tag != X3GpsZhTag)
+                        throw new IOException("最新 x3GPS " + release.Tag + " 尚未适配独立汉化，已保留当前版本。");
                     string source = Path.Combine(stage, "x3GPS.dll");
                     if (!File.Exists(source)) throw new IOException("x3GPS 压缩包缺少 x3GPS.dll");
                     string target = X3GpsModsDir(track, root);
@@ -464,7 +521,8 @@ namespace LarpZhLauncher
                     File.Copy(source, destination, true);
                     ClearParked(destination);
                     WriteTag(id, root, release.Tag);
-                    return "x3GPS " + release.Tag + " 已安装到 " + target + "。游戏内按 Home 打开菜单。";
+                    EnsureX3GpsShadow();
+                    return "x3GPS " + release.Tag + " 已安装到 " + target + "。通过启动器启动游戏时使用独立中文菜单；游戏内按 Home 打开。";
                 }
                 if (id == "gta6master")
                 {
@@ -536,8 +594,11 @@ namespace LarpZhLauncher
             if (!Supports(def, track)) return new { message = def.Name + " 不支持当前线路。", enabled = false, installed = false, canToggle = false };
             bool enabled = Present(id, root, track);
             bool installed = enabled || Parked(id, root, track);
+            string detail = def.Detail;
+            if (id == "x3gps")
+                detail += "\n独立汉化：通过本启动器启动时显示中文菜单；直接启动游戏或上游启动器仍是英文。上游 x3GPS.dll 保持原样，汉化由启动器独立保存。";
             return new {
-                message = Status(id, track, root) + "\n" + def.Detail + "\n上游仓库：https://github.com/" + def.Repo,
+                message = Status(id, track, root) + "\n" + detail + "\n上游仓库：https://github.com/" + def.Repo,
                 enabled = enabled, installed = installed, canToggle = installed
             };
         }
