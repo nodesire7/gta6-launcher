@@ -183,6 +183,7 @@ namespace LarpZhLauncher
                     var venv = new Dictionary<string, string>();
                     string victoryKeys = InputProfile.GameKeyFile(root, _gameDir);
                     if (File.Exists(victoryKeys)) venv["BOGDY_MNK_BINDINGS"] = victoryKeys;
+                    ExtraTrainers.ApplyX3GpsChineseEnvironment(track.Id, root, venv);
                     return new { root, exe = pwsh, args = vargs, env = venv, game = _gameDir, data = _gameDir };
                 }
                 if (!Paths.IsLarpRoot(root)) throw new IOException("未检测到安装好的运行时");
@@ -205,6 +206,7 @@ namespace LarpZhLauncher
                         { "LARP_DATA_DIR", rdnaData }, { "LARP_CACHE_DIR", rdnaCache }
                     };
                     InputProfile.EnvironmentFor(root, rdnaEnv, _gameDir);
+                    ExtraTrainers.ApplyX3GpsChineseEnvironment(track.Id, root, rdnaEnv);
                     string rdnaShell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
                     if (!File.Exists(rdnaShell)) throw new IOException("找不到 Windows PowerShell");
                     var rdnaArgs = new List<string> {
@@ -215,6 +217,7 @@ namespace LarpZhLauncher
                 }
                 GarageAddon.Sync(root);
                 var plan = LaunchPlan.Build(root,_gameDir,seriesS);
+                ExtraTrainers.ApplyX3GpsChineseEnvironment(track.Id, root, plan.Env);
                 Directory.CreateDirectory(Path.Combine(root,"logs"));
                 Directory.CreateDirectory(plan.Env["LARP_CACHE_DIR"]);
                 var args = new List<string> { "run",plan.GameExe,"--execute","--console",model };

@@ -1148,7 +1148,8 @@ impl Runner {
                 cmd
             };
             for (key, value) in plan.env {
-                if !vodka || matches!(key.as_str(), "SDL_GAMECONTROLLERCONFIG" | "LARP_SDL_PATH" | "LARP_MNK" | "LARP_TRAINER" | "LARP_CONTROLS_INI" | "LARP_PROMPTS" | "LARP_ZH_OVERLAY" | "LARP_LANGUAGE") { cmd.env(key,value); }
+                if key == "LARP_MODS_DIR" && !config.paths.mods_dir.as_os_str().is_empty() { continue; }
+                if !vodka || matches!(key.as_str(), "SDL_GAMECONTROLLERCONFIG" | "LARP_SDL_PATH" | "LARP_MNK" | "LARP_TRAINER" | "LARP_CONTROLS_INI" | "LARP_PROMPTS" | "LARP_ZH_OVERLAY" | "LARP_LANGUAGE" | "LARP_MODS_DIR") { cmd.env(key,value); }
             }
             (plan.root, cmd)
         } else {

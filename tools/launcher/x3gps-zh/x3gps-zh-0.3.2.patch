@@ -1,0 +1,114 @@
+diff --git a/src/menu.cpp b/src/menu.cpp
+index 661a4d1..d4dad96 100644
+--- a/src/menu.cpp
++++ b/src/menu.cpp
+@@ -36,6 +36,20 @@ const wchar_t* const kLabels[] = {
+     L"Arrow distance",
+     L"Arrows pulse",
+ };
++const wchar_t* const kLabelsZh[] = {
++    L"预设",
++    L"允许逆行道路",
++    L"导航到标记点较优一侧",
++    L"按最短路程，而非最快",
++    L"避开高速公路",
++    L"步行时小地图缩放",
++    L"驾驶时小地图缩放",
++    L"在道路上显示路线箭头",
++    L"箭头颜色",
++    L"箭头间距",
++    L"箭头显示距离",
++    L"箭头流动效果",
++};
+ constexpr int kRows = static_cast<int>(std::size(kLabels));
+ 
+ // A preset is the three switches at once, in kToggles' order.
+@@ -49,8 +63,10 @@ constexpr Preset kPresets[] = {
+     {L"Shortest", {1, 1, 1}},
+     {L"Legal", {0, 1, 0}},
+ };
++const wchar_t* const kPresetNamesZh[] = {L"默认", L"智能", L"最短", L"合规"};
+ // The arrows' colours, in the order of arrows.inc's kArrowColours.
+ const wchar_t* const kArrowColours[] = {L"Route", L"White", L"Yellow", L"Orange", L"Red", L"Pink", L"Purple", L"Blue", L"Green", L"Race pink"};
++const wchar_t* const kArrowColoursZh[] = {L"路线", L"白色", L"黄色", L"橙色", L"红色", L"粉色", L"紫色", L"蓝色", L"绿色", L"竞速粉"};
+ constexpr int kArrowColourCount = static_cast<int>(std::size(kArrowColours));
+ // A row that is a number: its setting, default, least, most and step. Rows 9 and 10.
+ struct Number {
+@@ -59,8 +75,18 @@ struct Number {
+ };
+ constexpr Number kArrowNumbers[] = {{L"arrows_spacing", 5, 3, 10, 1}, {L"arrows_distance", 200, 50, 600, 50}};
+ const wchar_t* const kHighways[] = {L"Off", L"Bicycles, scooters", L"Always"}; // avoid_highways 0, 1, 2
++const wchar_t* const kHighwaysZh[] = {L"关闭", L"自行车、踏板摩托", L"总是"};
+ constexpr int kPresetCount = static_cast<int>(std::size(kPresets));
+ 
++// The launcher sets this only for its own game process. Running x3GPS outside
++// that launcher leaves the upstream English menu untouched.
++bool chinese_menu()
++{
++    wchar_t value[8];
++    const DWORD length = GetEnvironmentVariableW(L"GBT_X3GPS_ZH", value, static_cast<DWORD>(std::size(value)));
++    return length == 1 && value[0] == L'1';
++}
++
+ HWND g_panel = nullptr;
+ bool g_open = false;
+ int g_row = 0;
+@@ -129,21 +155,22 @@ void change(int by)
+ 
+ void value_text(int row, wchar_t* out, std::size_t size)
+ {
++    const bool zh = chinese_menu();
+     if (row == 0) {
+         const int p = preset();
+-        std::swprintf(out, size, L"‹ %ls ›", p < 0 ? L"Custom" : kPresets[p].name);
++        std::swprintf(out, size, L"‹ %ls ›", p < 0 ? (zh ? L"自定义" : L"Custom") : (zh ? kPresetNamesZh[p] : kPresets[p].name));
+     } else if (row <= 3) {
+-        std::swprintf(out, size, L"%ls", get(kToggles[row - 1], kToggleDefaults[row - 1]) ? L"ON" : L"OFF");
++        std::swprintf(out, size, L"%ls", get(kToggles[row - 1], kToggleDefaults[row - 1]) ? (zh ? L"开" : L"ON") : (zh ? L"关" : L"OFF"));
+     } else if (row == 4) {
+-        std::swprintf(out, size, L"‹ %ls ›", kHighways[highways()]);
++        std::swprintf(out, size, L"‹ %ls ›", zh ? kHighwaysZh[highways()] : kHighways[highways()]);
+     } else if (row <= 6) {
+         std::swprintf(out, size, L"‹ %d%% ›", get(kZooms[row - 5], 100));
+     } else if (row == 7) {
+-        std::swprintf(out, size, L"%ls", get(L"arrows", 1) ? L"ON" : L"OFF");
++        std::swprintf(out, size, L"%ls", get(L"arrows", 1) ? (zh ? L"开" : L"ON") : (zh ? L"关" : L"OFF"));
+     } else if (row == 8) {
+-        std::swprintf(out, size, L"‹ %ls ›", kArrowColours[arrow_colour()]);
++        std::swprintf(out, size, L"‹ %ls ›", zh ? kArrowColoursZh[arrow_colour()] : kArrowColours[arrow_colour()]);
+     } else if (row == 11) {
+-        std::swprintf(out, size, L"%ls", get(L"arrows_pulse", 1) ? L"ON" : L"OFF");
++        std::swprintf(out, size, L"%ls", get(L"arrows_pulse", 1) ? (zh ? L"开" : L"ON") : (zh ? L"关" : L"OFF"));
+     } else {
+         std::swprintf(out, size, L"‹ %d m ›", get(kArrowNumbers[row - 9].name, kArrowNumbers[row - 9].otherwise));
+     }
+@@ -224,8 +251,10 @@ void paint(HDC screen)
+     const HDC dc = CreateCompatibleDC(screen); // drawn off screen, then copied: no flicker
+     const HBITMAP bitmap = CreateCompatibleBitmap(screen, all.right, all.bottom);
+     const HGDIOBJ old_bitmap = SelectObject(dc, bitmap);
+-    const HFONT font = CreateFontW(-px(17), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+-    const HFONT title = CreateFontW(-px(22), 0, 0, 0, FW_BOLD, TRUE, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
++    const bool zh = chinese_menu();
++    const wchar_t* const face = zh ? L"Microsoft YaHei UI" : L"Segoe UI";
++    const HFONT font = CreateFontW(-px(17), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, face);
++    const HFONT title = CreateFontW(-px(22), 0, 0, 0, FW_BOLD, TRUE, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, face);
+     const HBRUSH back = CreateSolidBrush(kBack), accent = CreateSolidBrush(kAccent);
+     SetBkMode(dc, TRANSPARENT);
+ 
+@@ -254,14 +283,14 @@ void paint(HDC screen)
+         value_text(row, value, std::size(value));
+         const bool off = row == 11 ? !get(L"arrows_pulse", 1) : row == 7 ? !get(L"arrows", 1) : row == 4 ? !highways() : row >= 1 && row <= 3 && !get(kToggles[row - 1], kToggleDefaults[row - 1]);
+         SetTextColor(dc, chosen ? RGB(0, 0, 0) : kText);
+-        DrawTextW(dc, kLabels[row], -1, &r, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
++        DrawTextW(dc, zh ? kLabelsZh[row] : kLabels[row], -1, &r, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
+         SetTextColor(dc, chosen ? RGB(0, 0, 0) : off ? kDim : kAccent);
+         DrawTextW(dc, value, -1, &r, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+     }
+ 
+     wchar_t key[32], hint[96];
+     key_name(g_open_key, key, static_cast<int>(std::size(key)));
+-    std::swprintf(hint, std::size(hint), L"↑↓ move    ←→ change    %ls close", key);
++    std::swprintf(hint, std::size(hint), zh ? L"↑↓ 移动    ←→ 调整    %ls 关闭" : L"↑↓ move    ←→ change    %ls close", key);
+     RECT foot{px(18), all.bottom - px(kFooter), all.right - px(14), all.bottom};
+     SetTextColor(dc, kDim);
+     DrawTextW(dc, hint, -1, &foot, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
