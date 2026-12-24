@@ -110,16 +110,46 @@ namespace LarpZhLauncher
             }
         }
 
+        static bool Parked(string id, string root)
+        {
+            string active = ActivePath(id, root);
+            return !string.IsNullOrEmpty(active) && File.Exists(active + ".disabled");
+        }
+
+        static string ActivePath(string id, string root)
+        {
+            switch (id)
+            {
+                case "kerosene": return Path.Combine(Mods(root), "Kerosene.asi");
+                case "vise": return Path.Combine(ViseDir(root), "vise_core.dll");
+                case "modmee": return Path.Combine(ViseDir(root), "plugins", "modmee.asi");
+                case "gta6master": return Path.Combine(Gta6Dir(), "gta6master.exe");
+                case "vicehook": return Path.Combine(Mods(root), "ViceHook.dll");
+                default: return "";
+            }
+        }
+
+        static void ClearParked(string active)
+        {
+            string parked = active + ".disabled";
+            if (File.Exists(parked)) File.Delete(parked);
+        }
+
         internal static string Status(string id, string track, string root)
         {
             Definition def = Find(id);
             if (!Supports(def, track)) return "当前线路不支持";
             if (string.IsNullOrEmpty(root) || !File.Exists(Paths.RuntimeExe(root))) return "线路未安装";
-            if (!Present(id, root)) return "未安装";
             string tag = ReadTag(TagPath(id, root));
-            if (id == "vicehook" && tag.Length == 0 && File.Exists(Path.Combine(Mods(root), "Kerosene.asi")))
-                return "随 Kerosene 附带";
-            return tag.Length > 0 ? "已安装 " + tag : "已安装（版本未知）";
+            if (Present(id, root))
+            {
+                if (id == "vicehook" && tag.Length == 0 && File.Exists(Path.Combine(Mods(root), "Kerosene.asi")))
+                    return "已启用（随 Kerosene 附带）";
+                return tag.Length > 0 ? "已启用 " + tag : "已启用（版本未知）";
+            }
+            if (Parked(id, root))
+                return tag.Length > 0 ? "已停用 " + tag : "已停用（版本未知）";
+            return "未安装";
         }
 
         internal static Dictionary<string, string> Statuses(string track, string root)
@@ -127,6 +157,36 @@ namespace LarpZhLauncher
             var values = new Dictionary<string, string>();
             foreach (Definition def in All) if (Supports(def, track)) values[def.Id] = Status(def.Id, track, root);
             return values;
+        }
+
+        internal static string SetEnabled(string id, string track, string root, bool enable)
+        {
+            Definition def = Find(id);
+            if (!Supports(def, track)) throw new IOException("当前线路不支持 " + def.Name);
+            if (string.IsNullOrEmpty(root) || !File.Exists(Paths.RuntimeExe(root))) throw new IOException("请先安装所选线路");
+            string active = ActivePath(id, root);
+            string parked = active + ".disabled";
+            if (enable)
+            {
+                if (!File.Exists(parked)) throw new IOException(def.Name + " 尚未安装或已经是启用状态");
+                File.Move(parked, active);
+                return "已启用 " + def.Name + "。";
+            }
+            if (!File.Exists(active)) throw new IOException(def.Name + " 尚未安装或已经是停用状态");
+            if (id == "vicehook" && File.Exists(Path.Combine(Mods(root), "Kerosene.asi")))
+                throw new IOException("Kerosene 正在使用 ViceHook，请先停用 Kerosene。");
+            if (id == "vise" && File.Exists(Path.Combine(ViseDir(root), "plugins", "modmee.asi")))
+                throw new IOException("Modmee 需要 VISE，请先停用 Modmee。");
+            if (id == "vise" && File.Exists(Path.Combine(Mods(root), "Kerosene.asi")))
+                throw new IOException("Kerosene 可能正在使用 VISE 加载器，请先停用 Kerosene。");
+            if (id == "gta6master" && Process.GetProcessesByName("gta6master").Length > 0)
+                throw new IOException("请先关闭 GTA6Master 再停用。");
+            try { File.Move(active, parked); }
+            catch (IOException)
+            {
+                throw new IOException("无法停用 " + def.Name + "，文件正被游戏或修改器占用，请先关闭游戏。");
+            }
+            return "已停用 " + def.Name + "。";
         }
 
         static void Report(string message)
@@ -304,12 +364,14 @@ namespace LarpZhLauncher
                         string destDir = Path.GetDirectoryName(Paths.RuntimeExe(root));
                         File.Copy(loader, Path.Combine(destDir, "xinput1_4.dll"), true);
                     }
+                    ClearParked(Path.Combine(Mods(root), "Kerosene.asi"));
                     WriteTag(id, root, release.Tag);
                     return "Kerosene " + release.Tag + " 已安装到 " + track + "。按 " + def.Keys + " 打开菜单。";
                 }
                 if (id == "vise")
                 {
                     string target = ApplyVise(stage, root);
+                    ClearParked(Path.Combine(ViseDir(root), "vise_core.dll"));
                     WriteTag(id, root, release.Tag);
                     return "VISE " + release.Tag + " 已安装到 " + target + "。按 Insert / F4 打开菜单。";
                 }
@@ -319,6 +381,7 @@ namespace LarpZhLauncher
                     if (!Directory.Exists(pluginSource)) throw new IOException("Modmee 压缩包缺少 payload\\editor\\plugins");
                     string target = Path.Combine(ViseDir(root), "plugins");
                     CopyTree(pluginSource, target);
+                    ClearParked(Path.Combine(target, "modmee.asi"));
                     WriteTag(id, root, release.Tag);
                     return "Modmee Character Editor " + release.Tag + " 已安装。按 F5 打开。";
                 }
@@ -336,6 +399,7 @@ namespace LarpZhLauncher
                 string bin = Path.Combine(stage, "bin");
                 if (!Directory.Exists(bin)) throw new IOException("ViceHook 压缩包缺少 bin 目录");
                 CopyTree(bin, Mods(root));
+                ClearParked(Path.Combine(Mods(root), "ViceHook.dll"));
                 if ((track == "nvidia" || track == "amd") && !Present("vise", root))
                 {
                     string destDir = Path.GetDirectoryName(Paths.RuntimeExe(root));
@@ -385,11 +449,16 @@ namespace LarpZhLauncher
             catch { return ""; }
         }
 
-        internal static string Info(string id, string track, string root)
+        internal static object Info(string id, string track, string root)
         {
             Definition def = Find(id);
-            if (!Supports(def, track)) return def.Name + " 不支持当前线路。";
-            return Status(id, track, root) + "\n" + def.Detail + "\n上游仓库：https://github.com/" + def.Repo;
+            if (!Supports(def, track)) return new { message = def.Name + " 不支持当前线路。", enabled = false, installed = false, canToggle = false };
+            bool enabled = Present(id, root);
+            bool installed = enabled || Parked(id, root);
+            return new {
+                message = Status(id, track, root) + "\n" + def.Detail + "\n上游仓库：https://github.com/" + def.Repo,
+                enabled = enabled, installed = installed, canToggle = installed
+            };
         }
     }
 }

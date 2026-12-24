@@ -166,6 +166,9 @@ namespace LarpZhLauncher
                     return ExtraTrainers.Info(q.value, track.Id, root);
                 case "extra-trainer-install":
                     return ExtraTrainers.Install(q.value, track.Id, root, NativeDownloadProgress);
+                case "extra-trainer-toggle":
+                    if (q.key != "on" && q.key != "off") throw new IOException("无效的修改器开关");
+                    return ExtraTrainers.SetEnabled(q.value, track.Id, root, q.key == "on");
                 case "extra-trainer-autostart":
                     return ExtraTrainers.AutoStart(q.value, track.Id, root);
                 case "coop": case "coop-apply": {

@@ -1,23 +1,17 @@
-**GTA6 中文启动器 v2.31.0 · 接入 Kerosene、VISE、Modmee、GTA6Master、ViceHook**
+**GTA6 中文启动器 v2.31.1 · 为新增修改器补上启用 / 停用开关**
 
-### 修改器与车库新增
+### 本次修复
 
-在「修改器与车库」页新增 5 个官方 GitHub 修改器，按当前线路自动显示；不支持的线路不显示该卡片。已有的 Menyoo DX12、WorldSmith、车辆及模型列表修复保持不变，不重复添加。
+v2.31.0 新增的 5 个修改器管理弹窗只有「安装或更新」，没有像 Menyoo / WorldSmith 那样的开关。v2.31.1 已补上：
 
-| 修改器 | 支持的线路 | 菜单键 |
-|---|---|---|
-| Kerosene | Larp、larp-amd、More Better、VODKA、VODKA RDNA、VIctory | F4（VIctory 为 F7） |
-| VISE | 同上六条线路 | Insert / F4 |
-| Modmee Character Editor | 同上六条线路（需要 VISE，安装时自动先安装） | F5 |
-| GTA6Master-Vodka | VODKA、VODKA RDNA | Insert / Home |
-| ViceHook / ViceMenu | 同上六条线路 | F4 |
-
-- 每个新增修改器都有「管理」弹窗：显示当前线路状态、说明、官方仓库；点一次「安装或更新」从官方 GitHub release 下载对应 Windows 包并安装/更新到该线路。
-- Kerosene：按线路选官方 `-larp.zip` 或 `-victory-darner.zip`；Larp/larp-amd/VODKA/VODKA RDNA 写 xinput 加载器，More Better/VIctory 使用原生 mods 加载；若线路已有 VISE 则保留 VISE 加载器（VISE 可承载 ViceHook/Kerosene 插件）。
-- VISE：官方 Runner Bundle 9.10 的 `xinput1_4.dll`、`vise_core.dll`、ViceHook 兼容、VISE Menu、插件/Luau 脚本一起安装；默认 `vise.ini` 启用 overlay 与 Luau。
-- Modmee：安装前若 VISE 未装会先自动装 VISE，再合并官方 ZIP 的 `payload/editor/plugins`（`modmee.asi`、`modmee_core` 等）。
-- GTA6Master：独立注入器装到本机启动器训练器目录；在 VODKA/VODKA RDNA 点「开始游戏」时自动启动加载器，等游戏窗口出现后自动注入（菜单 Insert/Home）。其他线路不支持，不显示该卡片。
-- ViceHook：安装官方 windows-x64 的 ViceHook.dll、ViceMenu 和各 `.asi`；Larp/larp-amd 没有原生 mods 加载器且未装 VISE 时，额外安装官方 ViceHook loader 作为 xinput1_4.dll。
-- 每条线路用 `.gbt-*.tag` 记录已安装版本；「重新检查」显示 `已安装 vX`、`未安装` 等状态，可重复点「安装或更新」升级。
-- 安装走现有 GitHub 加速/代理和下载进度提示；下载仅来自各项目官方 GitHub Releases。
-- 本机 VODKA 已先安装 Kerosene 0.14.5-alpha，并将安装前的 VODKA mods 完整备份到 `F:\Game\GTA 6\updata\VODKA-mods-backup-before-Kerosene-20261224-220402.zip`（不随本版本自动安装其他修改器）。
+- 新增修改器安装后，管理弹窗会显示 **「停用」**；已停用则显示 **「启用」**。线路状态也改为 `已启用 vX` / `已停用 vX`，与已有修改器一致。
+- 停用实现：
+  - Kerosene：`mods\Kerosene.asi` ↔ `.disabled`
+  - VISE：`vise_core.dll` ↔ `.disabled`
+  - Modmee：`plugins\modmee.asi` ↔ `.disabled`
+  - GTA6Master：`gta6master.exe` ↔ `.disabled`（停用后开始游戏不再自动启动）
+  - ViceHook：`mods\ViceHook.dll` ↔ `.disabled`
+- 点击「安装或更新」会清掉旧的 `.disabled`，恢复为启用状态。
+- 依赖保护：Kerosene 正在使用时不能直接停用 ViceHook；Modmee 或 Kerosene 正在使用时不能直接停用 VISE（会提示先停用它们），避免把依赖加载器一起拔掉却仍显示启用。
+- 若游戏/加载器正在占用文件，停用会给出中文提示而不是静默失败。重新检查会即时显示开关后的状态。
+- 其余 v2.31.0 内容不变：Kerosene、VISE、Modmee Character Editor、GTA6Master-Vodka、ViceHook 已接入；不支持的线路不显示；Menyoo/WorldSmith 已有修改器不重复添加；本机 VODKA 的 Kerosene 和安装前备份保持原样。
