@@ -101,6 +101,7 @@ namespace LarpZhLauncher
                         File.Exists(loader + ".disabled") ? ("已停用 " + tag).TrimEnd() : "未安装";
                     status["trainer"] = File.Exists(Path.Combine(mods,"worldsmith.dll")) ? ("已安装 " + ReadTrainerTag(root)).TrimEnd() :
                         Menyoo.WorldSmithParked(mods) ? "已暂停" : "未安装";
+                    foreach (var extra in ExtraTrainers.Statuses(track.Id, root)) status[extra.Key] = extra.Value;
                 }
                 return status;
             }

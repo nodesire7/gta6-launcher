@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -162,6 +162,12 @@ namespace LarpZhLauncher
             }
             if (!Paths.IsLarpRoot(root)) throw new IOException("请先安装所选线路。");
             switch (q.op) {
+                case "extra-trainer-info":
+                    return ExtraTrainers.Info(q.value, track.Id, root);
+                case "extra-trainer-install":
+                    return ExtraTrainers.Install(q.value, track.Id, root, NativeDownloadProgress);
+                case "extra-trainer-autostart":
+                    return ExtraTrainers.AutoStart(q.value, track.Id, root);
                 case "coop": case "coop-apply": {
                     string mods = Path.Combine(root, "mods");
                     bool external = GarageAddon.ExternalLoader(root) != null;
