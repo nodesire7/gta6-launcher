@@ -1,0 +1,691 @@
+/* upstream Vodka Continued 1.0.2 — evening bay + pill header + new home */
+/* Shared shell. Every colour follows the theme tokens, so Palette Studio still applies.
+ * The header is the upper end of the evening sky on Play. Every control is a pill. */
+:root {
+  --tx: var(--fg);
+  --mu: var(--fg-muted);
+  --ac: var(--accent);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --slab: linear-gradient(90deg, var(--accent), var(--glow));
+  --head: 72px;
+  --bar: 66px;
+  --sky: linear-gradient(var(--sky-top), var(--sky-mid) 32%, var(--sky-low) 60%, var(--sky-end) 76%, var(--sea) 76.1%);
+  --panel: var(--bg-elevated);
+  --page: var(--bg);
+  --outline: inset 0 0 0 1px var(--border);
+  --inset: clamp(16px, 3.4vw, 60px);
+  --side: clamp(252px, 28vw, 340px);
+  --wide: 1460px;
+  /* Use only against the full window width, so every bar and page share one edge. */
+  --gutter: max(var(--inset), calc((100% - var(--wide)) / 2));
+}
+#app [hidden] {
+  display: none !important;
+}
+.app-frame {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--bg);
+}
+.app-frame .titlebar {
+  position: absolute;
+  inset: 0 0 auto auto;
+  width: auto;
+  height: 40px;
+  background: none;
+  z-index: 4;
+}
+:where(.top, .tabs, .picker, .looks, .fit-meter, .key-hints, #breadcrumb) button:where(:not(.btn, .seg-btn, .theme-chip)) {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: inherit;
+  padding: 0;
+  text-align: start;
+}
+.app-frame :focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+
+/* ----------------------------------------------------------------- scene */
+.scene {
+  position: absolute;
+  /* The header covers the first part, so both show one sky. */
+  inset: calc(-1 * var(--head)) 0 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--sky);
+}
+.scene svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.sun { fill: var(--sun); }
+.cloud { fill: var(--cloud); opacity: 0.5; }
+.town { fill: var(--town); }
+.lit { fill: var(--lit); }
+.sea-far { stop-color: var(--sea); }
+.sea-near { stop-color: var(--night); }
+.glint { fill: var(--lit); opacity: 0.8; }
+.near { fill: var(--night); }
+.nearer { fill: var(--nearer); }
+.scene::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  /* Keep the heading readable over the sunlit water. */
+  height: 210px;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--night) 72%, transparent));
+}
+
+/* ---------------------------------------------------------------- header */
+.top,
+.tabs {
+  flex: none;
+  padding-inline: var(--gutter);
+}
+.top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: var(--head);
+  padding-top: 10px;
+  /* The window buttons sit in this row, on the right in every language. */
+  padding-inline: 0;
+  padding-right: 150px;
+  padding-left: 26px;
+  color: var(--day);
+  background: var(--sky) 0 0 / 100% calc(var(--sky-height, 420px) + var(--head)) no-repeat;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex-shrink: 0;
+  direction: ltr;
+}
+.brand .brand-mark {
+  display: block;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  pointer-events: none;
+  user-select: none;
+}
+.brand b {
+  font: 800 19px/1 var(--font-display);
+  white-space: nowrap;
+}
+.nav {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+}
+.top .nav {
+  min-width: 0;
+  max-width: 100%;
+  height: 48px;
+  margin-inline: auto;
+  padding: 4px;
+  border-radius: 24px;
+  background: var(--night);
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.slab {
+  position: absolute;
+  inset-block: 4px;
+  left: 0;
+  width: var(--w, 0);
+  transform: translateX(var(--x, 0));
+  border-radius: 20px;
+  background: var(--day);
+  transition:
+    transform 0.3s var(--ease),
+    width 0.3s var(--ease);
+  pointer-events: none;
+}
+.slab:not(.placed),
+.ul:not(.placed) {
+  transition: none;
+}
+.app-frame .nv {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 17px;
+  border-radius: 20px;
+  font: 600 16px/1 var(--font-sans);
+  color: var(--day);
+  transition: color 0.15s;
+}
+.nv:not([aria-selected='true']):hover {
+  background: color-mix(in srgb, var(--day) 14%, transparent);
+}
+.app-frame .nv[aria-selected='true'] {
+  color: var(--night);
+}
+.badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 19px;
+  height: 19px;
+  margin-inline-start: 7px;
+  padding-inline: 5px;
+  border-radius: 18px;
+  background: var(--warn);
+  color: var(--bg);
+  font: 700 12px/1 var(--font-sans);
+}
+.app-frame .hub-link {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 15px;
+  border-radius: 20px;
+  background: var(--night);
+  color: var(--day);
+  font: 600 15px/1 var(--font-sans);
+  white-space: nowrap;
+}
+.hub-link:hover {
+  background: var(--nearer);
+}
+.hub-link svg {
+  width: 14px;
+  height: 14px;
+}
+.top :focus-visible,
+.titlebar :focus-visible {
+  outline-color: var(--day);
+}
+.app-frame .win-btn {
+  width: 46px;
+  color: var(--day);
+}
+.app-frame .win-btn:not(.close):hover {
+  background: color-mix(in srgb, var(--night) 45%, transparent);
+  color: var(--day);
+}
+.top.compact-links {
+  gap: 8px;
+  padding-left: 18px;
+}
+.top.compact-links .nv {
+  font-size: 15px;
+  padding-inline: 11px;
+}
+.top.compact-links .brand b {
+  font-size: 17px;
+}
+.top.icon-links :is(.brand b, .hub-link span) {
+  display: none;
+}
+.top.icon-links .hub-link {
+  width: 40px;
+  padding: 0;
+  justify-content: center;
+}
+#canvas .page-title {
+  padding: 34px var(--gutter) 14px;
+  font: 800 38px/1 var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+
+/* ---------------------------------------------------------------- footer */
+.actionbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  height: var(--bar);
+  min-height: var(--bar);
+  padding-inline: var(--gutter);
+  gap: 20px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+.actionbar .foot-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  height: auto;
+  margin: 0;
+  padding: 4px 0;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  border-radius: 4px;
+}
+.foot-status > * {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The version keeps its old place, bottom left on every page. It also checks for updates. */
+#canvas .rail-update-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  flex: none;
+  width: auto;
+  height: 46px;
+  min-height: 0;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 23px;
+  background: var(--surface);
+  color: var(--fg-muted);
+  font: 500 13px/1.35 var(--font-sans);
+  white-space: nowrap;
+}
+#canvas .rail-update-btn:hover:enabled {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+#canvas .rail-update-ver {
+  color: var(--fg);
+  font: 700 14px/1.35 var(--font-sans);
+}
+#canvas .rail-update-btn.has-update {
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 700;
+}
+#canvas .has-update .rail-update-ver {
+  color: inherit;
+  font-weight: 600;
+}
+#rail-status-text {
+  color: var(--fg);
+  font: 700 16px/1.3 var(--font-sans);
+}
+#rail-status-detail {
+  color: var(--fg-muted);
+  font: 500 14px/1.4 var(--font-sans);
+}
+#rail-status-detail:empty {
+  display: none;
+}
+.key-hints,
+.key-hints > * {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.key-hints {
+  flex: none;
+  gap: 15px;
+  color: var(--fg-muted);
+  font-size: 14px;
+}
+.key-hints button {
+  font: inherit;
+}
+.key-hints:empty {
+  display: none;
+}
+.app-frame kbd {
+  display: inline-block;
+  min-width: 22px;
+  margin-inline-end: 3px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--fg);
+  font: 600 12px/20px var(--font-sans);
+  text-align: center;
+}
+.key-hints kbd:last-of-type {
+  margin-inline-end: 6px;
+}
+#canvas .launch-group {
+  flex: none;
+  gap: 3px;
+  margin-inline-start: 0;
+}
+:is(#topbar-launch, #home-launch),
+:is(#launch-more, #home-more) {
+  height: 46px;
+  min-height: 0;
+  border: 0;
+  border-radius: 23px;
+  background: var(--slab);
+  color: var(--accent-fg);
+}
+:is(#topbar-launch, #home-launch) {
+  width: auto;
+  min-width: 176px;
+  padding: 0 20px;
+  gap: 11px;
+  font: 800 20px/1 var(--font-display);
+}
+:is(#topbar-launch, #home-launch) svg {
+  width: 22px;
+  height: 22px;
+}
+:is(#topbar-launch, #home-launch):has(+ .btn:not([hidden])) {
+  border-start-end-radius: 6px;
+  border-end-end-radius: 6px;
+}
+:is(#launch-more, #home-more) {
+  width: 44px;
+  border-start-start-radius: 6px;
+  border-end-start-radius: 6px;
+}
+:is(#launch-more, #home-more) svg {
+  transform: rotate(180deg);
+}
+:is(#topbar-launch, #home-launch):disabled,
+:is(#launch-more, #home-more):disabled {
+  background: var(--surface);
+  color: var(--fg-muted);
+}
+:is(#topbar-launch, #home-launch).is-running {
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: none;
+}
+:is(#topbar-launch, #home-launch).is-running:hover {
+  background: var(--surface-hover);
+  box-shadow: none;
+}
+.action-menu {
+  width: min(264px, 92vw);
+  border: 0;
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow:
+    0 0 0 1px var(--border-strong),
+    0 14px 34px rgb(0 0 0 / 38%);
+}
+.action-menu button {
+  padding: 9px 12px;
+  font-size: 15px;
+}
+.action-menu button:hover:enabled,
+.action-menu button:focus-visible {
+  background: var(--surface);
+}
+.action-menu svg {
+  color: var(--fg-muted);
+}
+#canvas .shader-progress {
+  flex: 0 1 220px;
+}
+#canvas .shader-progress > div:first-child {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+:is(#shader-pct, .shader-pct) {
+  font: 700 15px var(--font-sans);
+}
+
+.spoken-value,
+#row-theme .theme-chip-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+:dir(rtl) .badge {
+  inset-inline: auto 0;
+}
+
+
+/* ------------------------------------------------------------------ Play */
+[data-home='false'] .home,
+[data-home='true'] #page-Play > .page-title {
+  display: none;
+}
+[data-home='true'] #pane-Play {
+  padding: 0;
+}
+[data-home='false'] #pane-Play {
+  max-width: 900px;
+  padding-top: 12px;
+}
+.home {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+/* The view fills the window down to the facts. Heading and Play button lie on it. */
+.home-view {
+  flex: 1;
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-content: end;
+  align-items: end;
+  gap: 0 20px;
+  padding: 24px var(--gutter) 0;
+  color: var(--day);
+}
+.home-status {
+  display: block;
+  margin-bottom: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.home-status > * {
+  display: block;
+}
+#home-title {
+  font: 800 clamp(34px, 5.4vw, 58px)/1.06 var(--font-display);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+#home-detail {
+  margin-top: 6px;
+  font: 500 18px/1.4 var(--font-sans);
+}
+#home-detail:empty {
+  display: none;
+}
+.home-after {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 50px;
+  font: 600 15px/1.3 var(--font-sans);
+}
+.home-after input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+#canvas .home .shader-progress {
+  grid-column: 1 / -1;
+  max-width: none;
+  margin: -8px 0 22px;
+  color: inherit;
+}
+#canvas .home .launch-group {
+  grid-column: 3;
+  gap: 0;
+  margin-bottom: 26px;
+  border-radius: 34px;
+  background: var(--day);
+  color: var(--night);
+}
+#canvas .home :is(#home-launch, #home-more) {
+  height: 68px;
+  border-radius: 34px;
+  background: none;
+  color: inherit;
+}
+#canvas .home :is(#home-launch, #home-more):hover:enabled {
+  background: color-mix(in srgb, var(--night) 10%, transparent);
+  filter: none;
+}
+#canvas .home #home-launch {
+  min-width: 158px;
+  padding: 0 28px;
+  font-size: 24px;
+}
+#canvas .home #home-launch:not(:has(+ #home-more[hidden])) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+#canvas .home #home-more {
+  width: 58px;
+  border-inline-start: 2px solid color-mix(in srgb, var(--night) 18%, transparent);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.home-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px 28px;
+  margin: 0;
+  padding: 20px var(--gutter) 14px;
+}
+.home-facts dt {
+  color: var(--fg-muted);
+  font: 500 14px/1.4 var(--font-sans);
+}
+.home-facts dd {
+  margin: 2px 0 0;
+  font: 600 17px/1.35 var(--font-sans);
+}
+.home-facts :is(.tight, .over) dd {
+  color: var(--warn);
+}
+.home-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 0 var(--gutter) 12px;
+}
+#canvas .home .rail-update-btn {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  margin-inline-start: -14px;
+  padding: 0 14px;
+  background: none;
+}
+#canvas .home .rail-update-btn.has-update {
+  margin-inline-start: 0;
+  background: var(--slab);
+}
+#page-Play > .shader-drawer {
+  margin: 0 var(--gutter) 18px;
+}
+.home-hint {
+  color: var(--fg-muted);
+  font: 500 14px/1.4 var(--font-sans);
+}
+
+
+
+/* ============================================================================
+ * GTA6 中文启动器 · upstream Vodka Continued 1.0.2 visual sync
+ * ----------------------------------------------------------------------------
+ * The upstream evening-bay, pill header and rounded launch controls, extended
+ * to all supported tracks. Track-specific colours and states still come from
+ * our own state model, not from a single-engine assumption.
+ * ========================================================================== */
+@font-face {
+  font-family: Outfit;
+  src: url(./fonts/outfit.ttf) format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+:root {
+  --font-sans: Outfit, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: Outfit, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --r: 14px;
+  --r-in: 10px;
+  --radius-xs: var(--r-in);
+  --radius-sm: var(--r);
+  --radius-md: 18px;
+}
+:root[lang="zh-CN"], :root[lang="zh-TW"] {
+  --font-sans: Outfit, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft JhengHei UI", system-ui, sans-serif;
+  --font-display: Outfit, "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "Microsoft JhengHei UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, "Microsoft YaHei UI", monospace;
+}
+:root[lang="ja"], :root[lang="ko"], :root[lang="ru"], :root[lang="ar"], :root[lang="vi"] {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+}
+/* Our two support links use the same pill as upstream's single hub link. */
+.top .rail-links { flex-shrink: 0; gap: 8px; }
+.top .rail-link {
+  flex: none; display: inline-flex; align-items: center; gap: 7px;
+  height: 40px; min-height: 0; padding: 0 15px;
+  transform: none; border-radius: 20px; background: var(--night); color: var(--day);
+  box-shadow: none; font: 600 15px/1 var(--font-sans);
+}
+.top .rail-link > * { transform: none; }
+.top .rail-link:hover { transform: none; background: var(--nearer); }
+.top .rail-link .rail-link-text { display: flex; flex-direction: column; gap: 0; }
+.top .rail-link .rail-link-text strong { font: 700 12px/1.1 var(--font-sans); text-transform: none; }
+.top .rail-link .rail-link-text small { font: 500 10px/1.1 var(--font-sans); opacity: .75; }
+.top .rail-link .rail-link-icon svg { width: 15px; height: 15px; }
+.top .rail-link .gbt-code { width: 26px; height: 26px; border-radius: 6px; }
+.top.compact-links { gap: 8px; padding-left: 18px; }
+.top.compact-links .nv { font-size: 15px; padding-inline: 11px; }
+.top.compact-links .brand b { font-size: 17px; }
+.top.compact-links .rail-link { padding-inline: 10px; gap: 4px; }
+.top.compact-links .rail-link-text strong { font-size: 11px; }
+.top.support-icons .rail-link:not(.website) .rail-link-text { display: none; }
+.top.support-icons .rail-link:not(.website) { width: 40px; padding: 0; justify-content: center; }
+.top.icon-links .rail-link-text { display: none; }
+.top.icon-links .rail-link { width: 40px; padding: 0; justify-content: center; }
+.top.tight-nav .brand b { display: none; }
+.top.tight-nav .nv { font-size: 14px; padding-inline: 8px; }
+
+/* Home is the only page with the full bay. Other pages keep a compact sky header. */
+[data-active-tab="Home"] .actionbar { display: none; }
+#canvas[data-screen="Home"] { overflow: auto; }
+#canvas[data-screen="Home"] .canvas-inner {
+  display: flex; flex-direction: column; width: 100%; max-width: none;
+  min-height: 100%; height: auto; padding: 0; gap: 0;
+}
+#canvas[data-screen="Home"] #pane { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#canvas[data-screen="Home"] .notice, #canvas[data-screen="Home"] .callout { margin: 10px var(--gutter); }
+#canvas[data-screen="Home"] .home { min-height: 0; }
+#canvas[data-screen="Home"] .home-facts { flex: none; }
+#canvas[data-screen="Home"] .home-view { min-height: 330px; }
+#canvas[data-screen="Home"] .home-foot { flex: none; }
+
+/* Other pages: the same big page heading and breathing room as the new shell. */
+#canvas .page-head h1 { font: 800 38px/1.06 var(--font-display); letter-spacing: -0.01em; }
+#canvas .page-head { padding-top: 18px; }
+#canvas .canvas-inner { padding-top: 20px; }
+
+@media (max-width: 1000px) {
+  .top.support-icons .rail-link:not(.website) .rail-link-text,
+  .top.icon-links .rail-link-text,
+  .top.compact-links .rail-link-text small { display: none; }
+}
