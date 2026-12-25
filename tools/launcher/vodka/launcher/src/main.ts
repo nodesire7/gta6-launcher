@@ -4929,6 +4929,58 @@ function applyTokenColorChange(tokenKey: string, hexValue: string, fromCoreAccen
  * Main View Renderer
  * ============================================================================ */
 
+const LONG_PAGES: Tab[] = ['Home', 'Settings', 'Saves', 'Mods', 'Setup']
+let longScrollTarget: Tab | null = null
+let longSpyBusy = false
+
+function longPageTop(page: HTMLElement, canvas: HTMLElement): number {
+  return page.getBoundingClientRect().top - canvas.getBoundingClientRect().top + canvas.scrollTop
+}
+
+/** Mirrors upstream long-page.ts: the last page that starts above 40% of the viewport is current. */
+function longPageFromScroll(canvas: HTMLElement): Tab | null {
+  const pages = Array.from(canvas.querySelectorAll<HTMLElement>('#pane > .gbt-long-page'))
+  if (!pages.length) return null
+  const line = canvas.getBoundingClientRect().top + canvas.clientHeight * 0.4
+  let current = pages[0].dataset.page as Tab
+  for (const page of pages) if (page.getBoundingClientRect().top <= line) current = page.dataset.page as Tab
+  return current
+}
+
+function onLongScroll(): void {
+  const canvas = el('canvas')
+  if (!canvas || longSpyBusy || !LONG_PAGES.includes(tab)) return
+  const current = longPageFromScroll(canvas)
+  if (!current || current === tab) return
+  // Crossing into a new page refreshes that page's data and its top-level controls.
+  tab = current
+  longSpyBusy = true
+  renderPane()
+  requestAnimationFrame(() => { longSpyBusy = false })
+}
+
+/** Port of Vodka Continued 1.0.2's main GUI rule: all main sections live in one scroll area. */
+function renderLongPages(pane: HTMLElement): void {
+  const canvas = el('canvas')
+  const keep = canvas?.scrollTop ?? 0
+  const actual = tab
+  const bodies = new Map<Tab, string>()
+  for (const name of LONG_PAGES) {
+    tab = name
+    if (name === 'Home') bodies.set(name, renderHome())
+    else if (name === 'Settings') bodies.set(name, renderSettings())
+    else if (name === 'Saves') bodies.set(name, renderSaves())
+    else if (name === 'Mods') bodies.set(name, meritCard() + renderExtraMods() + (vodkaAtLeast('v0.7.0')
+      ? renderMods(mods, config.paths.modsDir, config.launch.disableNativeMods, modsLocked())
+      : '<section class="card"><p class="setting-desc">管理其他原生模组、VISE 插件与脚本需要 VODKA v0.7.0 或更高版本。</p><button class="btn sm" data-tab="Play">前往开始游戏</button></section>'))
+    else bodies.set(name, renderSetup() + toolCard('线路维护', [['heap','NVIDIA 着色器堆'],['defender','Defender 缓存白名单'],['relocate','重新定位兼容层'],['auto-path','恢复自动识别']]) + toolCard('中文启动器', [['docs','中文说明'],['about','关于与二维码']]))
+  }
+  tab = actual
+  pane.innerHTML = LONG_PAGES.map(name => `<section class="page gbt-long-page" id="page-${name}" data-page="${name}" role="tabpanel" aria-label="${esc(t(name))}">${bodies.get(name)}</section>`).join('')
+  drawSettingsTabContent()
+  if (canvas) canvas.scrollTop = keep
+}
+
 function renderPane(): void {
   const canvas = el('canvas')
   const pane = el('pane')
@@ -4937,44 +4989,30 @@ function renderPane(): void {
   canvas.classList.toggle('is-console', tab === 'Console')
   canvas.classList.toggle('is-multiplayer', tab === 'Multiplayer')
   if (tab === 'Benchmark' && !vodkaAtLeast('v0.9.0')) tab = 'Setup'
+  const long = LONG_PAGES.includes(tab)
+  canvas.dataset.pages = long ? 'long' : 'single'
   canvas.dataset.screen = tab === 'Console' ? 'Logs' : primaryTab() === 'Setup' && tab !== 'Benchmark' ? 'System' : tab
   canvas.dataset.sub = tab === 'Setup' ? 'Health' : tab
   sectionTabs()
   closeDropdown(pane)
   pane.setAttribute('aria-labelledby', 'tab-' + primaryTab())
 
-  switch (tab) {
-    case 'Home':
-      pane.innerHTML = renderHome()
-      break
+  if (long) {
+    renderLongPages(pane)
+  } else switch (tab) {
     case 'Play':
       pane.innerHTML = renderPlay()
       void refreshVodkaZhStatus()
       if (trackState.track === 'victory') pane.querySelector('[aria-label="Quick graphics settings"]')?.remove()
       break
-    case 'Setup':
-      pane.innerHTML = renderSetup() + toolCard('线路维护', [['heap','NVIDIA 着色器堆'],['defender','Defender 缓存白名单'],['relocate','重新定位兼容层'],['auto-path','恢复自动识别']]) + toolCard('中文启动器', [['docs','中文说明'],['about','关于与二维码']])
-      break
-    case 'Saves':
-      pane.innerHTML = renderSaves()
-      break
     case 'Benchmark':
       pane.innerHTML = benchmarkPage.render()
       benchmarkPage.mounted()
-      break
-    case 'Settings':
-      pane.innerHTML = renderSettings()
-      drawSettingsTabContent()
       break
     case 'Runtimes':
       pane.innerHTML = renderRuntimes()
       wireComponentMenus()
       drawRuntimeProgress()
-      break
-    case 'Mods':
-      pane.innerHTML = meritCard() + renderExtraMods() + (vodkaAtLeast('v0.7.0')
-        ? renderMods(mods, config.paths.modsDir, config.launch.disableNativeMods, modsLocked())
-        : '<section class="card"><p class="setting-desc">管理其他原生模组、VISE 插件与脚本需要 VODKA v0.7.0 或更高版本。</p><button class="btn sm" data-tab="Play">前往开始游戏</button></section>')
       break
     case 'Trainers':
       pane.innerHTML = renderTrainers()
@@ -4992,6 +5030,29 @@ function renderPane(): void {
   syncDropdowns(pane)
   updateChrome()
   positionMarks()
+  if (long) {
+    if (longScrollTarget) {
+      const target = document.getElementById('page-' + longScrollTarget)
+      longScrollTarget = null
+      if (target) canvas.scrollTop = longPageTop(target, canvas)
+    }
+    if (!longDataLoaded) {
+      longDataLoaded = true
+      void refreshLongPageData()
+    }
+  }
+}
+
+let longDataPending = false
+let longDataLoaded = false
+/** Load each long-page section's data without needing its tab to be selected. */
+async function refreshLongPageData(): Promise<void> {
+  if (longDataPending) return
+  longDataPending = true
+  try {
+    await Promise.allSettled([refreshSettings(), refreshSaveSources(), refreshMods(), refreshTrainers()])
+  } finally { longDataPending = false }
+  if (LONG_PAGES.includes(tab)) renderPane()
 }
 
 function wireConsoleScroll(): void {
@@ -5881,10 +5942,12 @@ function selectTab(next: Tab, focus = false): void {
     if (tab === 'Multiplayer') lobby.unmount()
     if (next === 'Mods') { mods = undefined; meritStatus = undefined; meritError = '' }
     tab = next
+    const targetLong = LONG_PAGES.includes(next)
+    if (targetLong) longScrollTarget = next
     if (notice && !notice.error) setNotice()
     renderPane()
     const canvas = el('canvas')
-    if (canvas) canvas.scrollTop = 0
+    if (canvas && !targetLong) canvas.scrollTop = 0
     if (tab === 'Settings' || tab === 'Play') void refreshSettings()
     if (tab === 'Play' || tab === 'Settings' || tab === 'Setup') void syncTrackState()
     if (tab === 'Runtimes' && !runtimeBusy) void refreshRuntimes()
@@ -7209,6 +7272,7 @@ function mountShell(): void {
       </div>
     </aside>`
 
+  el('canvas')?.addEventListener('scroll', onLongScroll, { passive: true })
   window.addEventListener('resize', fitShell)
   void document.fonts.ready.then(fitShell)
   new ResizeObserver(fitShell).observe(app.querySelector('.top')!)

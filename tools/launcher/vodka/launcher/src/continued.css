@@ -667,17 +667,17 @@
 
 /* Home is the only page with the full bay. Other pages keep a compact sky header. */
 [data-active-tab="Home"] .actionbar { display: none; }
-#canvas[data-screen="Home"] { overflow: auto; }
-#canvas[data-screen="Home"] .canvas-inner {
+#canvas[data-pages="long"] { overflow: auto; }
+#canvas[data-pages="long"] .canvas-inner {
   display: flex; flex-direction: column; width: 100%; max-width: none;
   min-height: 100%; height: auto; padding: 0; gap: 0;
 }
-#canvas[data-screen="Home"] #pane { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-#canvas[data-screen="Home"] .notice, #canvas[data-screen="Home"] .callout { margin: 10px var(--gutter); }
-#canvas[data-screen="Home"] .home { min-height: 0; }
-#canvas[data-screen="Home"] .home-facts { flex: none; }
-#canvas[data-screen="Home"] .home-view { min-height: 330px; }
-#canvas[data-screen="Home"] .home-foot { flex: none; }
+#canvas[data-pages="long"] #pane { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#canvas[data-pages="long"] .notice, #canvas[data-pages="long"] .callout { margin: 10px var(--gutter); }
+#canvas[data-pages="long"] .home { min-height: 0; }
+#canvas[data-pages="long"] .home-facts { flex: none; }
+#canvas[data-pages="long"] .home-view { min-height: 330px; }
+#canvas[data-pages="long"] .home-foot { flex: none; }
 
 /* Other pages: the same big page heading and breathing room as the new shell. */
 #canvas .page-head h1 { font: 800 38px/1.06 var(--font-display); letter-spacing: -0.01em; }
@@ -689,3 +689,25 @@
   .top.icon-links .rail-link-text,
   .top.compact-links .rail-link-text small { display: none; }
 }
+
+/* --------------------------------------------------------------------------
+ * Vodka Continued 1.0.2 long-page behaviour (ported from long-page.ts).
+ * Home, Settings, Saves, Mods and System are one scroll area. The CSS below
+ * removes the old per-tab scrolling boxes so the window owns the scrollbar.
+ * -------------------------------------------------------------------------- */
+#canvas[data-pages="long"] { overflow: auto; overflow-anchor: none; scroll-padding-block: 72px calc(var(--bar) + 16px); }
+#canvas[data-pages="long"] .canvas-inner { height: auto; min-height: 100%; }
+#canvas[data-pages="long"] .gbt-long-page { display: block; flex: none; min-height: 0; padding: 0; }
+#canvas[data-pages="long"] #page-Home { display: flex; flex-direction: column; min-height: calc(100vh - var(--head)); }
+#canvas[data-pages="long"] #page-Home > .home { flex: 1; width: 100%; }
+#canvas[data-pages="long"] .gbt-long-page:last-child { padding-bottom: 24px; }
+#canvas[data-pages="long"] .gbt-long-page .settings-shell { height: auto; min-height: 0; display: block; }
+#canvas[data-pages="long"] .gbt-long-page .settings-scroll { overflow: visible; min-height: 0; height: auto; flex: none; }
+#canvas[data-pages="long"] .gbt-long-page .tabs { position: sticky; top: 0; z-index: 3; background: var(--bg); }
+#canvas[data-pages="long"] .gbt-long-page .page-head { padding-top: 22px; }
+#canvas[data-pages="long"] .gbt-long-page:not(#page-Home) { padding-inline: var(--gutter); }
+#canvas[data-pages="long"] .gbt-long-page:not(#page-Home) > .settings-shell,
+#canvas[data-pages="long"] .gbt-long-page:not(#page-Home) > .page-head { margin-inline: 0; }
+#canvas[data-pages="long"] .gbt-long-page:not(#page-Home) .tabs { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); }
+#canvas[data-pages="long"] .gbt-long-page #hero-telemetry { display: none; }
+#canvas[data-pages="long"] .gbt-long-page + .gbt-long-page { border-top: 1px solid var(--border); }
