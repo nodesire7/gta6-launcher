@@ -127,7 +127,7 @@ namespace LarpZhLauncher
             }
             if (action == "sync-components")
             {
-                if (!Tracks.All.Any(t => t.Id == arg && t.Id != "trainer" && t.Id != "vodka" && t.Id != VodkaRdnaRuntime.Id)) throw new ArgumentException("未知线路");
+                if (!Tracks.All.Any(t => t.Id == arg && t.Id != "trainer" && t.Id != "vodka" && t.Id != VodkaRdnaRuntime.Id && t.Id != VodkaContinuedRuntime.Id)) throw new ArgumentException("未知线路");
                 var root = TrackRoot(Tracks.ById(arg));
                 if (Paths.IsLarpRoot(root)) foreach (bool ditto in new[] { false, true }) try { FrameComponents.Sync(root,ditto); } catch { }
                 return null;

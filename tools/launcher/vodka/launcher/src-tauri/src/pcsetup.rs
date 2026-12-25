@@ -710,7 +710,7 @@ fn check_shader_replace(config: &Config, root: &Path) -> Check {
             // 0.9.1 and 0.9.2 ship the same 184-file pack. Without this arm a
             // stale check result could keep showing the v0.9.0 omissions after
             // an update; verify the actual current manifest instead.
-            Some("0.9.1") | Some("0.9.2") => RELEASE_SHADERS_V092,
+            Some("0.9.1") | Some("0.9.2") | Some("1.0.2") => RELEASE_SHADERS_V092,
             _ => &[],
         };
         let missing: Vec<_> = names.iter().copied().filter(|name| !dir.join(name).is_file()).collect();

@@ -106,6 +106,12 @@ namespace LarpZhLauncher
                         }
                         // The old 1.x runtime stays usable. Delusion 2 requires its own setup.
                         if (track.Id == "lowvram") return "";
+                        if (track.Id == VodkaContinuedRuntime.Id) {
+                            var continued = VodkaContinuedRuntime.LatestStable(20000);
+                            if (isInstalled && HasTag(track, continued.Tag)) return "";
+                            if (!manual && SeenTag(track.Repo) == continued.Tag) return "";
+                            return new { tag=continued.Tag, stamp=continued.Tag, title=continued.Title, notes=continued.Notes, installed=isInstalled, currentVersion };
+                        }
                         var route = Updater.RouteFor(track.Repo);
                         if (route == null) throw new IOException("无法连接更新源");
                         var release = Updater.Newest(Updater.FetchReleases(track.Repo, route, 15000));

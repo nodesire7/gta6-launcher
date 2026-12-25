@@ -420,7 +420,7 @@ impl GameSession {
     }
 }
 
-fn gbt_track(track: &str) -> bool { matches!(track, "vodka" | "vodka-rdna" | "nvidia" | "amd" | "lowvram" | "morebetter" | "victory") }
+fn gbt_track(track: &str) -> bool { matches!(track, "vodka" | "vodka-rdna" | "vodka-continued" | "nvidia" | "amd" | "lowvram" | "morebetter" | "victory") }
 
 fn verify_online_component(track: &str, game: &Path) -> Result<OnlineComponent> {
     ensure!(gbt_track(track), "请选择有效的运行线路");
@@ -476,8 +476,8 @@ async fn start_process(app: AppHandle, state: State<'_, Launcher>, config: Confi
             ensure!(source.room()?["id"].as_str() == Some(id.as_str()), "准备启动期间与房主的连接已中断，请重新加入房间");
         }
         let game = config.paths.game_dir.clone();
-        state.runner.start(app, &state.base, config, kind, changes, prepared, track == "vodka", game_session, &track)?;
-        if kind == process::Kind::Play && track != "vodka" && track != "vodka-rdna" && track != "victory" {
+        state.runner.start(app, &state.base, config, kind, changes, prepared, track == "vodka" || track == "vodka-continued", game_session, &track)?;
+        if kind == process::Kind::Play && track != "vodka" && track != "vodka-rdna" && track != "vodka-continued" && track != "victory" {
             std::thread::spawn(move || { let _ = gbt::call("sync-components", &track, &game, ""); });
         }
         Ok(())
