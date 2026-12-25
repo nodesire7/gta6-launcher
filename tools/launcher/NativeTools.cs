@@ -71,6 +71,10 @@ namespace LarpZhLauncher
                     if (track.Id != "vodka" || !VodkaRuntime.Installed(root)) throw new IOException("请先安装 VODKA 主线。");
                     VodkaZh.Require(root, NativeDownloadProgress);
                     return "已恢复游戏内中文，未翻译的新词条保留英文。";
+                case "vodka-continued-zh-repair":
+                    if (track.Id != VodkaContinuedRuntime.Id || !VodkaContinuedRuntime.Installed(root)) throw new IOException("请先安装 Vodka Continued 线路。");
+                    VodkaContinuedZh.Require(root, NativeDownloadProgress);
+                    return "已恢复 Vodka Continued 游戏内中文，未翻译的新词条保留英文。";
                 case "install-vodka-original":
                 case "install-vodka":
                     if (track.Id != "vodka" || string.IsNullOrEmpty(q.value)) throw new IOException("请选择 VODKA 发行版本");

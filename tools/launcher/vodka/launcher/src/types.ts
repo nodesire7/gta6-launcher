@@ -12,7 +12,7 @@ export type Language =
   | 'pl'
   | 'tr'
   | 'ko'
-export type Tab = 'Saves' | 'Benchmark' | 'Play' | 'Setup' | 'Settings' | 'Runtimes' | 'Mods' | 'Trainers' | 'Multiplayer' | 'Console'
+export type Tab = 'Home' | 'Saves' | 'Benchmark' | 'Play' | 'Setup' | 'Settings' | 'Runtimes' | 'Mods' | 'Trainers' | 'Multiplayer' | 'Console'
 export type ProcessKind = 'play' | 'shaders' | 'profile'
 export type SettingsTab = 'display' | 'controls' | 'launcher' | 'graphics' | 'upscaling' | 'keybinds' | 'game' | 'advanced'
 export type SprintMode = 'click' | 'hold' | 'tap' | 'holda'

@@ -2854,3 +2854,111 @@ This system does not report controllers to the launcher. Change buttons in the g
 The controller could not be read. Change buttons in the game menu instead.	无法读取手柄。请在游戏菜单中更改按键。
 Aircraft bumper yaw (Controls) puts yaw on L1/R1, fire on Cross and the weapon wheel on Square.	肩键控制飞行器偏航（操作设置）会把偏航放在 L1/R1，开火放在 × 键，武器轮盘放在 □ 键。
 Controller's own	手柄自身颜色
+shader-replace uses 9-bit tiles (build {}). The selected vodka-continued.exe is {}. Mixing formats causes horizontal shadow striping and broken lighting. Use both from the same release.	shader-replace 使用 9 位图块（构建 {0}）。所选的 vodka-continued.exe 为 {1}。混用格式会导致阴影出现横纹和光照异常。请使用同一发行版中的两者。	p
+shader-replace uses 9-bit tiles (build {}). This custom/dev vodka-continued.exe has no matching stamp. Builds based on v0.8.1 or older cause horizontal shadow striping. If lighting looks wrong, restore the official vodka-continued.exe from this release.	shader-replace 使用 9 位图块（构建 {0}）。此自定义或开发版 vodka-continued.exe 缺少匹配的构建标记。基于 v0.8.1 或更早版本的程序会导致阴影出现横纹。如果光照异常，请还原本发行版的官方 vodka-continued.exe。	p
+Incompatible lighting-tile shaders: pre-v0.9.0 shaders use an 8-bit tile layout. This v0.9.0+ vodka-continued.exe uses a 9-bit wide-tile layout. Mixing them causes horizontal shadow striping and broken lighting. Restore vodka-continued.exe and shader-replace/ together from the same complete VODKA release.	v0.9.0 之前的着色器使用 8 位图块，与此 vodka-continued.exe 的 9 位图块不兼容。混用会导致阴影出现横纹和光照异常。请从同一个完整的 VODKA 发行包还原 vodka-continued.exe 和 shader-replace/。
+No matching bundled vodka-continued.exe found.	未找到匹配的随附 vodka-continued.exe。
+Use bundled vodka-continued.exe	使用随附的 vodka-continued.exe
+The selected vodka-continued.exe is from an older release that does not support --console. Choose the bundled vodka-continued.exe in Settings → Launcher → Folders → VODKA core.	所选 vodka-continued.exe 来自不支持 --console 的旧版本。请在“设置 → 启动器 → 文件夹 → VODKA 核心”中选择随附的 vodka-continued.exe。
+Incomplete bundled shader pack ({} missing) in {}. Restore the matching pack or select the new vodka-continued.exe in Settings → Launcher → Folders → VODKA core. Missing files: {}	{1} 中的着色器包不完整（缺少 {0} 个文件）。请还原匹配的着色器包，或在“设置 → 启动器 → 文件夹 → VODKA 核心”中选择新版 vodka-continued.exe。缺少的文件：{2}	p
+Runs some GPU work in parallel. Takes effect only with 5 rendering threads. Turn off if the graphics driver crashes.	并行执行部分 GPU 工作。仅在渲染线程数为 5 时生效。若显卡驱动崩溃，请关闭。
+A native mod was running in the part of the game that crashed.	游戏崩溃的部分当时正在运行原生模组。
+Turn off Native mods on the Mods page and play the same part again.	请在“模组”页面关闭“原生模组”，然后重新游玩同一段内容。
+If the crash is gone, turn the mods back on one at a time.	如果不再崩溃，请逐个重新启用模组。
+Close RTSS or set Application detection level to None for vodka-continued.exe, then restart the game. MSI Afterburner can stay open without its overlay.	请关闭 RTSS，或将 vodka-continued.exe 的“Application detection level”设为“None”，然后重启游戏。关闭叠加层后，MSI Afterburner 可以继续运行。
+The crash occurred in the Direct3D 12 runtime (D3D12Core.dll).	崩溃发生在 Direct3D 12 运行时 (D3D12Core.dll) 中。
+The game's memory was damaged earlier in the run (heap corruption). The address only shows where it was noticed.	游戏内存在本次运行的早些时候已损坏（堆损坏）。该地址仅表示发现损坏的位置。
+A game thread ran out of stack space.	游戏的某个线程耗尽了栈空间。
+Missing shader-replace folder next to vodka-continued.exe. Extract the full vodka-continued-win64.zip archive (including shader-replace) into one folder.	vodka-continued.exe 所在目录中缺少 shader-replace 文件夹。请将 vodka-continued-win64.zip 的全部内容（包括 shader-replace）解压到同一个文件夹中。
+Nitro	氮气加速
+Evening sky, amber to violet	从琥珀色到紫色的傍晚天空
+Sunset	日落
+Open the project page on GTA Hub	打开 GTA Hub 上的项目页面
+{} opens the settings in the game	{0} 在游戏中打开设置	p
+Hold for nitro in cars that have it. While you drive, the key does nothing else.	在装有氮气的汽车中按住即可使用氮气加速。驾驶时，该按键不执行其他操作。
+Downloading Vodka Continued v{}…	正在下载 Vodka Continued v{0}…	p
+GPU used by vodka-continued.exe	vodka-continued.exe 使用的 GPU
+Installing Vodka Continued v{}…	正在安装 Vodka Continued v{0}…	p
+Loads the bundled VI-Ultrawide mod by outcome: renders at your monitor's own resolution (21:9, 32:9) with the HUD and menus fitted to it. Options in ultrawide\\uw-options.ini.	加载 outcome 提供的 VI-Ultrawide 模组，以显示器自身的分辨率渲染（如 21:9、32:9），并适配游戏界面和菜单。配置见 ultrawide\\uw-options.ini。
+No saves found in that folder (looked for data\\7952987A\\saves).	未在该文件夹中找到存档（已查找 data\\7952987A\\saves）。
+Select the VODKA executable (vodka-continued.exe)	请选择 VODKA 核心（vodka-continued.exe）
+Install Vodka Continued v{}?	要安装 Vodka Continued v{0} 吗？	p
+The driver's shader heap is raised for vodka-continued.exe (fewer 0x887A0005 device resets).	已提高 vodka-continued.exe 的驱动着色器堆上限，可减少 0x887A0005 设备重置。
+Windows lost the drive with the game files while the game was running. Restart the PC, then check the drive's connection, temperature and firmware.	游戏运行期间，Windows 丢失了游戏文件所在的驱动器。请重启电脑，然后检查驱动器的连接、温度和固件。
+One of the game's .rpf archives contains damaged data. Look for "request failed" in launcher.log, replace the archive named there with an intact copy and check the storage drive.	游戏的某个 .rpf 存档包含损坏的数据。请在 launcher.log 中搜索 "request failed"，将其中列出的存档替换为完好的副本，并检查存储驱动器。
+Two steps: point VODKA at the game and at vodka-continued.exe. Everything else is set up for you.	只需指定游戏文件夹和 vodka-continued.exe，其他设置由 VODKA 自动处理。
+Vodka Continued v{} is available	Vodka Continued v{0} 已发布	p
+Vodka Continued v{} is available — click to install	Vodka Continued v{0} 已发布，点击安装	p
+Vodka Continued v{} is up to date.	Vodka Continued v{0} 已是最新版本。	p
+Vodka Continued v{} · Quick settings save automatically and apply when the game starts.	Vodka Continued v{0} · 快捷设置会自动保存，在启动游戏时生效。	p
+Vodka Continued v{} — check for updates (GitHub, mirror git.gtahub.st)	Vodka Continued v{0} · 检查更新（GitHub 或 git.gtahub.st 镜像）	p
+vodka-continued.exe now runs on the High performance GPU.	vodka-continued.exe 现已配置为使用高性能 GPU。
+Vodka Continued {} is available	Vodka Continued {0} 已发布	p
+Select a VODKA core (vodka-continued.exe) from a VODKA release first.	请先从 VODKA 版本中选择 VODKA 核心 (vodka-continued.exe)。
+In Windows Settings, open System, Display, Graphics and set vodka-continued.exe to High performance.	在 Windows 设置中打开“系统”、“屏幕”、“显示卡”，将 vodka-continued.exe 设为“高性能”。
+VODKA only changes this itself when vodka-continued.exe has an NVIDIA profile of its own. To change it by hand:	只有当 vodka-continued.exe 拥有自己的 NVIDIA 配置文件时，VODKA 才会自行更改此项。手动更改方法：
+Open NVIDIA Profile Inspector and select the profile that contains vodka-continued.exe.	打开 NVIDIA Profile Inspector，选择包含 vodka-continued.exe 的配置文件。
+Copy diagnostics and paste them into a report on GTA Hub. Personal paths are removed.	复制诊断信息并粘贴到 GTA Hub 的反馈中。个人路径会被移除。
+CPU and RAM stability	CPU 和内存稳定性
+No hardware errors logged by Windows in the last 7 days.	过去 7 天内 Windows 未记录硬件错误。
+{} hardware errors logged by Windows (WHEA-Logger) in the last 7 days. An unstable CPU or RAM (overclock, XMP/EXPO, PBO) causes random crashes, often during shader preparation. Reset the BIOS to defaults or lower the CPU clock before changing drivers.	过去 7 天内 Windows 记录了 {0} 个硬件错误（WHEA-Logger）。不稳定的 CPU 或内存（超频、XMP/EXPO、PBO）会导致随机崩溃，常见于着色器准备期间。更换驱动程序前，请将 BIOS 恢复默认设置或降低 CPU 频率。	p
+VODKA crashed, and Windows logged CPU or RAM hardware errors (WHEA-Logger) in the last 24 hours. An unstable CPU or RAM (overclock, XMP/EXPO, PBO) can cause such crashes. Reset the BIOS to defaults or lower the CPU clock, then try again. Review the PC checks in System.	VODKA 已崩溃，且 Windows 在过去 24 小时内记录了 CPU 或内存硬件错误（WHEA-Logger）。CPU 或内存不稳定（超频、XMP/EXPO、PBO）可能导致此类崩溃。请将 BIOS 恢复默认设置或降低 CPU 频率后重试。请在“系统”中查看电脑检查项目。
+An installation is already in progress	已有安装正在进行中
+An operation is already running	已有操作正在运行
+Another installation or update is already in progress	另一个安装或更新正在进行中
+Choose a console	请选择主机型号
+Choose a ray tracing mode	请选择光线追踪模式
+Choose a supported DLSS INT8 mode	请选择支持的 DLSS INT8 模式
+Choose a supported DLSS preset	请选择支持的 DLSS 预设
+Choose a supported game language	请选择支持的游戏语言
+Choose a supported launcher language	请选择支持的启动器语言
+Choose a supported resolution	请选择支持的分辨率
+Choose at least one runtime file	请至少选择一个运行库文件
+Could not determine VODKA install directory	无法确定 VODKA 安装目录
+DirectStorage cache cap is too large	DirectStorage 缓存上限过大
+File exceeds the download limit	文件超过下载大小上限
+Game Assertion (0x80000003): Corrupted or truncated .rpf archive in your game folder. Re-copy your game files.	游戏断言错误（0x80000003）：游戏目录中的 .rpf 档案损坏或被截断。请重新复制游戏文件。
+Game Assertion (0x80000003): Missing or corrupted appdata0.rpf. Ensure game_scarlett_master.exe is in the same folder as your .rpf files.	游戏断言错误（0x80000003）：appdata0.rpf 缺失或损坏。请确认 game_scarlett_master.exe 与 .rpf 文件位于同一目录。
+Mip bias must be a finite number	Mip 偏移必须是有限数值
+Missing file name	缺少文件名
+Release is missing SHA256SUMS.txt — cannot verify update integrity	发布包中缺少 SHA256SUMS.txt，无法校验更新完整性
+Release is missing vodka-continued-win64.zip	发布包中缺少 vodka-continued-win64.zip
+Starting vodka-continued.exe	正在启动 vodka-continued.exe
+Stop VODKA before installing an update	安装更新前请先关闭 VODKA
+The Windows folder could not be located	找不到 Windows 文件夹
+Unknown runtime package	未知的运行库包
+Unknown theme	未知主题
+Update archive exceeded size limit	更新包超过大小上限
+Update archive exceeds size limit	更新包超过大小上限
+shader-replace is already clean.	shader-replace 目录已是干净状态。
+Select a mods folder	请选择模组文件夹
+bindings.ini line {}: expected Key = Value	bindings.ini 第 {0} 行：应为 Key = Value 格式	p
+bindings.ini line {}: invalid {}	bindings.ini 第 {0} 行：{1} 的值无效	p
+bindings.ini line {}: unsupported key {}	bindings.ini 第 {0} 行：不支持按键 {1}	p
+Choose where on the screen to show the performance overlay.	选择性能监控面板在屏幕上的显示位置。
+Top center	中上
+Bottom center	中下
+{} stopped after heap corruption was detected (0xC0000374). Include launcher.log and the matching crash record if available. The exit code alone does not identify which component corrupted memory.	{0}：游戏内存已损坏（堆损坏，0xC0000374）。请附上 launcher.log 以及对应的崩溃记录（如有）。仅凭退出代码无法确定是哪个组件损坏了内存。	p
+{} stopped on an access violation in d3d12core.dll+0x{} (0xC0000005). Share launcher.log and crashes.log. Include the graphics driver version.	{0}：崩溃发生在 Direct3D 12 运行时中（d3d12core.dll+0x{1}，0xC0000005）。请分享 launcher.log 和 crashes.log。请注明显卡驱动版本。	p
+{} stopped on an access violation in d3d12core.dll+0x{} (0xC0000005). Share launcher.log and crashes.log. Include the runner and vkd3d-proton versions.	{0}：崩溃发生在 Direct3D 12 运行时中（d3d12core.dll+0x{1}，0xC0000005）。请分享 launcher.log 和 crashes.log。请注明运行器和 vkd3d-proton 的版本。	p
+Quit Game in the pause menu	暂停菜单中的“退出游戏”
+Optional download. Saves, then closes the game.	可选下载。先存档，再关闭游戏。
+Download Quit Game?	下载“退出游戏”？
+Download	下载
+This adds Quit Game to the game’s own pause menu. It needs two add-ons by other authors, which the launcher downloads from their GitHub pages:	在游戏自带的暂停菜单中添加“退出游戏”。这需要其他作者的两个插件，启动器会从他们的 GitHub 页面下载：
+VISE {} by letilav0, a mod loader (18 MB)	VISE {0}，作者 letilav0，模组加载器（18 MB）	p
+NativeQuit {} by 0xAuro, the menu entry (0.3 MB)	NativeQuit {0}，作者 0xAuro，菜单项（0.3 MB）	p
+Quit Game saves and closes the game right away, without asking again. If the game cannot save, for example during a mission, it stays open. Choose Quit Game again to quit without saving.	“退出游戏”会立即存档并关闭游戏，不再询问。如果游戏无法存档（例如任务进行中），游戏会保持打开。再次选择“退出游戏”即可不存档退出。
+VISE is already installed, so its settings stay as they are. Frame generation stays off with them, unless frame_gen_compat is set to safe in vise.ini.	VISE 已安装，因此其设置保持不变。除非在 vise.ini 中将 frame_gen_compat 设为 safe，否则帧生成会保持关闭。
+Another mod loader already uses xinput1_4.dll. Remove it first.	另一个模组加载器已在使用 xinput1_4.dll。请先将其移除。
+One long page	单个长页面
+Scroll from one page to the next. Turn off for separate pages.	从一个页面滚动到下一个。关闭后各页面分开显示。
+New	新增
+Updated	已更新
+Play page	“开始游戏”页面
+Turn off to hide it. The Play button stays in the bar at the bottom of the other pages.	关闭后隐藏此页面。其他页面底部栏中的“开始游戏”按钮仍会保留。
+Clear New tags on exit	退出时清除标记
+New and Updated mark options that an update added or changed. Turn off to keep the marks.	“新增”和“已更新”标记更新所添加或更改的选项。关闭后保留标记。
+Smooth lamp shadows	平滑灯光阴影
+Softens the grainy edges of ray-traced lamp shadows. Costs some FPS.	柔化光线追踪灯光阴影的颗粒状边缘。会损失少量 FPS。
+Needs {} on {} or higher.	需要将“{0}”设为“{1}”或更高。	p

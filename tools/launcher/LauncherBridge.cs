@@ -41,6 +41,7 @@ namespace LarpZhLauncher
             // trainer replaces only its DLL on update, so this survives every update.
             if (action == "prepare") EnsureWorldSmith();
             if (action == "vodka-zh-status") return VodkaZh.Status(TrackRoot(Tracks.ById("vodka")));
+            if (action == "vodka-continued-zh-status") return VodkaContinuedZh.Status(TrackRoot(Tracks.ById(VodkaContinuedRuntime.Id)));
             if (action == "state")
             {
                 var tracks = Tracks.All.Where(t => t.Id != "trainer").Select(t => new {
@@ -234,6 +235,7 @@ namespace LarpZhLauncher
                         return new { root, exe=frontierExe, args=frontierArgs, env=plan.Env, game=_gameDir, data=plan.Env["LARP_DATA_DIR"] };
                 }
                 if (track.Id == "vodka") runtimeExe = VodkaZh.Ensure(root, plan.Env, NativeDownloadProgress);
+                else if (track.Id == VodkaContinuedRuntime.Id) runtimeExe = VodkaContinuedZh.Ensure(root, plan.Env, NativeDownloadProgress);
                 return new { root, exe=runtimeExe, args, env=plan.Env, game=_gameDir, data=plan.Env["LARP_DATA_DIR"] };
             }
             throw new ArgumentException("未知操作");

@@ -125,15 +125,18 @@ import './redesign.css'
 import './brand-dawn.css'
 import './pages/first-run.css'
 import './launcher.css'
+import './continued.css'
+import { scene } from './scene'
 import { benchmarkPage, connectBenchmark } from './pages/benchmark'
 import { closeDropdown } from './dropdown'
 
 const TABS: { id: Tab; label: string }[] = [
+  { id: 'Home', label: 'Play' },
   { id: 'Settings', label: 'Settings' },
   { id: 'Saves', label: 'Saves' },
   { id: 'Mods', label: 'Mods' },
   { id: 'Setup', label: 'System' },
-  { id: 'Play', label: '线路' },
+  { id: 'Play', label: 'Tracks' },
   { id: 'Trainers', label: 'Trainers' },
   { id: 'Multiplayer', label: 'Multiplayer' },
 ]
@@ -205,7 +208,7 @@ const app = document.querySelector<HTMLDivElement>('#app')!
 /* Application State */
 let boot: Bootstrap
 let config: Config
-let tab: Tab = 'Settings'
+let tab: Tab = 'Home'
 let hardware: Hardware | undefined
 let values: Values = {}
 let definitions = new Map<string, Definition>()
@@ -514,13 +517,14 @@ function showVodkaVersion(): void {
   const row = document.getElementById('gbt-vodka-version')
   if (track && row) row.textContent = versionText(track)
 }
-let vodkaZhCheck = 0
-async function refreshVodkaZhStatus(): Promise<void> {
-  const row = document.getElementById('gbt-vodka-zh')
-  if (!row || !selectedVodka()?.installed) return
-  const check = ++vodkaZhCheck
-  try {
-    const status = await trackCall<{ready: boolean; message: string}>('vodka-zh-status')
+  let vodkaZhCheck = 0
+  async function refreshVodkaZhStatus(): Promise<void> {
+    const row = document.getElementById('gbt-vodka-zh')
+    const continued = trackState.track === 'vodka-continued' && trackState.tracks.some(t => t.id === 'vodka-continued' && t.installed)
+    if (!row || (!selectedVodka()?.installed && !continued)) return
+    const check = ++vodkaZhCheck
+    try {
+      const status = await trackCall<{ready: boolean; message: string}>(continued ? 'vodka-continued-zh-status' : 'vodka-zh-status')
     if (!row.isConnected || check !== vodkaZhCheck) return
     row.dataset.ready = String(status.ready)
     row.textContent = status.message
@@ -532,11 +536,12 @@ async function refreshVodkaZhStatus(): Promise<void> {
 // Only the backend's explicit missing-pack signal permits a second, original-only request.
 // Network, integrity and filesystem errors must never trigger that fallback.
 function pendingVodkaZh(error: unknown): string {
-  const marker = '[VODKA_ZH_PENDING]'
-  const message = String(error)
-  const start = message.indexOf(marker)
-  if (start < 0) throw error
-  return message.slice(start + marker.length).trim()
+    const message = String(error)
+    for (const marker of ['[VODKA_CONTINUED_ZH_PENDING]', '[VODKA_ZH_PENDING]']) {
+      const start = message.indexOf(marker)
+      if (start >= 0) return message.slice(start + marker.length).trim()
+    }
+    throw error
 }
 
 type VodkaInstall = 'zh' | 'original' | undefined
@@ -562,10 +567,12 @@ async function installVodka(tag: string, rollback = false): Promise<VodkaInstall
   }
 }
 
-async function repairVodkaZh(play: boolean): Promise<boolean> {
-  setNotice('正在检查并恢复 VODKA 游戏内中文…')
-  try {
-    const result = await workRequest(trackCall, 'vodka')<string>('vodka-zh-repair')
+  async function repairVodkaZh(play: boolean): Promise<boolean> {
+    const continued = trackState.track === 'vodka-continued'
+    setNotice(continued ? '正在检查并恢复 Vodka Continued 游戏内中文…' : '正在检查并恢复 VODKA 游戏内中文…')
+    try {
+      const request = workRequest(trackCall, continued ? trackState.track : 'vodka')
+      const result = await request<string>(continued ? 'vodka-continued-zh-repair' : 'vodka-zh-repair')
     setNotice(play ? undefined : result)
     return true
   } catch (error) {
@@ -575,7 +582,7 @@ async function repairVodkaZh(play: boolean): Promise<boolean> {
       return false
     }
     setNotice()
-    const cancel = await decide('暂时无法启用 VODKA 游戏内中文',
+      const cancel = await decide(continued ? '暂时无法启用 Vodka Continued 游戏内中文' : '暂时无法启用 VODKA 游戏内中文',
       reason + '\n\n可以稍后在线路页恢复游戏内中文。仅本次使用英文不会清除已有词库。',
       '取消启动', '本次用英文启动')
     return cancel === false
@@ -649,7 +656,7 @@ function renderTrackPanel(): string {
     note + '<p class="setting-desc">更新来源　<button class="link-btn" data-action="gbt-source">' + esc(source) + '</button></p>' +
     (vodka ? '<p class="setting-desc" id="gbt-vodka-version">' + esc(versionText(vodka)) + '</p>' : '') +
     '<p class="setting-desc" id="gbt-track-root">线路目录：' + esc(target || '未识别，请重新定位') + '</p>' +
-    (vodka?.installed ? '<div class="setting-row"><div class="setting-info"><div class="setting-label">游戏内中文</div>' +
+    ((vodka?.installed || (selected.id === 'vodka-continued' && selected.installed)) ? '<div class="setting-row"><div class="setting-info"><div class="setting-label">游戏内中文</div>' +
       '<p class="setting-desc" role="status" id="gbt-vodka-zh">正在检查…</p></div>' +
       '<button type="button" class="btn sm" data-action="gbt-vodka-zh-repair">恢复游戏内中文</button></div>' : '') +
     (delusion && !selected.installed ? '' : '<div class="setting-row"><div class="setting-info"><div class="setting-label">共用存档目录</div><p class="setting-desc">' +
@@ -688,7 +695,7 @@ async function trackAction(name: string, id = ''): Promise<void> {
       await trackCall('select', id)
     }
     else if (name === 'gbt-vodka-zh-repair') {
-      if (selectedVodka()?.installed) await repairVodkaZh(false)
+      if (selectedVodka()?.installed || trackState.track === 'vodka-continued') await repairVodkaZh(false)
       return
     }
     else if (name === 'gbt-previous-versions') {
@@ -1494,6 +1501,7 @@ function ingestLogMetrics(line: LogLine): void {
  * ============================================================================ */
 
 function getPageTitleHtml(): string {
+  if (tab === 'Home') return esc(t(ready ? 'Ready to play' : 'Setup required'))
   if (tab === 'Setup') return esc(t('PC Setup'))
   if (tab !== 'Play') return esc(t(tab))
   if (process?.active && process.kind === 'play') return 'Playing <b>GTA VI</b>'
@@ -1504,6 +1512,8 @@ function getPageTitleHtml(): string {
 
 function getTopbarSubtitle(): string {
   switch (tab) {
+    case 'Home':
+      return compactGpuName(hardware?.gpu) || t('Ready to play')
     case 'Play':
       return trackState?.tracks.find(track => track.id === trackState.track)?.name ?? 'VODKA'
     case 'Saves': return t('Saves')
@@ -1577,6 +1587,8 @@ function updatePaletteTrigger(): void {
 }
 
 function updateChrome(): void {
+  const frame = el('app-frame')
+  if (frame) frame.dataset.activeTab = primaryTab()
   const profiles = el<HTMLFieldSetElement>('profile-controls')
   if (profiles) profiles.disabled = profileEditBlocked()
   const pane = el('pane')
@@ -1683,8 +1695,12 @@ function updateChrome(): void {
     const selected = trackState.tracks.find(item => item.id === trackState.track)
     el('rail-status-detail')!.textContent = [selected?.name, selected?.version, config.launch.console === 'series-s' ? 'Series S' : 'Series X', formatChoiceLabel(outputSize(config.launch.console, trackResolution(), hardware, config.launch.ultrawide))].filter(Boolean).join(' · ')
     if (benchmarkActive && statusText) statusText.textContent = t('Benchmark')
-    if (isRunning) el('launch-menu')?.hidePopover()
+    if (isRunning) {
+      el('launch-menu')?.hidePopover()
+      el('home-launch-menu')?.hidePopover()
+    }
   }
+  updateHomeChrome()
 
   for (const control of app.querySelectorAll<HTMLButtonElement | HTMLSelectElement>('[data-action^="gbt-"], #gbt-track')) {
     control.disabled = trackBusy || isBusyProcess() || runtimeBusy || updateInstalling
@@ -2553,6 +2569,94 @@ function renderFactsBarInner(): string {
 function updateFactsBar(): void {
   const bar = el('play-facts')
   if (bar) bar.innerHTML = renderFactsBarInner()
+}
+
+/**
+ * The latest Vodka Continued home view, extended to every track.
+ * The state and launch button are driven by our existing multi-track chrome;
+ * this view only mirrors it, so other tracks keep all their own behaviour.
+ */
+function homeFactsInner(): string {
+  const consoleName = config.launch.console === 'series-s' ? 'Series S' : 'Series X'
+  const upscaler = String(settingValue('upscaler') ?? '').toLowerCase()
+  const mode = displayChoice('upscaler_mode')
+  const upscalerText = upscaler && upscaler !== 'native'
+    ? [formatChoiceLabel(upscaler), mode && mode !== 'default' ? formatChoiceLabel(mode) : ''].filter(Boolean).join(' ')
+    : ''
+  const graphics = [consoleName, upscalerText].filter(Boolean).join(', ')
+  let display = '—'
+  try { display = formatChoiceLabel(outputSize(config.launch.console, trackResolution(), hardware, config.launch.ultrawide)) }
+  catch { display = config.launch.resolution === 'default' ? t('Auto') : formatChoiceLabel(config.launch.resolution) }
+  let shaders = t('Not checked')
+  if (process?.active && process.kind === 'shaders') {
+    shaders = process.total && process.total > 0 ? `${Math.round(Math.min(process.done ?? 0, process.total) * 100 / process.total)}%` : t('Preparing shaders')
+  } else if (shaderResult && !shaderResult.interrupted) shaders = '已就绪'
+  const vram = hardware?.vramBytes ? formatBytes(hardware.vramBytes) : '—'
+  return `<div><dt>${esc(t('Graphics'))}</dt><dd>${esc(graphics)}</dd></div>
+    <div><dt>${esc(t('Display'))}</dt><dd>${esc(display)}</dd></div>
+    <div><dt>${esc(t('Shaders'))}</dt><dd>${esc(shaders)}</dd></div>
+    <div><dt>${esc(t('VRAM'))}</dt><dd>${esc(vram)}</dd></div>`
+}
+
+function renderHome(): string {
+  const gpu = compactGpuName(hardware?.gpu)
+  const vram = hardware?.vramBytes ? formatBytes(hardware.vramBytes) : ''
+  const detail = [gpu, vram].filter(Boolean).join(' · ')
+  return `<div class="home" id="home">
+    <div class="home-view" id="home-view">
+      ${scene()}
+      <button type="button" class="home-status" id="home-status" data-action="rail-status" title="${tx('Show details')}">
+        <strong id="home-title">${esc(t(ready ? 'Ready to play' : 'Setup required'))}</strong>
+        <span id="home-detail">${esc(detail)}</span>
+      </button>
+      <div class="launch-group">
+        <button type="button" class="btn primary btn-launch" id="home-launch" data-action="topbar-launch" disabled>${icons.play}<span>${tx('Play')}</span></button>
+        <button type="button" class="btn primary" id="home-more" popovertarget="home-launch-menu" aria-label="${tx('More launch options')}" title="${tx('More launch options')}">${icons.chevron}</button>
+        <div class="action-menu" popover id="home-launch-menu" role="group" aria-label="${tx('More launch options')}">
+          <button type="button" data-process="play">${icons.play}<span>${tx('Play now (may stutter)')}</span></button>
+          <button type="button" data-action="prepare-play">${icons.shaders}${tx('Prepare & play')}</button>
+          <button type="button" data-process="shaders">${icons.shaders}${tx('Prepare shaders only')}</button>
+          <button type="button" data-jump-settings="game">${icons.settings}${tx('Launch options')}</button>
+          <button type="button" data-tab="Play">${icons.mods}${tx('Tracks')}</button>
+        </div>
+      </div>
+    </div>
+    <dl class="home-facts" id="home-facts">${homeFactsInner()}</dl>
+    <div class="home-foot">
+      <span class="rail-update-ver">v${esc(boot.appVersion)}</span>
+      <span class="home-hint">F10 在游戏中打开设置</span>
+    </div>
+  </div>`
+}
+
+/** Keep the large home controls in step with the compact bottom bar. */
+function updateHomeChrome(): void {
+  const facts = el('home-facts')
+  if (facts) facts.innerHTML = homeFactsInner()
+  const launch = el<HTMLButtonElement>('home-launch')
+  const main = el<HTMLButtonElement>('topbar-launch')
+  const more = el<HTMLButtonElement>('home-more')
+  const mainMore = el<HTMLButtonElement>('launch-more')
+  if (!launch || !main || !more || !mainMore) return
+  launch.innerHTML = main.innerHTML
+  launch.className = main.className
+  launch.disabled = main.disabled
+  launch.title = main.title
+  more.disabled = mainMore.disabled
+  more.hidden = mainMore.hidden
+  const prepare = el<HTMLButtonElement>('home-launch-menu')?.querySelector<HTMLButtonElement>('[data-action="prepare-play"]')
+  if (prepare) prepare.disabled = el<HTMLButtonElement>('prepare-play')?.disabled ?? true
+  const title = el('home-title')
+  const status = el('rail-status-text')
+  if (title) title.textContent = status?.textContent || t(ready ? 'Ready to play' : 'Setup required')
+  const detail = el('home-detail')
+  const railDetail = el('rail-status-detail')
+  const gpu = compactGpuName(hardware?.gpu)
+  const vram = hardware?.vramBytes ? formatBytes(hardware.vramBytes) : ''
+  if (detail) detail.textContent = !process?.active && !starting && ready
+    ? [gpu, vram].filter(Boolean).join(' · ')
+    : (railDetail?.textContent || '')
+  fitHomeScene()
 }
 
 function renderPlay(): string {
@@ -4285,6 +4389,10 @@ function syncSliderInPlace(key: string): void {
 }
 
 function refreshSettingsViewPreservingFocus(): void {
+  if (tab === 'Home') {
+    updateHomeChrome()
+    return
+  }
   if (tab === 'Play') {
     updateQuickGraphics()
     return
@@ -4836,6 +4944,9 @@ function renderPane(): void {
   pane.setAttribute('aria-labelledby', 'tab-' + primaryTab())
 
   switch (tab) {
+    case 'Home':
+      pane.innerHTML = renderHome()
+      break
     case 'Play':
       pane.innerHTML = renderPlay()
       void refreshVodkaZhStatus()
@@ -5149,7 +5260,9 @@ async function launchProcess(kind: ProcessKind): Promise<boolean> {
         }
       }
       // An explicit original install during this launch already includes consent for English.
-      if (selectedVodka()?.installed && vodkaInstall !== 'original' && !await repairVodkaZh(true)) return false
+    const continuedZh = trackState.track === 'vodka-continued'
+      && trackState.tracks.some(t => t.id === 'vodka-continued' && t.installed)
+    if ((selectedVodka()?.installed || continuedZh) && vodkaInstall !== 'original' && !await repairVodkaZh(true)) return false
       setNotice()
       const applied = await trackCall<UnifiedStatus>('workspace', JSON.stringify({op:'unified-input-apply', track: trackState.track}))
       unifiedInput = applied
@@ -6958,8 +7071,18 @@ function fitTopBar(): void {
   if (overflows()) top.classList.add('tight-nav')
 }
 
+function fitHomeScene(): void {
+  const frame = el('app-frame')
+  const height = el('home-view')?.offsetHeight
+  if (frame) {
+    if (height) frame.style.setProperty('--sky-height', height + 'px')
+    else frame.style.removeProperty('--sky-height')
+  }
+}
+
 function fitShell(): void {
   fitTopBar()
+  fitHomeScene()
   positionMarks()
 }
 
@@ -7025,7 +7148,7 @@ function actionbar(): string {
 function mountShell(): void {
   const websiteIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg>`
   const websiteTitle = tx('Open the official VODKA website (vodka.build)')
-  const brandMark = `<svg class="brand-mark" xmlns="http://www.w3.org/2000/svg" viewBox="588 545 360 363" width="30" height="30" aria-hidden="true" data-tauri-drag-region><g class="mark" fill="var(--accent, #ff7412)"><mask id="dawn-brand-cut" maskUnits="userSpaceOnUse" x="588" y="545" width="360" height="363"><rect x="588" y="545" width="360" height="363" fill="white"/><path fill="black" class="ink" d="M622 644Q615 621 636 621H690Q708 621 715 640L766 780L825 655Q852 585 916 612Q929 619 922 632Q858 618 835 671Q882 637 907 666Q868 655 814 716Q865 681 893 696Q853 696 798 766Q830 734 875 732L818 841Q807 861 790 861H749Q721 861 708 831Z"/></mask><path mask="url(#dawn-brand-cut)" d="M588 630Q588 545 673 545H863Q948 545 948 630V823Q948 908 863 908H673Q588 908 588 823Z"/></g></svg>`
+  const brandMark = `<img class="brand-mark" src="/brand/continued.svg" width="36" height="36" alt="" draggable="false" data-tauri-drag-region>`
   closeDropdown(app)
   app.innerHTML = `
     <div class="app-frame" id="app-frame">
