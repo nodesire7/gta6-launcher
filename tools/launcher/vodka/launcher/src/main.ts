@@ -734,14 +734,21 @@ async function trackAction(name: string, id = ''): Promise<void> {
         }
         const current = offer.currentVersion || selected?.version || (selected?.installed ? '未知' : '未安装')
         const action = selected?.installed ? '更新' : '安装'
-        const original = offer.zhSupported === false
-        const warning = original && !current.startsWith('v0.8.')
-          ? '此版本使用原版游戏内界面。旧版 0.7 中文运行时会保留在原目录，新版使用独立目录。\n\n'
-          : original ? '此版本使用原版游戏内界面。\n\n' : ''
+        if (offer.zhSupported === false) {
+          await decide(
+            'More Better 新版本尚未适配中文运行时',
+            '当前版本：' + current + '\n上游版本：' + offer.tag +
+            '\n\n当前版本和中文运行时已保留，不会更新成英文版。待独立汉化适配新版本后才会继续提供更新。' +
+            '\n\n上游更新内容\n' + releaseDetails(offer.notes, offer.title),
+            '知道了', '关闭')
+          await request('skip', { value: offer.stamp })
+          setNotice('More Better ' + offer.tag + ' 的汉化尚未适配，已保留当前中文版本。')
+          return
+        }
         const accept = await decide(
           (selected?.name || '线路') + (selected?.installed ? ' 有新版本' : ' 可安装新版本'),
-          warning + '当前版本：' + current + '\n上游版本：' + offer.tag + '\n\n更新内容\n' + releaseDetails(offer.notes, offer.title),
-          original ? '安装原版' : action, '跳过')
+          '当前版本：' + current + '\n上游版本：' + offer.tag + '\n\n更新内容\n' + releaseDetails(offer.notes, offer.title),
+          action, '跳过')
         if (accept === undefined) return
         if (!accept) {
           await request('skip', { value: offer.stamp })
