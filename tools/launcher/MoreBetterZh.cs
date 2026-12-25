@@ -13,12 +13,12 @@ namespace LarpZhLauncher
     // launcher cache. A missing or stale runtime falls back to the official exe.
     internal static class MoreBetterZh
     {
-        public const string EngineVersion = "0.7.0-experimental";
-        public const string EngineCommit = "e6c0b959cc6245a8529f6a7f3e51dfee25bdc610";
-        public const string RuntimeName = "larp-more-better-v0.7.0-experimental-zh.exe";
-        const string RuntimeSha = "38b92a798c8a955aa1c338cca6dbb64f5ebed87f621892489370bd9259a4dbc8";
-        const long RuntimeSize = 39485952;
-        const string DownloadUrl = "https://github.com/nodesire7/gta6-launcher/releases/download/morebetter-zh-0.7.0-experimental/" + RuntimeName;
+        public const string EngineVersion = "0.8.1";
+        public const string EngineCommit = "ec5b73abe2899ad708eef8b95baaf36c93896a8f";
+        public const string RuntimeName = "larp-more-better-v0.8.1-zh.exe";
+        const string RuntimeSha = "3a3a8fb9905d729cd68eff6e75ddd0204a46fbcfa4f1d011bec57d30ad6df0a7";
+        const long RuntimeSize = 44297728;
+        const string DownloadUrl = "https://github.com/nodesire7/gta6-launcher/releases/download/morebetter-zh-0.8.1/" + RuntimeName;
         const string OverlayResource = "MoreBetterZhOverlay";
         const string OverlayName = "zh-CN.tsv";
         const string TargetExe = "larp-zh.exe";
