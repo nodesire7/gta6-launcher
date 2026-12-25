@@ -1,4 +1,4 @@
-﻿// 显卡识别 + 运行线路定义。
+// 显卡识别 + 运行线路定义。
 //
 // 七条线路的来源和安装目录由 Tracks.All 定义。AMD 旧版使用只读归档，
 // Delusion 2 独立安装。WorldSmith 是修改器，不计入启动线路。
@@ -273,6 +273,11 @@ namespace LarpZhLauncher
             },
             new TrackInfo
             {
+                Id = VodkaContinuedRuntime.Id, Project = "Vodka Continued", Name = "Vodka Continued（稳定版）", Repo = VodkaContinuedRuntime.Repo, Folder = "VODKA-CONTINUED",
+                Targets = GpuVendor.Unknown, Blurb = "VODKA 社区维护分支 · 仅稳定版"
+            },
+            new TrackInfo
+            {
                 Id = "trainer", Project = "WorldSmith", Name = "修改器", Repo = "WorldSmith/WorldSmithTrainerVI", Folder = "",
                 Targets = GpuVendor.Unknown, Blurb = "WorldSmith/WorldSmithTrainerVI"
             },
@@ -343,6 +348,7 @@ namespace LarpZhLauncher
             foreach (string name in names) lower.Add(name.ToLowerInvariant());
 
             if (track.Id == "vodka") return names.FirstOrDefault(n => string.Equals(n, VodkaRuntime.Asset, StringComparison.OrdinalIgnoreCase));
+            if (track.Id == VodkaContinuedRuntime.Id) return names.FirstOrDefault(n => string.Equals(n, VodkaContinuedRuntime.Asset, StringComparison.OrdinalIgnoreCase));
             if (track.Id == VodkaRdnaRuntime.Id) return names.FirstOrDefault(n => string.Equals(n, VodkaRdnaRuntime.Asset, StringComparison.OrdinalIgnoreCase));
             if (track.Id == "trainer")
             {

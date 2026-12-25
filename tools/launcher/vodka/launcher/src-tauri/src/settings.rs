@@ -228,7 +228,7 @@ fn catalog(track: &str) -> Vec<RawSetting> {
         "vodka-rdna" => vodka_rdna_catalog(),
         MORE_BETTER => morebetter_catalog(),
         "nvidia" => larpcity_catalog(),
-        "vodka" => vodka_catalog(),
+        "vodka" | "vodka-continued" => vodka_catalog(),
         _ => legacy_catalog(),
     }
 }
@@ -265,7 +265,7 @@ pub fn resolution_supported_for(track: &str, resolution: &str) -> bool {
 /// Output sizes offered by any supported track schema.
 pub fn resolution_choices() -> Vec<&'static str> {
     let mut out = Vec::new();
-    for track in ["vodka", "vodka-rdna", MORE_BETTER, "nvidia"] {
+    for track in ["vodka", "vodka-rdna", "vodka-continued", MORE_BETTER, "nvidia"] {
         for def in catalog(track).iter().filter(|def| def.key == "resolution") {
             for choice in &def.choices {
                 if !out.contains(&choice.text) {

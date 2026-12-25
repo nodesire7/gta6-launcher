@@ -44,8 +44,8 @@ using System.Threading.Tasks;
 [assembly: AssemblyProduct("larp 简体中文整合包")]
 [assembly: AssemblyCompany("A-FEI-")]
 [assembly: AssemblyCopyright("GPL-3.0-or-later | 上游 git.larpcity.xyz/larpcity/larp | 网盘 pan.gbtgame.me")]
-[assembly: AssemblyVersion("2.32.3.0")]
-[assembly: AssemblyFileVersion("2.32.3.0")]
+[assembly: AssemblyVersion("2.32.4.0")]
+[assembly: AssemblyFileVersion("2.32.4.0")]
 
 namespace LarpZhLauncher
 {
@@ -57,7 +57,7 @@ namespace LarpZhLauncher
         public const string NetDiskText = "pan.gbtgame.me";
         public const string Upstream = "https://git.larpcity.xyz/larpcity/larp";
         public const string DocsUrl = "https://github.com/nodesire7/gta6-launcher/blob/main/zh-cn/README.md";
-        public const string Version = "2.32.3";
+        public const string Version = "2.32.4";
 
         /// <summary>这份汉化对齐的上游版本；运行时更新后文档可能滞后，界面上会提示。</summary>
         public const string LocalizedBaseline = "v1.1.11";
@@ -514,6 +514,7 @@ namespace LarpZhLauncher
         public static string TrackIdentity(string root)
         {
             if (!IsLarpRoot(root)) return null;
+            if (VodkaContinuedRuntime.Installed(root)) return VodkaContinuedRuntime.Id;
             if (VodkaRdnaRuntime.Installed(root)) return VodkaRdnaRuntime.Id;
             if (VodkaRuntime.Installed(root)) return "vodka";
             try {
@@ -563,6 +564,7 @@ namespace LarpZhLauncher
 
         public static string RuntimeExe(string dir)
         {
+            if (VodkaContinuedRuntime.Installed(dir)) return Path.Combine(dir, VodkaContinuedRuntime.Exe);
             if (VodkaRdnaRuntime.Installed(dir)) return Path.Combine(dir, VodkaRdnaRuntime.Exe);
             if (VodkaRuntime.Installed(dir)) return Path.Combine(dir, "vodka.exe");
             string victory = Path.Combine(dir, "victory-amd.exe");
@@ -1068,7 +1070,7 @@ namespace LarpZhLauncher
             plan.Env["LARP_DS_TRIGGERS"] = "1";
             plan.Env["LARP_PROMPTS"] = "auto";
             InputProfile.EnvironmentFor(root,plan.Env,gameDir);
-            if (VodkaRuntime.Installed(root))
+            if (VodkaRuntime.Installed(root) || VodkaContinuedRuntime.Installed(root))
             {
                 plan.Env["LARP_GAME_DIR"] = gameDir;
                 plan.Env["LARP_SHADER_REPLACE"] = Path.Combine(root, "shader-replace");
@@ -2139,6 +2141,7 @@ namespace LarpZhLauncher
                 if (current.Length > 0) return current;
             }
             if (track.Id == VodkaRdnaRuntime.Id) return VodkaRdnaRuntime.Version(root);
+            if (track.Id == VodkaContinuedRuntime.Id) return VodkaContinuedRuntime.Version(root);
             string channel;
             return Updater.CurrentVersion(root, out channel);
         }
@@ -2230,6 +2233,14 @@ namespace LarpZhLauncher
 
         string UpdateOne(TrackInfo track, Action<long, long> progress)
         {
+            if (track.Id == VodkaContinuedRuntime.Id)
+            {
+                var release = VodkaContinuedRuntime.LatestStable(20000);
+                string result = VodkaContinuedRuntime.Install(TrackRoot(track), release, progress);
+                CurrentUpstreamTag = release.Tag;
+                CurrentUpstreamCommit = "";
+                return result;
+            }
             if (track.Id == "vodka")
             {
                 var release = VodkaRuntime.Latest(null, 15000);
@@ -3103,7 +3114,7 @@ namespace LarpZhLauncher
         {
             if (root == null || !Paths.IsLarpRoot(root)) return "找不到 Larp 运行时。";
 
-            var psi = new ProcessStartInfo(Paths.RuntimeExe(root), VodkaRuntime.Installed(root) ? "nvprofile" : "nv-profile --mb " + mb);
+            var psi = new ProcessStartInfo(Paths.RuntimeExe(root), VodkaRuntime.Installed(root) || VodkaContinuedRuntime.Installed(root) ? "nvprofile" : "nv-profile --mb " + mb);
             psi.WorkingDirectory = root;
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
@@ -3433,6 +3444,7 @@ namespace LarpZhLauncher
             string root = TrackRoot(track);
             if (root == null || !Paths.IsLarpRoot(root)) return false;
             if (track.Id == "vodka") return string.Equals(VodkaRuntime.Version(root), tag, StringComparison.OrdinalIgnoreCase);
+            if (track.Id == VodkaContinuedRuntime.Id) return string.Equals(VodkaContinuedRuntime.Version(root), tag, StringComparison.OrdinalIgnoreCase);
             if (track.Id == VodkaRdnaRuntime.Id) return string.Equals(VodkaRdnaRuntime.Version(root), tag, StringComparison.OrdinalIgnoreCase);
             if (track.Id == "morebetter")
             {
@@ -3974,7 +3986,7 @@ namespace LarpZhLauncher
             _larpRoot = root;
             Paths.SaveLarpRoot(root);
             Launch(_seriesS);
-            if (track.Id == "vodka") return;
+            if (track.Id == "vodka" || track.Id == VodkaContinuedRuntime.Id) return;
 
             // 组件（DLSS FG / DittoSR）放到启动之后在后台补齐，绝不挡启动
             string syncRoot = root;

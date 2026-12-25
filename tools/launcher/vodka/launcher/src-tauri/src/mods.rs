@@ -156,9 +156,10 @@ fn check_dir(dir: &Path) -> Result<bool> {
 fn runner(config: &Config) -> Result<&Path> {
     let exe = &config.paths.larp_exe;
     let dir = exe.parent().context("请先选择 VODKA 线路并安装主程序")?;
+    let supported_exe = exe.file_name().is_some_and(|s| s.eq_ignore_ascii_case("vodka.exe") || s.eq_ignore_ascii_case("vodka-continued.exe"));
     ensure!(
         check_dir(dir)?
-            && exe.file_name().is_some_and(|s| s.eq_ignore_ascii_case("vodka.exe"))
+            && supported_exe
             && metadata(exe)?.is_some_and(|m| m.is_file()),
         "找不到有效的 vodka.exe"
     );

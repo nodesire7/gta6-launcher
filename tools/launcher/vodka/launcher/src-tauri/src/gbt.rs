@@ -88,7 +88,7 @@ pub struct Prepared {
 /// does not exist yet, create it with the VODKA/larp defaults so the launcher's
 /// keybind editor and the engine agree from the first start.
 fn ensure_shared_bindings(track: &str, config: &crate::Config) {
-    if !matches!(track, "vodka" | "vodka-rdna" | "morebetter" | "victory" | "amd") {
+    if !matches!(track, "vodka" | "vodka-rdna" | "vodka-continued" | "morebetter" | "victory" | "amd") {
         return;
     }
     let path = if !config.paths.bindings.as_os_str().is_empty() {
@@ -110,7 +110,7 @@ fn ensure_shared_bindings(track: &str, config: &crate::Config) {
 }
 
 pub fn prepare(track: &str, config: &crate::Config, kind: crate::process::Kind) -> Result<Prepared> {
-    ensure!(matches!(track, "vodka"|"vodka-rdna"|"nvidia"|"amd"|"lowvram"|"morebetter"|"victory"), "未知线路");
+    ensure!(matches!(track, "vodka"|"vodka-rdna"|"vodka-continued"|"nvidia"|"amd"|"lowvram"|"morebetter"|"victory"), "未知线路");
     if kind == crate::process::Kind::Play {
         ensure_shared_bindings(track, config);
     }

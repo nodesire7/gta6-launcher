@@ -346,7 +346,11 @@ async function readTracks(): Promise<void> {
   const previousBinding = config.paths.bindings
   const previousGame = config.paths.gameDir
   config.paths.gameDir = trackState.game || ''
-  const vodka = trackState.tracks.find(track => track.id === 'vodka')
+  // VODKA and Vodka Continued share the same core settings/runtimes contract.
+  // Use the selected VODKA-family track; other tracks keep the VODKA core path.
+  const vodkaBase = trackState.tracks.find(track => track.id === 'vodka')
+  const vodkaSelected = trackState.tracks.find(track => track.id === trackState.track && (track.id === 'vodka' || track.id === 'vodka-continued'))
+  const vodka = vodkaSelected ?? vodkaBase
   const oldCore = config.paths.larpExe
   const oldRoot = oldCore.replace(/[\\/][^\\/]+$/, '')
   const implicit = (current: string, name: string) => !current || (oldRoot && current.toLowerCase() === (oldRoot + '\\' + name).toLowerCase())
@@ -371,7 +375,7 @@ async function readTracks(): Promise<void> {
     }
     if (implicit(config.paths.shaderReplace,'shader-replace') || !await valid('shaderReplace',config.paths.shaderReplace)) config.paths.shaderReplace = ''
     if (!await valid('mfgUnlocker',config.launch.mfgUnlocker)) config.launch.mfgUnlocker = ''
-    config.paths.larpExe = vodka.installed ? vodka.root + '\\vodka.exe' : ''
+    config.paths.larpExe = vodka.installed ? vodka.root + (vodka.id === 'vodka-continued' ? '\\vodka-continued.exe' : '\\vodka.exe') : ''
   }
   config.paths.dataDir = trackState.saveAvailable ? trackState.save! : ''
   if ((bindingsState || bindingsError) && (previousBinding !== config.paths.bindings || previousGame !== config.paths.gameDir)) {

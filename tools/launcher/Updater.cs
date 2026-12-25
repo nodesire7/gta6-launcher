@@ -1,4 +1,4 @@
-﻿// 独立站点直接读取发行清单。只有 GitHub 下载使用 GitHub 代理测速。
+// 独立站点直接读取发行清单。只有 GitHub 下载使用 GitHub 代理测速。
 //
 // 汉化 / 整合：A-FEI-     网盘：https://pan.gbtgame.me
 // 许可：GPL-3.0-or-later（上游 https://git.larpcity.xyz/larpcity/larp）
@@ -153,6 +153,8 @@ namespace LarpZhLauncher
                 release.Notes = item.ContainsKey("body") ? Convert.ToString(item["body"]) : "";
                 release.Version = NormalizeVersion(release.Tag);
                 release.Stable = !item.ContainsKey("prerelease") || !object.Equals(item["prerelease"], true);
+                if (repo == VodkaContinuedRuntime.Repo && (!release.Stable
+                    || !Regex.IsMatch(release.Tag ?? "", @"\Avodka-continued-[0-9]+\.[0-9]+\.[0-9]+\z"))) continue;
                 release.PageUrl = baseUrl + "tag/" + release.Tag;
                 release.Amd = release.Tag.EndsWith("-amd", StringComparison.OrdinalIgnoreCase);
                 release.Linux = release.Tag.EndsWith("-linux", StringComparison.OrdinalIgnoreCase);
@@ -178,7 +180,8 @@ namespace LarpZhLauncher
 
         public static bool IsDowngrade(TrackInfo track, string current, string offered)
         {
-            if (track.Id != "nvidia" && track.Id != "amd" && track.Id != VodkaRdnaRuntime.Id && track.Id != "morebetter")
+            if (track.Id != "nvidia" && track.Id != "amd" && track.Id != VodkaRdnaRuntime.Id && track.Id != "morebetter"
+                && track.Id != VodkaContinuedRuntime.Id)
                 return false;
             string pattern = track.Id == "amd" ? @"(?:^|-)amd-(\d+\.\d+(?:\.\d+)?)" : @"^v?(\d+\.\d+\.\d+)";
             var local = Regex.Match(current ?? "", pattern, RegexOptions.IgnoreCase);
@@ -798,6 +801,7 @@ namespace LarpZhLauncher
                 try { return File.ReadAllText(victoryMarker, Encoding.UTF8).Trim(); } catch { }
             }
             if (VodkaRuntime.Installed(larpRoot)) { channel = "VODKA"; return VodkaRuntime.Version(larpRoot); }
+            if (VodkaContinuedRuntime.Installed(larpRoot)) { channel = "Vodka Continued"; return VodkaContinuedRuntime.Version(larpRoot); }
             if (VodkaRdnaRuntime.Installed(larpRoot)) { channel = "VODKA RDNA"; return VodkaRdnaRuntime.Version(larpRoot); }
             string file = Path.Combine(larpRoot, "BUILD.txt");
             if (!File.Exists(file)) return "";
