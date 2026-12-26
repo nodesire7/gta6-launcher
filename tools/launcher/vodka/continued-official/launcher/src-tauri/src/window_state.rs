@@ -205,13 +205,30 @@ impl Memory {
             let _ = self.changed.try_send(());
         }
     }
+
+    // Both CloseRequested and finish_close run on the event thread. Play can
+    // still own the settings gate when a close request has been intercepted.
+    // Leave the latest placement queued instead of waiting for the launch.
+    fn flush_on_close(&self, launcher: &Launcher) {
+        let Ok(frozen) = launcher.settings_io.try_lock() else {
+            let _ = self.changed.try_send(());
+            return;
+        };
+        if !*frozen {
+            flush_cache(&launcher.base, &self.cache);
+        }
+    }
+}
+
+fn flush_cache(base: &Path, cache: &Mutex<Cache>) {
+    if let Err(error) = cache.lock().unwrap().flush(base) {
+        eprintln!("Saving launcher window state: {error:#}");
+    }
 }
 
 fn flush(launcher: &Launcher, cache: &Mutex<Cache>) {
-    if let Ok(_guard) = settings_write(&launcher.settings_io)
-        && let Err(error) = cache.lock().unwrap().flush(&launcher.base)
-    {
-        eprintln!("Saving launcher window state: {error:#}");
+    if let Ok(_guard) = settings_write(&launcher.settings_io) {
+        flush_cache(&launcher.base, cache);
     }
 }
 
@@ -1209,7 +1226,7 @@ pub fn flush_window(window: &Window) {
     {
         memory.cache.lock().unwrap().last = current;
     }
-    flush(&window.state::<Launcher>(), &memory.cache);
+    memory.flush_on_close(&window.state::<Launcher>());
 }
 
 pub fn event(window: &Window, event: &WindowEvent) {
@@ -1236,7 +1253,7 @@ pub fn event(window: &Window, event: &WindowEvent) {
         let _ = memory.changed.try_send(());
     }
     if matches!(event, WindowEvent::CloseRequested { .. }) {
-        flush(&window.state::<Launcher>(), &memory.cache);
+        memory.flush_on_close(&window.state::<Launcher>());
     }
 }
 
@@ -1498,6 +1515,31 @@ mod tests {
         fs::remove_file(base.join(FILE)).unwrap();
         cache.flush(base).unwrap();
         assert!(!base.join(FILE).exists());
+    }
+
+    #[test]
+    fn closing_while_launch_holds_settings_defers_window_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = Launcher::new(dir.path().to_owned());
+        let (changed, pending) = mpsc::sync_channel(1);
+        let memory = Memory {
+            cache: Arc::new(Mutex::new(Cache {
+                enabled: true,
+                last: Some(NORMAL),
+                saved: None,
+            })),
+            changed,
+        };
+        let gate = settings_write(&state.settings_io).unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| memory.flush_on_close(&state));
+            let queued = pending.recv_timeout(Duration::from_secs(3));
+            drop(gate);
+            queued.expect("CloseRequested must enqueue the write without waiting for Play");
+        });
+        assert!(!dir.path().join(FILE).exists());
+        flush(&state, &memory.cache);
+        assert_eq!(read_saved(dir.path()), Some(NORMAL));
     }
 
     #[test]

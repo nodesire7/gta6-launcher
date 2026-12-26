@@ -74,11 +74,29 @@ try {
     [IO.File]::WriteAllText($target, 'incorrect runtime')
     [IO.File]::WriteAllText($cacheFile, 'incorrect cached runtime')
     $vars.Clear()
-    if ($ensure.Invoke($null, @($root, $vars, $null)) -ne $official -or $vars.Count -ne 0 -or
-        $status.Invoke($null, @($root)).ready -or (Get-Sha $official) -ne $officialSha) {
-        throw 'Invalid receipt accepted or official runtime changed'
-    }
-    Write-Output 'PASS invalid receipt rejected, official file intact'
+    $resource = 'VodkaContinuedZhRuntime' + $version.Replace('.', '')
+    $embedded = $assembly.GetManifestResourceNames() -contains $resource
+    $require = $overlay.GetMethod('Require')
+    $lock = [IO.File]::Open((Join-Path $cache "$officialSha.repair-lock"), 'OpenOrCreate', 'ReadWrite', 'None')
+    try {
+        try {
+            $require.Invoke($null, @($root, $null))
+            throw 'Duplicate repair was allowed'
+        } catch {
+            if ($_.Exception.GetBaseException().GetType().Name -ne 'ZhRepairException') { throw }
+        }
+        # A Play request must complete offline even while the repair is locked.
+        $selected = $ensure.Invoke($null, @($root, $vars, $null))
+        if ($embedded) {
+            if ($selected -ne $target -or (Get-Sha $target) -ne $sha -or (Get-Sha $cacheFile) -ne $sha -or
+                !$status.Invoke($null, @($root)).ready) { throw 'Embedded runtime recovery failed' }
+            Write-Output 'PASS corrupt cache restored from verified embedded translation while repair locked'
+        } elseif ($selected -ne $official -or $vars.Count -ne 0 -or $status.Invoke($null, @($root)).ready) {
+            throw 'Invalid receipt accepted'
+        }
+        if ((Get-Sha $official) -ne $officialSha) { throw 'Official runtime changed' }
+    } finally { $lock.Dispose() }
+    Write-Output 'PASS invalid receipt rejected, official file intact, duplicate repair declined'
 }
 finally {
     $env:LOCALAPPDATA = $previous

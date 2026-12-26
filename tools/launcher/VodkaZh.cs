@@ -9,6 +9,46 @@ using System.Text;
 
 namespace LarpZhLauncher
 {
+    // Both VODKA tracks share these rules. Never hold an engine handle during a
+    // network request: an update may finish while an older repair is downloading.
+    internal sealed class ZhRepairException : IOException
+    {
+        internal ZhRepairException(string message) : base(message) { }
+    }
+
+    internal static class ZhRepair
+    {
+        internal static FileStream Acquire(string versionDirectory, string officialSha)
+        {
+            Directory.CreateDirectory(versionDirectory);
+            try
+            {
+                return new FileStream(Path.Combine(versionDirectory, officialSha + ".repair-lock"),
+                    FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+            }
+            catch (IOException ex)
+            {
+                if ((ex.HResult & 0xffff) != 32 && (ex.HResult & 0xffff) != 33) throw;
+                throw new ZhRepairException("此版本的中文包正在其他任务中修复，请稍后重试。");
+            }
+        }
+
+        // Pin the exact official file only while committing the cache or installing
+        // the companion. FileShare.Read excludes writers and renames on Windows.
+        internal static FileStream PinOfficial(string root, string version, string sha, Func<string, string> versionOf)
+        {
+            string path = Paths.RuntimeExe(root);
+            var handle = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            try
+            {
+                if (versionOf(root) != "v" + version || !string.Equals(Updater.Hash(path), sha, StringComparison.OrdinalIgnoreCase))
+                    throw new ZhRepairException("修复期间官方版本已改变，已取消本次修复。请重新选择线路后重试。");
+                return handle;
+            }
+            catch { handle.Dispose(); throw; }
+        }
+    }
+
     // Launcher-owned Simplified Chinese overlay for VODKA's in-game UI.
     // Official VODKA files are never rewritten: a separate vodka-zh.exe lives
     // beside vodka.exe and reads the translation table from the launcher cache.
@@ -86,6 +126,15 @@ namespace LarpZhLauncher
             return Path.Combine(CacheDir(pack), AssetName(pack) + ".verified");
         }
 
+        static string CacheFile(Pack pack)
+        {
+            // Keep existing offline caches usable. A reissued version with a
+            // different official SHA must not replace a previous build's cache.
+            string legacy = Path.Combine(CacheDir(pack), pack.RuntimeName);
+            if (pack.OfficialSize > 0 || Matches(legacy, pack.RuntimeSize, pack.RuntimeSha)) return legacy;
+            return Path.Combine(CacheDir(pack), AssetName(pack));
+        }
+
         // The upstream ZIP cannot point us to an executable. Only a release published
         // by this launcher repository can supply a matching runtime and its digest.
         static void ReadRelease(Pack pack, string json)
@@ -122,7 +171,8 @@ namespace LarpZhLauncher
             pack.RuntimeSize = 0; // The public page rounds sizes. Record the verified download length.
         }
 
-        static Pack OfficialPack(string root, bool online)
+        // Resolve local identity only. Missing release metadata is fetched by explicit repair.
+        static Pack OfficialPack(string root)
         {
             if (!VodkaRuntime.Installed(root)) return null;
             string tag = VodkaRuntime.Version(root);
@@ -148,6 +198,12 @@ namespace LarpZhLauncher
             string commit = VodkaRuntime.BuildStamp(official).Substring(0, 12);
             var pack = new Pack { Version = version.ToString(), Commit = commit,
                 OfficialSha = Updater.Hash(official).ToLowerInvariant() };
+            ReadReceipt(root, pack);
+            return pack;
+        }
+
+        static bool ReadReceipt(string root, Pack pack)
+        {
             string receipt = Receipt(pack);
             if (File.Exists(receipt) && new FileInfo(receipt).Length <= 128)
             {
@@ -156,11 +212,17 @@ namespace LarpZhLauncher
                     long.TryParse(fields[1], out pack.RuntimeSize) && pack.RuntimeSize > 0 && pack.RuntimeSize <= (128L << 20))
                 {
                     pack.RuntimeSha = fields[0];
-                    if (Matches(Path.Combine(CacheDir(pack), pack.RuntimeName), pack.RuntimeSize, pack.RuntimeSha) ||
-                        Matches(Path.Combine(root, TargetExe), pack.RuntimeSize, pack.RuntimeSha)) return pack;
+                    if (Matches(Path.Combine(root, TargetExe), pack.RuntimeSize, pack.RuntimeSha) ||
+                        Matches(CacheFile(pack), pack.RuntimeSize, pack.RuntimeSha)) return true;
                 }
             }
-            if (!online) return null;
+            pack.RuntimeSha = null;
+            pack.RuntimeSize = 0;
+            return false;
+        }
+
+        static void FetchRelease(Pack pack)
+        {
             try {
                 ReadRelease(pack, Updater.GetText("https://api.github.com/repos/" + Repo +
                     "/releases/tags/vodka-zh-" + pack.Version, 9000));
@@ -169,7 +231,6 @@ namespace LarpZhLauncher
                 ReadAssetPage(pack, Updater.GetText("https://github.com/" + Repo +
                     "/releases/expanded_assets/vodka-zh-" + pack.Version, 12000));
             }
-            return pack;
         }
 
         // Keep both the launcher dictionary and optional local additions outside
@@ -239,9 +300,9 @@ namespace LarpZhLauncher
             finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
         }
 
-        static string EnsureRuntime(Pack pack, Action<long, long> progress)
+        static string EnsureRuntime(string root, Pack pack, bool online, Action<long, long> progress)
         {
-            string cache = Path.Combine(CacheDir(pack), pack.RuntimeName);
+            string cache = CacheFile(pack);
             if (!Matches(cache, pack.RuntimeSize, pack.RuntimeSha))
             {
                 string tmp = cache + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -260,15 +321,20 @@ namespace LarpZhLauncher
                         }
                     }
                     else {
+                        if (!online) return null;
                         if (string.IsNullOrEmpty(pack.DownloadUrl)) throw new IOException("需要重新获取已验证的中文包。");
                         Updater.DownloadVerified(pack.DownloadUrl, tmp, pack.RuntimeSha, 180000, progress);
                     }
                     if (pack.RuntimeSize == 0) pack.RuntimeSize = new FileInfo(tmp).Length;
                     if (pack.RuntimeSize <= 0 || pack.RuntimeSize > (128L << 20) ||
-                        !Matches(tmp, pack.RuntimeSize, pack.RuntimeSha))
+                        !Matches(tmp, pack.RuntimeSize, pack.RuntimeSha) ||
+                        (pack.Commit != null && !VodkaRuntime.BuildStamp(tmp).StartsWith(pack.Commit + "-", StringComparison.Ordinal)))
                         throw new InvalidDataException("VODKA 中文运行时校验失败");
-                    if (File.Exists(cache)) File.Replace(tmp, cache, null);
-                    else File.Move(tmp, cache);
+                    using (ZhRepair.PinOfficial(root, pack.Version, pack.OfficialSha, VodkaRuntime.Version))
+                    {
+                        if (File.Exists(cache)) File.Replace(tmp, cache, null);
+                        else File.Move(tmp, cache);
+                    }
                 }
                 finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
             }
@@ -277,15 +343,26 @@ namespace LarpZhLauncher
 
         static string Prepare(string root, bool online, Action<long, long> progress, out string overlay)
         {
-            Pack pack = OfficialPack(root, online);
+            overlay = null;
+            Pack pack = OfficialPack(root);
+            if (!online && (pack == null || pack.RuntimeSha == null)) return null;
             if (pack == null) throw new IOException("当前官方版本没有匹配的中文程序，或官方文件校验不符。");
+            using (online ? ZhRepair.Acquire(CacheDir(pack), pack.OfficialSha) : null)
+            {
+                // A concurrent repair may have finished between discovery and taking the lock.
+                if (online && pack.RuntimeSha == null && !ReadReceipt(root, pack)) FetchRelease(pack);
+                return Install(root, pack, online, progress, out overlay);
+            }
+        }
+
+        static string Install(string root, Pack pack, bool online, Action<long, long> progress, out string overlay)
+        {
+            overlay = null;
             string target = Path.Combine(root, TargetExe);
             if (!Matches(target, pack.RuntimeSize, pack.RuntimeSha))
             {
-                if (!online && pack.Resource == null &&
-                    !Matches(Path.Combine(CacheDir(pack), pack.RuntimeName), pack.RuntimeSize, pack.RuntimeSha))
-                    throw new IOException("中文程序尚未下载。");
-                string cache = EnsureRuntime(pack, progress);
+                string cache = EnsureRuntime(root, pack, online, progress);
+                if (!online && cache == null) return null;
                 if (cache == null) throw new IOException("缺少配套的中文程序。");
                 string staged = target + "." + Guid.NewGuid().ToString("N") + ".new";
                 try
@@ -294,16 +371,18 @@ namespace LarpZhLauncher
                     if (!Matches(staged, pack.RuntimeSize, pack.RuntimeSha) ||
                         (pack.Commit != null && !VodkaRuntime.BuildStamp(staged).StartsWith(pack.Commit + "-", StringComparison.Ordinal)))
                         throw new InvalidDataException("VODKA 中文程序与上游构建不匹配。");
-                    if (File.Exists(target)) File.Replace(staged, target, null);
-                    else File.Move(staged, target);
+                    using (ZhRepair.PinOfficial(root, pack.Version, pack.OfficialSha, VodkaRuntime.Version))
+                    {
+                        if (File.Exists(target)) File.Replace(staged, target, null);
+                        else File.Move(staged, target);
+                    }
                 }
                 finally { try { if (File.Exists(staged)) File.Delete(staged); } catch { } }
             }
-            if (pack.Commit != null && pack.DownloadUrl != null) {
-                if (!VodkaRuntime.BuildStamp(target).StartsWith(pack.Commit + "-", StringComparison.Ordinal))
-                    throw new InvalidDataException("中文程序与上游构建不匹配。");
+            if (pack.Commit != null && !VodkaRuntime.BuildStamp(target).StartsWith(pack.Commit + "-", StringComparison.Ordinal))
+                throw new InvalidDataException("中文程序与上游构建不匹配。");
+            if (pack.Commit != null && pack.DownloadUrl != null)
                 WriteAtomic(Receipt(pack), Encoding.ASCII.GetBytes(pack.RuntimeSha + " " + pack.RuntimeSize));
-            }
             overlay = WriteOverlay();
             return target;
         }
@@ -311,14 +390,17 @@ namespace LarpZhLauncher
         public static object Status(string root)
         {
             try {
-                var pack = OfficialPack(root, false);
-                if (pack != null && Matches(Path.Combine(root, TargetExe), pack.RuntimeSize, pack.RuntimeSha)) {
+                var pack = OfficialPack(root);
+                if (pack != null && Matches(Path.Combine(root, TargetExe), pack.RuntimeSize, pack.RuntimeSha) &&
+                    (pack.Commit == null || VodkaRuntime.BuildStamp(Path.Combine(root, TargetExe)).StartsWith(pack.Commit + "-", StringComparison.Ordinal))) {
                     byte[] bytes = OverlayBytes();
                     if (Matches(Path.Combine(BaseDir(), OverlayName), bytes.Length, HashBytes(bytes)))
                         return new { ready = true, message = "游戏内中文已就绪，新词条保留英文" };
                 }
+                if (pack != null && File.Exists(Path.Combine(CacheDir(pack), pack.OfficialSha + ".repair-lock")))
+                    return new { ready = false, message = "正在后台修复游戏内中文，可先使用官方原版。" };
             } catch (Exception ex) { AppendLog(ex.Message); }
-            return new { ready = false, message = "启动时将尝试恢复游戏内中文" };
+            return new { ready = false, message = "游戏内中文尚未就绪，可在后台修复。" };
         }
 
         public static void Require(string root, Action<long, long> progress)
@@ -327,6 +409,7 @@ namespace LarpZhLauncher
                 string overlay;
                 Prepare(root, true, progress, out overlay);
             }
+            catch (ZhRepairException ex) { throw new IOException(Pending + ex.Message, ex); }
             catch (Exception ex)
             {
                 AppendLog(ex.Message);
@@ -335,13 +418,13 @@ namespace LarpZhLauncher
             }
         }
 
-        // The UI has already requested a repair or obtained the user's consent
-        // to run in English. Never use an old engine or issue a second download.
+        // Launch is offline. A separate repair can prepare matching files for a later launch.
         public static string Ensure(string root, IDictionary<string, string> env, Action<long, long> progress)
         {
             try {
                 string overlay;
                 string target = Prepare(root, false, progress, out overlay);
+                if (target == null) return Paths.RuntimeExe(root);
                 if (env != null)
                 {
                     env["LARP_ZH_OVERLAY"] = overlay;

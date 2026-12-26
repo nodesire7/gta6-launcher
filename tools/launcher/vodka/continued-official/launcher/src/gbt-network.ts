@@ -2,9 +2,11 @@ import { invoke } from '@tauri-apps/api/core'
 import { networkRequest, type NetworkMode, type NetworkSettings } from './gbt-model'
 
 const descriptions: Record<NetworkMode, string> = {
-  system: '使用 Windows 的代理规则。GitHub 未配置系统代理时，可使用原有的 GitHub 下载镜像。',
-  direct: '所有线路直接连接上游，跳过系统代理和 GitHub 下载镜像。',
-  custom: '所有线路共用此代理，跳过 GitHub 下载镜像。',
+  system: '仅按 Windows 代理规则连接。未设置代理的站点直接连接。',
+  fastgithub: '内置 FastGithub 仅加速 GitHub 及其下载域名，无需安装其他软件，也不使用第三方镜像。其他站点沿用系统代理。',
+  auto: '优先使用系统代理。若 GitHub 未走系统代理，自动启用内置 FastGithub，并对 GitHub 下载镜像测速择优。',
+  direct: '直接连接各站点，跳过代理、内置加速和下载镜像。',
+  custom: '所有站点共用下方的代理，跳过内置加速和下载镜像。',
 }
 
 export async function openNetwork(): Promise<boolean> {
@@ -25,16 +27,18 @@ export async function openNetwork(): Promise<boolean> {
   dialog.setAttribute('aria-labelledby', 'gbt-network-title')
   dialog.innerHTML = `
     <h2 id="gbt-network-title">线路统一代理</h2>
-    <p>所有线路的更新检查、组件和扩展下载共用此设置。保存后对新请求生效。</p>
+    <p>中文启动器和所有线路的更新检查、更新包下载，以及组件和扩展下载共用此设置。保存后立即对新请求生效。</p>
     ${unreadable ? '<p role="alert" class="gbt-error">无法读取已保存的代理配置。请重新选择连接方式并保存以覆盖旧设置。取消将保留原文件。</p>' : ''}
     <fieldset>
       <label for="gbt-mode">连接方式</label>
       <select id="gbt-mode" class="gbt-control" aria-describedby="gbt-mode-note">
-        <option value="system">系统代理</option>
+        <option value="system">系统代理（默认）</option>
+        <option value="fastgithub">FastGithub（内置）</option>
+        <option value="auto">自动选择</option>
         <option value="direct">直接连接</option>
         <option value="custom">自定义 HTTP / SOCKS</option>
       </select>
-      <p id="gbt-mode-note"></p>
+      <p id="gbt-mode-note" aria-live="polite"></p>
       <div id="gbt-custom">
         <label for="gbt-url">代理地址</label>
         <div class="gbt-inline">

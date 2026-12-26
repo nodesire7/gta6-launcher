@@ -539,6 +539,7 @@ function wireEvents(): void {
   )
 
   window.addEventListener('focus', () => {
+    if (state.starting) return
     void refreshMods()
     void refreshSettings()
     void refreshDisplays()

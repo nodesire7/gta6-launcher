@@ -137,10 +137,12 @@ pub(crate) async fn install_compiler_ipc(
 }
 
 #[tauri::command]
-pub(crate) fn import_launcher_settings(state: State<'_, Launcher>, import: bool) -> Reply<Config> {
-    let (_op, _settings) = begin_operation(&state, "An operation is in progress")?;
-    if state.runner.busy() {
-        return Err("Stop the active operation first".into());
-    }
-    reply(accept(&state.base, import))
+pub(crate) async fn import_launcher_settings(state: State<'_, Launcher>, import: bool) -> Reply<Config> {
+    crate::launcher_io(&state, move |state| {
+        let (_op, _settings) = begin_operation(state, "An operation is in progress")?;
+        if state.runner.busy() {
+            return Err("Stop the active operation first".into());
+        }
+        reply(accept(&state.base, import))
+    }).await
 }

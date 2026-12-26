@@ -44,8 +44,8 @@ using System.Threading.Tasks;
 [assembly: AssemblyProduct("larp 简体中文整合包")]
 [assembly: AssemblyCompany("A-FEI-")]
 [assembly: AssemblyCopyright("GPL-3.0-or-later | 上游 git.larpcity.xyz/larpcity/larp | 网盘 pan.gbtgame.me")]
-[assembly: AssemblyVersion("2.35.0.0")]
-[assembly: AssemblyFileVersion("2.35.0.0")]
+[assembly: AssemblyVersion("2.35.1.0")]
+[assembly: AssemblyFileVersion("2.35.1.0")]
 
 namespace LarpZhLauncher
 {
@@ -57,7 +57,7 @@ namespace LarpZhLauncher
         public const string NetDiskText = "pan.gbtgame.me";
         public const string Upstream = "https://git.larpcity.xyz/larpcity/larp";
         public const string DocsUrl = "https://github.com/nodesire7/gta6-launcher/blob/main/zh-cn/README.md";
-        public const string Version = "2.35.0";
+        public const string Version = "2.35.1";
 
         /// <summary>这份汉化对齐的上游版本；运行时更新后文档可能滞后，界面上会提示。</summary>
         public const string LocalizedBaseline = "v1.1.11";
@@ -740,7 +740,7 @@ namespace LarpZhLauncher
             {
                 releases = Updater.FetchReleases(repo, new Endpoint { Name = "GitHub", Prefix = "" }, 20000);
             }
-            catch (Exception) { return null; }
+            catch (Exception) { throw new IOException("无法检查中文启动器更新，请检查线路统一代理和网络连接后重试。"); }
             string baseUrl = "https://github.com/" + repo + "/releases/";
             foreach (UpstreamRelease release in releases)
             {
@@ -750,7 +750,7 @@ namespace LarpZhLauncher
                     !Version.TryParse(tag.Substring(1), out candidate) || candidate.CompareTo(latest) <= 0) continue;
                 string html;
                 try { html = Updater.GetText(baseUrl + "expanded_assets/" + tag, 20000); }
-                catch (Exception) { continue; }
+                catch (Exception) { throw new IOException("无法获取中文启动器更新文件列表，请检查线路统一代理和网络连接后重试。"); }
                 foreach (Match row in Regex.Matches(html, @"<li\b[^>]*>.*?</li>", RegexOptions.Singleline))
                 {
                     Match href = Regex.Match(row.Value, "href=\"/" + Regex.Escape(repo + "/releases/download/" + tag + "/") + "([A-Za-z0-9._-]+)\"");

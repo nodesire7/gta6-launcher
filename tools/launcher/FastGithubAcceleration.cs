@@ -17,25 +17,19 @@ namespace LarpZhLauncher
     /// launcher's HTTP requests through a loopback CONNECT proxy, so it needs
     /// no system DNS change, system proxy change or trusted CA certificate.
     /// TLS still goes end-to-end to the selected GitHub edge with the original
-    /// host name as SNI; a DNS/proxy failure always falls back to a normal
-    /// connection.
+    /// host name as SNI. Ordinary DNS is also a candidate if TCP DNS is blocked.
     /// </summary>
     internal static class FastGithubAcceleration
     {
+        internal static readonly NetworkCredential Login = new NetworkCredential("gbt", Guid.NewGuid().ToString("N"));
         static readonly Lazy<FastGithubConnector> Connector =
-            new Lazy<FastGithubConnector>(delegate { return new FastGithubConnector(); });
+            new Lazy<FastGithubConnector>(delegate { return new FastGithubConnector(null, Login); });
 
-        internal static void Apply(HttpWebRequest request)
+        internal static Uri Address { get { return new Uri(Connector.Value.Address); } }
+
+        internal static bool Eligible(Uri uri)
         {
-            try
-            {
-                if (request == null) return;
-                Uri uri = request.RequestUri;
-                if (!IsGitHubHost(uri.Host)) return;
-                if (request.Proxy != null && !request.Proxy.IsBypassed(uri)) return;
-                request.Proxy = new WebProxy(Connector.Value.Address);
-            }
-            catch { }
+            return uri.Scheme == Uri.UriSchemeHttps && uri.Port == 443 && IsGitHubHost(uri.Host);
         }
 
         internal static void Prewarm()
@@ -77,14 +71,11 @@ namespace LarpZhLauncher
 
         internal string Address { get; private set; }
 
-        internal FastGithubConnector() : this(null, null) { }
-
         internal FastGithubConnector(Func<string, int, TcpClient> connector, NetworkCredential credentials)
         {
             connect = connector ?? ConnectFast;
-            if (credentials != null)
-                authorization = "Proxy-Authorization: Basic " + Convert.ToBase64String(
-                    Encoding.ASCII.GetBytes(credentials.UserName + ":" + credentials.Password));
+            authorization = Convert.ToBase64String(
+                Encoding.ASCII.GetBytes(credentials.UserName + ":" + credentials.Password));
             listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start(64);
             Address = "http://127.0.0.1:" + ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -124,7 +115,9 @@ namespace LarpZhLauncher
                     WriteAscii(stream, "HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
                     return;
                 }
-                if (authorization != null && Array.IndexOf(lines, authorization) < 0)
+                const string prefix = "Proxy-Authorization: Basic ";
+                if (!Array.Exists(lines, line => line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                                             && line.Substring(prefix.Length) == authorization))
                 {
                     WriteAscii(stream, "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"GBT\"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
                     return;
@@ -229,6 +222,8 @@ namespace LarpZhLauncher
 
         TcpClient ConnectFast(string host, int port)
         {
+            if (port != 443 || Uri.CheckHostName(host) != UriHostNameType.Dns || !FastGithubAcceleration.IsGitHubHost(host))
+                return null;
             List<IPAddress> addresses = AddressesFor(host);
             foreach (IPAddress address in addresses)
             {

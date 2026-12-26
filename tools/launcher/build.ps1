@@ -15,6 +15,7 @@ param(
     [string]$OutDir,
     [string]$VodkaZhRuntime090,
     [string]$VodkaZhRuntime091,
+    [string]$VodkaContinuedZhRuntime111,
     [switch]$UseInstalledDependencies,
     [switch]$ToolsOnly
 )
@@ -138,9 +139,14 @@ $cscArgs = @(
     (Join-Path $here 'input/BindingEditor.cs'),
     (Join-Path $here 'garage/GarageAddon.cs')
 )
-foreach ($pair in @(@('090', $VodkaZhRuntime090), @('091', $VodkaZhRuntime091))) {
+foreach ($pair in @(@('VodkaZhRuntime090', $VodkaZhRuntime090), @('VodkaZhRuntime091', $VodkaZhRuntime091),
+                    @('VodkaContinuedZhRuntime111', $VodkaContinuedZhRuntime111))) {
     if (!$pair[1]) { continue }
-    $resource = 'VodkaZhRuntime' + $pair[0]
+    $resource = $pair[0]
+    if ($resource -eq 'VodkaContinuedZhRuntime111' -and
+        (Get-FileHash -LiteralPath $pair[1] -Algorithm SHA256).Hash -ne '6fee06aa247e1687839fa9a263271f7b0090dada7dc08c238ee87760463fb424') {
+        throw 'Vodka Continued 1.1.1 中文程序校验失败'
+    }
     $zhRuntime = Get-Item -LiteralPath $pair[1] -ErrorAction Stop
     $compressed = Join-Path $here ("obj/" + $resource + ".gz")
     $inputFile = $zhRuntime.OpenRead()

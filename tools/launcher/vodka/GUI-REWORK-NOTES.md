@@ -4,7 +4,7 @@ Branch: `rework/official-continued-gui` (do not merge `continued-official/` into
 
 ## Integration status
 
-The v2.35.0 adapter is wired to the imported GUI with the 1.1.1 launcher delta. See [review and verification](GUI-REVIEW.md). The original plan follows.
+The v2.35.1 adapter is wired to the imported GUI with the 1.1.1 launcher delta. See [review and verification](GUI-REVIEW.md). The original plan follows.
 
 ## Decision
 

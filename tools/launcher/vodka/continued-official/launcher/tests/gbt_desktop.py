@@ -38,6 +38,15 @@ def check_network(page, shot):
         expect(mode).to_have_count(0)
     open_dialog()
     expect(mode).to_have_value("system")
+    for choice in ('fastgithub', 'auto', 'system'):
+        mode.select_option(choice)
+        expect(url).to_be_hidden()
+        if choice == 'fastgithub':
+            expect(page.locator('#gbt-mode-note')).to_contain_text('FastGithub')
+            shot('FastGithub')
+        save()
+        open_dialog()
+        expect(mode).to_have_value(choice)
     mode.select_option('custom')
     url.fill('socks5://127.0.0.1:1080')
     shot('Proxy')
@@ -64,6 +73,14 @@ def check_network(page, shot):
             assert server.attempts.get(timeout=3).startswith(b'CONNECT ')
             assert invoke(page, 'gbt_network', {'operation':'get'}) == saved
             save()
+            while not server.attempts.empty():
+                server.attempts.get()
+            try:
+                invoke(page, 'gbt_check_update', {})
+                raise AssertionError("Launcher update ignored a failing proxy")
+            except Error as error:
+                assert '线路统一代理' in str(error), str(error)
+            assert server.attempts.get(timeout=3).startswith(b'CONNECT github.com:443 ')
             while not server.attempts.empty():
                 server.attempts.get()
             try:

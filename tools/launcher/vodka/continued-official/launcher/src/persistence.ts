@@ -213,6 +213,9 @@ function scheduleColorSave(): void {
 }
 
 async function refreshSettings(report = false): Promise<void> {
+  // Play holds the settings lock during preflight. Polls and tab changes can
+  // wait until the next refresh on either track. Keep pending writes separate.
+  if (state.starting) return
   if (state.foreignTrack) return refreshTrackSettings(report)
   if (state.savingCount > 0 || Object.keys(state.pendingSettingWrites).length > 0 || !state.config.paths.dataDir) return
   const request = ++state.settingsRequest

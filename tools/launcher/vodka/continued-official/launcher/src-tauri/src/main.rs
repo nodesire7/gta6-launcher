@@ -225,6 +225,19 @@ async fn check_bundled_shaders(larp_exe: PathBuf) -> Reply<()> {
     .map_err(|error| error.to_string())?
 }
 
+// Never wait on the settings gate or a helper process on the window thread.
+// Keep the entire synchronous transaction on a worker so its guards cannot
+// survive an await or be released between validation and the write.
+async fn launcher_io<T: Send + 'static>(
+    state: &Launcher,
+    work: impl FnOnce(&Launcher) -> Reply<T> + Send + 'static,
+) -> Reply<T> {
+    let state = state.clone();
+    async_runtime::spawn_blocking(move || work(&state))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 // The mutex serializes saves. A transition to frozen waits for the last
 // writer, then releases the mutex so a late IPC cannot block the UI thread
 // (including CloseRequested) during a download.
@@ -266,6 +279,23 @@ fn freeze_for_update<T>(state: &Launcher, update: impl FnOnce() -> Result<T>) ->
         *state.settings_io.lock().unwrap() = false;
     }
     result
+}
+
+#[test]
+fn settings_commands_run_off_the_caller_and_share_the_write_gate() {
+    let state = Launcher::new(PathBuf::new());
+    let caller = std::thread::current().id();
+    let check = move |worker: &Launcher| {
+        assert_ne!(caller, std::thread::current().id());
+        let _guard = settings_write(&worker.settings_io)?;
+        Ok(())
+    };
+    async_runtime::block_on(launcher_io(&state, check)).unwrap();
+    *state.settings_io.lock().unwrap() = true;
+    assert_eq!(
+        async_runtime::block_on(launcher_io(&state, check)).unwrap_err(),
+        "An update is in progress"
+    );
 }
 
 #[test]
@@ -388,50 +418,59 @@ fn updater_runtime_install_keeps_operations_exclusive_and_settings_available() {
 }
 
 #[tauri::command]
-fn save_config(
+async fn save_config(
     app: AppHandle,
     state: State<'_, Launcher>,
     memory: State<'_, window_state::Memory>,
     config: Config,
 ) -> Reply<()> {
-    let _lock = settings_write(&state.settings_io)?;
     let remember = config.remember_window_state;
     let theme = config.theme.clone();
-    reply(platform::ready(&state.base).and_then(|_| gbt_bridge::save_config(&state, config)))?;
+    launcher_io(&state, move |state| {
+        let _lock = settings_write(&state.settings_io)?;
+        reply(platform::ready(&state.base).and_then(|_| gbt_bridge::save_config(state, config)))
+    }).await?;
+    // Window callbacks can re-enter the launcher. Release the gate first.
     memory.set_enabled(remember);
     window_state::sync_windows_chrome(&app, &theme);
     Ok(())
 }
 
 #[tauri::command]
-fn edit_profile(
+async fn edit_profile(
     state: State<'_, Launcher>,
     config: Config,
     action: profiles::Action,
 ) -> Reply<(Config, Values)> {
-    gbt_bridge::require_continued(&state)?;
-    let (_operation, _settings) = begin_operation(&state, "profile-busy")?;
-    if state.runner.busy() {
-        return Err("profile-busy".into());
-    }
-    reply(platform::ready(&state.base))?;
-    profiles::edit(&state.base, config, action).map_err(|error| error.to_string())
+    launcher_io(&state, move |state| {
+        gbt_bridge::require_continued(state)?;
+        let (_operation, _settings) = begin_operation(state, "profile-busy")?;
+        if state.runner.busy() {
+            return Err("profile-busy".into());
+        }
+        reply(platform::ready(&state.base))?;
+        profiles::edit(&state.base, config, action).map_err(|error| error.to_string())
+    }).await
 }
 
 #[tauri::command]
-fn export_profile(state: State<'_, Launcher>, config: Config, path: PathBuf) -> Reply<()> {
-    gbt_bridge::require_continued(&state)?;
-    let _settings = settings_write(&state.settings_io)?;
-    reply(profiles::export(config, &path))
+async fn export_profile(state: State<'_, Launcher>, config: Config, path: PathBuf) -> Reply<()> {
+    launcher_io(&state, move |state| {
+        gbt_bridge::require_continued(state)?;
+        let _settings = settings_write(&state.settings_io)?;
+        reply(profiles::export(config, &path))
+    }).await
 }
 
 #[tauri::command]
-fn load_settings(state: State<'_, Launcher>, data_dir: PathBuf) -> Reply<Values> {
-    let _lock = state.settings_io.lock().unwrap();
-    if !gbt_bridge::continued(&state) {
-        return reply(gbt_bridge::track_settings(&state, None, &data_dir, None));
-    }
-    reply(config::data_dir(&data_dir).and_then(|dir| settings::load(&dir)))
+async fn load_settings(state: State<'_, Launcher>, data_dir: PathBuf) -> Reply<Values> {
+    launcher_io(&state, move |state| {
+        let _lock = state.settings_io.lock().unwrap();
+        if !gbt_bridge::continued(state) {
+            return reply(gbt_bridge::track_settings(state, None, &data_dir, None));
+        }
+        reply(config::data_dir(&data_dir).and_then(|dir| settings::load(&dir)))
+    }).await
 }
 
 #[tauri::command]
@@ -441,36 +480,40 @@ fn load_vram_observed(data_dir: PathBuf) -> Option<settings::VramObserved> {
 }
 
 #[tauri::command]
-fn save_settings(state: State<'_, Launcher>, data_dir: PathBuf, changes: Values) -> Reply<Values> {
-    let _lock = settings_write(&state.settings_io)?;
-    if !gbt_bridge::continued(&state) {
-        return reply(gbt_bridge::track_settings(&state, None, &data_dir, Some(&changes)));
-    }
-    reply(config::data_dir(&data_dir).and_then(|dir| {
-        if changes.iter().any(|(k, v)| v != settings::DEFAULT && matches!(k.as_str(), "menu_key" | "panel_key" | "first_person_key"))
-            && let Some(config) = Config::read_saved(&state.base)?
-        {
-            let path = bindings::resolve_path(&config.paths.bindings, &config.paths.game_dir, &dir, &state.base);
-            bindings::check_assigned_keys(&path, &changes)?;
+async fn save_settings(state: State<'_, Launcher>, data_dir: PathBuf, changes: Values) -> Reply<Values> {
+    launcher_io(&state, move |state| {
+        let _lock = settings_write(&state.settings_io)?;
+        if !gbt_bridge::continued(state) {
+            return reply(gbt_bridge::track_settings(state, None, &data_dir, Some(&changes)));
         }
-        settings::save(&dir, &changes)
-    }))
+        reply(config::data_dir(&data_dir).and_then(|dir| {
+            if changes.iter().any(|(k, v)| v != settings::DEFAULT && matches!(k.as_str(), "menu_key" | "panel_key" | "first_person_key"))
+                && let Some(config) = Config::read_saved(&state.base)?
+            {
+                let path = bindings::resolve_path(&config.paths.bindings, &config.paths.game_dir, &dir, &state.base);
+                bindings::check_assigned_keys(&path, &changes)?;
+            }
+            settings::save(&dir, &changes)
+        }))
+    }).await
 }
 
 #[tauri::command]
-fn load_bindings(
+async fn load_bindings(
     state: State<'_, Launcher>,
     bindings_path: PathBuf,
     game_dir: PathBuf,
     data_dir: PathBuf,
 ) -> Reply<bindings::BindingsPayload> {
-    let _lock = state.settings_io.lock().unwrap();
-    let target = bindings::resolve_path(&bindings_path, &game_dir, &data_dir, &state.base);
-    reply(bindings::load(&target))
+    launcher_io(&state, move |state| {
+        let _lock = state.settings_io.lock().unwrap();
+        let target = bindings::resolve_path(&bindings_path, &game_dir, &data_dir, &state.base);
+        reply(bindings::load(&target))
+    }).await
 }
 
 #[tauri::command]
-fn save_bindings(
+async fn save_bindings(
     state: State<'_, Launcher>,
     bindings_path: PathBuf,
     game_dir: PathBuf,
@@ -478,29 +521,33 @@ fn save_bindings(
     expected: bindings::Source,
     bindings: bindings::Bindings,
 ) -> Reply<bindings::BindingsPayload> {
-    let _lock = settings_write(&state.settings_io)?;
-    reply(bindings::write_resolved(
-        &bindings_path, &game_dir, &data_dir, &state.base, Some(&expected),
-        |path| {
-            bindings::check_shortcuts(path, &data_dir, &bindings)?;
-            bindings::edit(path, &expected, Some(bindings.clone()))
-        },
-    ))
+    launcher_io(&state, move |state| {
+        let _lock = settings_write(&state.settings_io)?;
+        reply(bindings::write_resolved(
+            &bindings_path, &game_dir, &data_dir, &state.base, Some(&expected),
+            |path| {
+                bindings::check_shortcuts(path, &data_dir, &bindings)?;
+                bindings::edit(path, &expected, Some(bindings.clone()))
+            },
+        ))
+    }).await
 }
 
 #[tauri::command]
-fn reset_bindings(
+async fn reset_bindings(
     state: State<'_, Launcher>,
     bindings_path: PathBuf,
     game_dir: PathBuf,
     data_dir: PathBuf,
     expected: bindings::Source,
 ) -> Reply<bindings::BindingsPayload> {
-    let _lock = settings_write(&state.settings_io)?;
-    reply(bindings::write_resolved(
-        &bindings_path, &game_dir, &data_dir, &state.base, Some(&expected),
-        |path| bindings::edit(path, &expected, None),
-    ))
+    launcher_io(&state, move |state| {
+        let _lock = settings_write(&state.settings_io)?;
+        reply(bindings::write_resolved(
+            &bindings_path, &game_dir, &data_dir, &state.base, Some(&expected),
+            |path| bindings::edit(path, &expected, None),
+        ))
+    }).await
 }
 
 #[tauri::command]
@@ -937,16 +984,18 @@ fn list_mod_profiles(state: State<'_, Launcher>) -> Reply<mods::profiles::Summar
 }
 
 #[tauri::command]
-fn edit_mod_profile(
+async fn edit_mod_profile(
     state: State<'_, Launcher>,
     config: Config,
     action: mods::profiles::Action,
     active: String,
 ) -> Reply<Config> {
-    change_mod(&state, || {
-        platform::ready(&state.base)?;
-        mods::profiles::edit_checked(&state.base, config, action, &active)
-    })
+    launcher_io(&state, move |state| {
+        change_mod(state, || {
+            platform::ready(&state.base)?;
+            mods::profiles::edit_checked(&state.base, config, action, &active)
+        })
+    }).await
 }
 
 #[tauri::command]
@@ -955,18 +1004,22 @@ fn check_mods_dir(config: Config, path: PathBuf) -> Reply<PathBuf> {
 }
 
 #[tauri::command]
-fn toggle_mod(state: State<'_, Launcher>, config: Config, path: PathBuf, enabled: bool) -> Reply<PathBuf> {
-    change_mod(&state, || mods::set_enabled(&config, &path, enabled))
+async fn toggle_mod(state: State<'_, Launcher>, config: Config, path: PathBuf, enabled: bool) -> Reply<PathBuf> {
+    launcher_io(&state, move |state| change_mod(state, || mods::set_enabled(&config, &path, enabled))).await
 }
 
 #[tauri::command]
-fn toggle_vise(state: State<'_, Launcher>, config: Config, enabled: bool) -> Reply<()> {
-    change_mod(&state, || mods::set_vise_enabled(&config, enabled))
+async fn toggle_vise(state: State<'_, Launcher>, config: Config, enabled: bool) -> Reply<()> {
+    launcher_io(&state, move |state| {
+        change_mod(state, || mods::set_vise_enabled(&config, enabled))
+    }).await
 }
 
 #[tauri::command]
-fn toggle_vise_item(state: State<'_, Launcher>, config: Config, kind: String, name: String, enabled: bool) -> Reply<()> {
-    change_mod(&state, || mods::set_vise_item_enabled(&config, &kind, &name, enabled))
+async fn toggle_vise_item(state: State<'_, Launcher>, config: Config, kind: String, name: String, enabled: bool) -> Reply<()> {
+    launcher_io(&state, move |state| {
+        change_mod(state, || mods::set_vise_item_enabled(&config, &kind, &name, enabled))
+    }).await
 }
 
 // The first time, this downloads both add-ons.
@@ -979,12 +1032,14 @@ async fn set_quit_game(state: State<'_, Launcher>, config: Config, enabled: bool
 }
 
 #[tauri::command]
-fn open_mods_folder(state: State<'_, Launcher>, config: Config, kind: String) -> Reply<()> {
-    let dir = {
-        let _settings = settings_write(&state.settings_io)?;
-        reply(mods::open_target(&config, &kind))? // May create the folder.
-    };
-    reply(open_directory(&dir))
+async fn open_mods_folder(state: State<'_, Launcher>, config: Config, kind: String) -> Reply<()> {
+    launcher_io(&state, move |state| {
+        let dir = {
+            let _settings = settings_write(&state.settings_io)?;
+            reply(mods::open_target(&config, &kind))? // May create the folder.
+        };
+        reply(open_directory(&dir))
+    }).await
 }
 
 fn open_directory(path: &Path) -> Result<()> {
@@ -992,13 +1047,15 @@ fn open_directory(path: &Path) -> Result<()> {
 }
 
 #[tauri::command]
-fn open_logs(state: State<'_, Launcher>) -> Reply<()> {
-    let logs = state.base.join("logs");
-    if !logs.is_dir() {
-        let _settings = settings_write(&state.settings_io)?;
-        reply(fs::create_dir_all(&logs).context("Creating the logs folder"))?;
-    }
-    reply(open_directory(&logs))
+async fn open_logs(state: State<'_, Launcher>) -> Reply<()> {
+    launcher_io(&state, move |state| {
+        let logs = state.base.join("logs");
+        if !logs.is_dir() {
+            let _settings = settings_write(&state.settings_io)?;
+            reply(fs::create_dir_all(&logs).context("Creating the logs folder"))?;
+        }
+        reply(open_directory(&logs))
+    }).await
 }
 
 #[tauri::command]
@@ -1111,6 +1168,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             gbt_bridge::gbt_action,
+            gbt_bridge::launch::gbt_prepare_zh,
             gbt_bridge::gbt_track_settings,
             gbt_network::gbt_network,
             gbt_update::gbt_check_update,

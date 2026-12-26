@@ -88,8 +88,9 @@ namespace LarpZhLauncher
         static NetworkProxy Parse(Input input)
         {
             if (input == null) throw new IOException("请输入线路代理设置。");
-            if (input.mode == "system" || input.mode == "direct") return new NetworkProxy(input.mode);
-            if (input.mode != "custom") throw new IOException("请选择系统代理、直连或自定义代理。");
+            if (input.mode == "system" || input.mode == "direct" || input.mode == "fastgithub" || input.mode == "auto")
+                return new NetworkProxy(input.mode);
+            if (input.mode != "custom") throw new IOException("请选择有效的线路连接方式。");
             string value = (input.url ?? "").Trim();
             var match = Regex.Match(value, @"\A(?<scheme>http|socks|socks4a?|socks5h?)://(?:(?<user>[^:/@?#\\\s]+)(?::(?<pass>[^/@?#\\\s]*))?@)?(?<host>\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+):(?<port>[0-9]{1,5})/?\z",
                                     RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -128,22 +129,91 @@ namespace LarpZhLauncher
             return new { mode, url = endpoint, hasCredentials = login != null };
         }
 
-        // The private resolve operation is consumed only by the Rust HTTP client.
-        // The WebView can retrieve the endpoint, never the authenticated URL.
-        object Resolve(string destination)
+        // Re-evaluate every redirect. Never send loopback credentials to a system proxy.
+        sealed class GithubProxy : IWebProxy, ICredentials
         {
-            if (mode != "system" || string.IsNullOrEmpty(destination)) return new { mode, url = secretUrl };
+            readonly bool automatic;
+            readonly IWebProxy system = WebRequest.GetSystemWebProxy();
+
+            internal GithubProxy(bool automatic) { this.automatic = automatic; }
+
+            internal bool Accelerate(Uri target)
+            {
+                return FastGithubAcceleration.Eligible(target) && (!automatic || system == null || system.IsBypassed(target));
+            }
+
+            public bool IsBypassed(Uri target)
+            {
+                return !Accelerate(target) && (system == null || system.IsBypassed(target));
+            }
+
+            public Uri GetProxy(Uri target)
+            {
+                if (Accelerate(target)) return FastGithubAcceleration.Address;
+                return system == null ? target : system.GetProxy(target);
+            }
+
+            public ICredentials Credentials { get { return this; } set { throw new NotSupportedException(); } }
+
+            public NetworkCredential GetCredential(Uri uri, string authType)
+            {
+                if (uri.IsLoopback && uri.GetLeftPart(UriPartial.Authority) == FastGithubAcceleration.Address.GetLeftPart(UriPartial.Authority))
+                    return FastGithubAcceleration.Login;
+                return system == null || system.Credentials == null ? null : system.Credentials.GetCredential(uri, authType);
+            }
+        }
+
+        static Uri Target(string destination)
+        {
             Uri target;
             if (!Uri.TryCreate(destination, UriKind.Absolute, out target) ||
                 (target.Scheme != "http" && target.Scheme != "https")) throw new IOException("测试地址无效。");
+            return target;
+        }
+
+        // These private operations are not exposed to the WebView. Only the Rust
+        // client receives authenticated proxy URLs, over its own anonymous pipes.
+        object Resolve(string destination)
+        {
+            if (mode == "custom" || mode == "direct" || string.IsNullOrEmpty(destination)) return new { mode, url = secretUrl };
+            Uri target = Target(destination);
+            var github = proxy.Value as GithubProxy;
+            if (github != null && github.Accelerate(target)) return new { mode = "fastgithub", url = "" };
+            string server = SystemServer(target);
+            return new { mode = server.Length == 0 ? "direct" : "custom", url = server };
+        }
+
+        string SystemServer(Uri target)
+        {
             IWebProxy system = proxy.Value;
             Uri server = system == null || system.IsBypassed(target) ? null : system.GetProxy(target);
-            if (server == null || server == target) return new { mode = "direct", url = "" };
-            return new { mode = "custom", url = server.AbsoluteUri };
+            return server == null || server == target ? "" : server.AbsoluteUri;
+        }
+
+        object Client()
+        {
+            if (mode == "custom" || mode == "direct") return new { mode, url = secretUrl };
+            var serializer = new JavaScriptSerializer();
+            Console.WriteLine(serializer.Serialize(new { mode }));
+            using (var reader = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8))
+            {
+                string origin;
+                while ((origin = reader.ReadLine()) != null)
+                {
+                    Uri target = Target(origin);
+                    var github = proxy.Value as GithubProxy;
+                    string address = github != null && github.Accelerate(target)
+                        ? new UriBuilder(FastGithubAcceleration.Address) { UserName = "gbt", Password = FastGithubAcceleration.Login.Password }.Uri.AbsoluteUri
+                        : SystemServer(target);
+                    Console.WriteLine(serializer.Serialize(new { url = address }));
+                }
+            }
+            return null;
         }
 
         internal static object Bridge(string action, string destination)
         {
+            if (action == "network-client") return Current.Value.Client();
             if (action == "network-get") return Current.Value.PublicSettings();
             if (action == "network-resolve") return Current.Value.Resolve(destination);
             if (action != "network-save" && action != "network-test") throw new IOException("未知的线路代理操作。");
@@ -173,9 +243,17 @@ namespace LarpZhLauncher
             get
             {
                 var settings = Current.Value;
-                if (settings.mode != "system") return false;
-                var system = settings.proxy.Value;
-                return system == null || system.IsBypassed(new Uri(Updater.ProbeUrl));
+                if (settings.mode != "auto") return false;
+                return ((GithubProxy)settings.proxy.Value).Accelerate(new Uri(Updater.ProbeUrl));
+            }
+        }
+
+        internal static string GitHubRouteName
+        {
+            get
+            {
+                var github = Current.Value.proxy.Value as GithubProxy;
+                return github != null && github.Accelerate(new Uri(Updater.ProbeUrl)) ? "GitHub（FastGithub 优选 IP）" : "GitHub";
             }
         }
 
@@ -188,7 +266,6 @@ namespace LarpZhLauncher
         {
             var request = (HttpWebRequest)WebRequest.Create(url);
             request.Proxy = proxy.Value;
-            if (mode == "system") FastGithubAcceleration.Apply(request);
             request.UserAgent = "larp-launcher/" + AppInfo.Version;
             return request;
         }
@@ -206,7 +283,9 @@ namespace LarpZhLauncher
                 using (var response = (HttpWebResponse)req.GetResponse())
                 {
                     if ((int)response.StatusCode < 200 || (int)response.StatusCode >= 400) throw new IOException();
-                    return "已连接 GitHub，耗时 " + timer.ElapsedMilliseconds + " 毫秒。";
+                    var github = proxy.Value as GithubProxy;
+                    string via = github != null && github.Accelerate(req.RequestUri) ? "（FastGithub 优选 IP）" : "";
+                    return "已连接 GitHub" + via + "，耗时 " + timer.ElapsedMilliseconds + " 毫秒。";
                 }
             }
             catch (WebException ex)
@@ -240,6 +319,7 @@ namespace LarpZhLauncher
         {
             if (mode == "direct") return null;
             if (mode == "system") return WebRequest.GetSystemWebProxy();
+            if (mode == "fastgithub" || mode == "auto") return new GithubProxy(mode == "auto");
             var uri = new Uri(endpoint);
             if (uri.Scheme == "http") return new FixedProxy(uri, login);
             // .NET Framework 4.8 understands only HTTP proxies. Reuse the process-local

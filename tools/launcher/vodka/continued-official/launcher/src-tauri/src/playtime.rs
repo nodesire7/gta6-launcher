@@ -77,13 +77,15 @@ fn reset(path: &Path) -> Result<()> {
 }
 
 #[tauri::command]
-pub(crate) fn reset_playtime(state: State<'_, Launcher>) -> Reply<()> {
-    // Serialize with launch reservation, including quick play from a shortcut.
-    let (_operation, _settings) = begin_operation(&state, "Launcher busy")?;
-    if state.runner.busy() {
-        return Err("Launcher busy".into());
-    }
-    reply(reset(&state.base.join(FILE)))
+pub(crate) async fn reset_playtime(state: State<'_, Launcher>) -> Reply<()> {
+    crate::launcher_io(&state, move |state| {
+        // Serialize with launch reservation, including quick play from a shortcut.
+        let (_operation, _settings) = begin_operation(state, "Launcher busy")?;
+        if state.runner.busy() {
+            return Err("Launcher busy".into());
+        }
+        reply(reset(&state.base.join(FILE)))
+    }).await
 }
 
 pub(crate) struct Session {

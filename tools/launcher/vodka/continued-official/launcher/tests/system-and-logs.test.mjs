@@ -11,6 +11,53 @@ function fixture(names, app) {
   return app
 }
 
+test('Play drains edits but suspends focus and timer reads until startup finishes on every track', async () => {
+  for (const foreignTrack of [false, true]) {
+    const calls = [], launch = Promise.withResolvers(), save = Promise.withResolvers()
+    let focus, poll
+    const app = fixture(['wireEvents', 'launchProcess', 'flushPendingWrites', 'flushSettingWrites', 'refreshSettings'], {
+      foreignTrack, app: { addEventListener() {} }, document: { addEventListener() {} },
+      window: {
+        addEventListener(name, fn) { if (name === 'focus') focus = fn },
+        setInterval(fn, ms) { if (ms === 2500) poll = fn },
+        clearTimeout() {},
+      },
+      config: { activeProfile: 'Mine', paths: { dataDir: 'data' } },
+      settingsRequest: 0, savingCount: 0, pendingSettingWrites: { gamma: '15' }, settingFlushTimer: 1,
+      configQueue: Promise.resolve(), settingsQueue: Promise.resolve(), bindingsQueue: Promise.resolve(),
+      requiredSetupFailure() {}, isBusyProcess: () => false, pathsReady: () => true, telemetry: {},
+      updateSyncPill() {}, updateChrome() {}, setNotice() {}, refreshSettingsViewPreservingFocus() {},
+      refreshMods: () => calls.push('mods'), refreshDisplays: () => calls.push('displays'),
+      refreshTrackSettings: () => calls.push('track'),
+      async invoke(name, args) {
+        calls.push(name)
+        if (name === 'save_settings') { await save.promise; return args.changes }
+        if (name === 'start_process') return launch.promise
+        if (name === 'load_settings') return {}
+        return null
+      },
+    })
+    app.wireEvents()
+    const playing = app.launchProcess('play')
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(calls, ['save_settings'])
+    save.resolve()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(app.values.gamma, '15')
+    assert.equal(app.starting, true)
+    focus()
+    poll()
+    assert.deepEqual(calls, ['save_settings', 'start_process'])
+    launch.resolve()
+    await playing
+    calls.length = 0
+    const reads = foreignTrack ? ['track'] : ['load_settings', 'load_vram_observed']
+    poll()
+    focus()
+    assert.deepEqual(calls, [...reads, 'mods', ...reads, 'displays'])
+  }
+})
+
 test('Ctrl/Cmd+F and K switch from Logs and focus search before ordinary row shortcuts', () => {
   const events = {}
   const search = { focus() { app.focused = true } }

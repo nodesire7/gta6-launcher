@@ -1,6 +1,6 @@
 # GTA6 中文启动器（独立仓库）
 
-本分支为 **GTA6 中文启动器 v2.35.0**。启动器使用 Vodka Continued 1.1.1 的官方界面与后端，保留多线路管理、独立汉化和 GBTGame 工具。各线路的发行包从自己的上游下载。
+本分支为 **GTA6 中文启动器 v2.35.1**。启动器使用 Vodka Continued 1.1.1 的官方界面与后端，保留多线路管理、独立汉化和 GBTGame 工具。各线路的发行包从自己的上游下载。
 
 [查看本次审查与验收记录](tools/launcher/vodka/GUI-REVIEW.md)
 
@@ -11,16 +11,27 @@
 
 ## 线路统一代理
 
-打开「线路 → 线路统一代理」。默认跟随 Windows，也可以选直连或填写自定义代理。支持 HTTP、SOCKS4、SOCKS4A、SOCKS5 和 SOCKS5H。可填写 http://127.0.0.1:7890 或 socks5h://127.0.0.1:1080。socks:// 按 SOCKS5H 处理，由代理解析域名。
+在「线路 → 线路统一代理」选择连接方式。中文启动器检查版本、获取发布信息与 SHA-256、下载更新包和各线路的更新共用此设置。运行库、中文包、扩展及 VIrage 也会使用已保存的代理。
 
-「测试连接」只测试草稿。保存后，所有线路及启动器的新请求共用此设置，包括组件、中文包、扩展和 VIrage 下载。自定义代理和直连会跳过 GitHub 镜像。凭据由 Windows DPAPI 按当前用户加密，界面重新打开时只显示地址。访问浏览器外链和游戏联网沿用各自的设置。
+| 连接方式 | 行为 |
+| --- | --- |
+| 系统代理（默认） | 遵循 Windows 代理和例外规则。 |
+| FastGithub（内置） | 仅为 GitHub 及附件域名的 HTTPS 443 请求优选 IP。其他站点遵循系统代理。无需安装证书或更改系统配置。 |
+| 自动选择 | 优先使用系统代理。若 Windows 对 GitHub 直连，则启用内置 FastGithub，并对支持镜像的下载测速择优。 |
+| 直接连接 | 跳过系统代理、内置加速和镜像。 |
+| 自定义 HTTP / SOCKS | 所有站点使用指定地址。支持 HTTP、SOCKS4、SOCKS4A、SOCKS5 和 SOCKS5H。 |
+
+自定义代理示例为 `http://127.0.0.1:7890` 和 `socks5h://127.0.0.1:1080`。用 `socks://` 或 `socks5h://` 让代理解析域名。认证信息由 Windows DPAPI 按当前用户加密，界面只回显地址。切换并保存其他连接方式会移除已保存的自定义地址与凭据。
+
+「测试连接」只测试草稿。保存后新请求使用新配置，进行中的下载沿用原配置。检查失败会提示重试。浏览器外链和游戏联网沿用各自的设置。
 
 ## VODKA 游戏内中文
 
-[Vodka Continued 的独立中文包](tools/launcher/vodka-continued-zh/README.md)按官方程序 SHA-256 和构建号配对。自定义译文可放在 %LOCALAPPDATA%\GBTGame\Launcher\vodka-continued-zh\zh-CN.user.tsv。缺包时启动器会尝试恢复，仍不可用时提示并启动当前版本原版。
+[Vodka Continued 的独立中文包](tools/launcher/vodka-continued-zh/README.md)按官方程序 SHA-256 和构建号配对。自定义译文可放在 %LOCALAPPDATA%\GBTGame\Launcher\vodka-continued-zh\zh-CN.user.tsv。
 
+v2.35.1 预览包内置 Continued 1.1.1 的中文程序。启动时只使用通过校验的本地文件。后续上游版本缺少对应中文包时，启动器在后台修复，在线路页显示进度。此时可先使用官方原版，中文包就绪后下次启动自动加载。同一版本的同一份官方程序不会并行重复下载中文包。
 
-从中文启动器运行 VODKA 即可加载独立词库。更新或回退时会匹配对应版本的中文程序，未翻译的新内容保留英文。已通过其他方式更新的玩家也可以在线路页点击「恢复游戏内中文」。详见[自定义词库和自动构建说明](tools/launcher/vodka-zh/README.md)。
+从中文启动器运行 VODKA 即可加载独立词库。更新或回退时会匹配对应版本的中文程序，未翻译的新内容保留英文。已通过其他方式更新的玩家也可以在线路页点击「修复中文」。详见[自定义词库和自动构建说明](tools/launcher/vodka-zh/README.md)。
 
 ## 功能概览
 
@@ -47,5 +58,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\launcher\build.ps1
 
 产物：`tools\launcher\bin\GTA6中文启动器.exe`。
 要在离线时使用 VODKA v0.9.0 和 v0.9.1 游戏内中文，请按[中文运行时构建说明](tools/launcher/vodka-zh/README.md)准备文件，并将 `-VodkaZhRuntime090 <文件路径>` 和 `-VodkaZhRuntime091 <文件路径>` 传给构建脚本。
+
+若要内置 Continued 1.1.1 中文程序，将[与上游文件匹配的独立中文 EXE](../../releases/tag/vodka-continued-zh-1.1.1)通过 `-VodkaContinuedZhRuntime111 <文件路径>` 传给构建脚本。脚本会校验 SHA-256。
 
 构建过程会从上游下载 GPL 源码与校验过的运行库（SDL、WorldSmith 热修数据等），请保持网络可用。

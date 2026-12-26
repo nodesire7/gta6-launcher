@@ -40,6 +40,12 @@ namespace LarpZhLauncher
             // Keep the launcher-owned places list in the shared WorldSmith data folder. The
             // trainer replaces only its DLL on update, so this survives every update.
             if (action == "prepare") EnsureWorldSmith();
+            if (action == "zh-prefetch")
+            {
+                if (arg != "vodka" && arg != VodkaContinuedRuntime.Id) throw new IOException("无效的中文包线路");
+                if (CurrentTrack.Id != arg) throw new IOException("当前线路已变更");
+                return NativeTool(new JavaScriptSerializer().Serialize(new { op = arg + "-zh-repair", track = arg }));
+            }
             if (action == "vodka-zh-status") return VodkaZh.Status(TrackRoot(Tracks.ById("vodka")));
             if (action == "vodka-continued-zh-status") return VodkaContinuedZh.Status(TrackRoot(Tracks.ById(VodkaContinuedRuntime.Id)));
             if (action == "state")

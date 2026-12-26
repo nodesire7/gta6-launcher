@@ -32,7 +32,7 @@ export function trackOrder(data: TrackState): LauncherTrack[] {
   return [...data.tracks].sort((a, b) => rank(a) - rank(b))
 }
 
-export type NetworkMode = 'system' | 'direct' | 'custom'
+export type NetworkMode = 'system' | 'fastgithub' | 'auto' | 'direct' | 'custom'
 export type NetworkSettings = { mode: NetworkMode; url: string; hasCredentials: boolean }
 export function networkRequest(saved: NetworkSettings, mode: NetworkMode, input: string) {
   const url = mode === 'custom' ? input.trim() : ''

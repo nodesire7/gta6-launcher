@@ -91,6 +91,7 @@ pub fn call_ui(app: &tauri::AppHandle, action: &str, arg: &str, game: &Path) -> 
         .spawn()?;
     let err = child.stderr.take().context("工具通信失败")?;
     let app = app.clone();
+    let event = if action == "zh-prefetch" { "tracks://zh-progress" } else { "track-progress" };
     let reader = std::thread::spawn(move || {
         let mut errors = Vec::new();
         for line in BufReader::new(err).lines().map_while(|result| result.ok()) {
@@ -98,7 +99,7 @@ pub fn call_ui(app: &tauri::AppHandle, action: &str, arg: &str, game: &Path) -> 
                 .strip_prefix("GBT ")
                 .and_then(|s| serde_json::from_str::<String>(s).ok())
             {
-                let _ = app.emit("track-progress", msg);
+                let _ = app.emit(event, msg);
             } else {
                 errors.push(line);
             }
@@ -139,7 +140,7 @@ pub fn legacy(args: &[String]) -> Result<i32> {
 #[path = "../../../../launcher/src-tauri/src/settings.rs"]
 mod legacy_settings;
 
-mod launch;
+pub(crate) mod launch;
 #[cfg(test)]
 mod tests;
 mod track_store;
@@ -517,25 +518,27 @@ pub(crate) async fn gbt_action(
 }
 
 #[tauri::command]
-pub(crate) fn gbt_track_settings(
+pub(crate) async fn gbt_track_settings(
     state: State<'_, Launcher>,
     track: String,
     data_dir: PathBuf,
     changes: Option<Values>,
 ) -> Reply<Value> {
-    let _lock = crate::settings_write(&state.settings_io)?;
-    let values = reply(track_settings(
-        &state,
-        Some(&track),
-        &data_dir,
-        changes.as_ref(),
-    ))?;
-    let definitions = if track == "victory" {
-        vec![]
-    } else {
-        legacy_settings::definitions_for(&track)
-    };
-    Ok(serde_json::json!({"definitions":definitions,"values":values}))
+    crate::launcher_io(&state, move |state| {
+        let _lock = crate::settings_write(&state.settings_io)?;
+        let values = reply(track_settings(
+            state,
+            Some(&track),
+            &data_dir,
+            changes.as_ref(),
+        ))?;
+        let definitions = if track == "victory" {
+            vec![]
+        } else {
+            legacy_settings::definitions_for(&track)
+        };
+        Ok(serde_json::json!({"definitions":definitions,"values":values}))
+    }).await
 }
 
 pub(crate) fn checks(state: &Launcher, config: &Config) -> Vec<pcsetup::Check> {

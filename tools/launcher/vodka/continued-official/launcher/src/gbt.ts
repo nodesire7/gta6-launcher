@@ -9,9 +9,9 @@ import { bridge, workspace } from './gbt-bridge'
 import { extensionsPage, manageExtension, refreshExtensions } from './gbt-extensions'
 import { activeTrack, displayVersion, type TrackState } from './gbt-model'
 import { openNetwork } from './gbt-network'
-import { setupSelfUpdate } from './gbt-self-update'
+import { resetUpdateCheck, setupSelfUpdate } from './gbt-self-update'
 import { trackSettingsPage } from './gbt-settings'
-import { checkTranslation, chooseDirectory, installTrack, renderTracks, rollback } from './gbt-tracks'
+import { checkTranslation, chooseDirectory, installTrack, prepareTranslation, renderTracks, rollback, translationProgress } from './gbt-tracks'
 import { isBusyProcess } from './render'
 import { LAUNCHER_LANGUAGES, t } from './i18n'
 import { renderUiScaleControl } from './scale'
@@ -83,7 +83,7 @@ function showAbout(): void {
   dialog.className = 'save-confirm gbt-dialog'
   dialog.id = 'gbt-about'
   dialog.setAttribute('aria-label', '关于中文启动器')
-  dialog.innerHTML = `<h2>GTA6 中文启动器 v2.35.0</h2>
+  dialog.innerHTML = `<h2>GTA6 中文启动器 v2.35.1</h2>
     <p>汉化与整合 · A-FEI-</p>
     <img src="${qr}" alt="GBTGame 资源网盘二维码">
     <button class="btn sm" data-link="gbtgame">pan.gbtgame.me ${icons.external}</button>
@@ -183,10 +183,17 @@ async function run(button: HTMLButtonElement): Promise<void> {
     if (networkPending) return
     networkPending = true
     try {
-      if (await openNetwork()) setNotice('已保存线路统一代理。新请求会使用新设置，正在进行的下载不受影响。')
+      if (await openNetwork()) {
+        resetUpdateCheck()
+        setNotice('已保存线路统一代理。新请求会使用新设置，正在进行的下载不受影响。')
+      }
     } finally {
       networkPending = false
     }
+    return
+  }
+  if (action === 'zh-repair') {
+    void prepareTranslation(track, true)
     return
   }
   if (blocked() || loadingExtensions) {
@@ -235,11 +242,6 @@ async function run(button: HTMLButtonElement): Promise<void> {
       case 'delusion-open':
         await workspace(track.id, action)
         break
-      case 'zh-repair':
-        setNotice('正在检查并修复独立中文包…')
-        setNotice(await workspace<string>(track.id, track.id + '-zh-repair'))
-        await checkTranslation()
-        return
       case 'trainer-status': await refreshExtensions(track); break
       case 'tool': {
         const result = await manageExtension(track, button.dataset.toolId!)
@@ -283,6 +285,7 @@ export async function setupMultitrack(): Promise<void> {
       else if (!state.gbtBusy) views.renderPane('Tracks', 'Extensions')
     }),
     listen<string>('tracks://zh-unavailable', ({ payload }) => setNotice(payload, true)),
+    listen<string>('tracks://zh-progress', ({ payload }) => translationProgress(payload)),
     listen<string>('track-progress', ({ payload }) => {
       if (state.gbtBusy) setNotice(payload)
     }),
@@ -292,4 +295,5 @@ export async function setupMultitrack(): Promise<void> {
     if (button && !button.disabled) void run(button).catch(error => setNotice(error, true))
   })
   setupSelfUpdate()
+  window.setTimeout(() => void prepareTranslation(track), 1200)
 }

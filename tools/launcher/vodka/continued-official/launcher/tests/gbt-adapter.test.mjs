@@ -31,12 +31,13 @@ test('track order keeps selection, installed and hardware recommendation without
   assert.equal(model.displayVersion(tracks[0]), '未安装')
 })
 
-test('network modes do not copy credentials between endpoints or retain URLs in direct and system mode', () => {
+test('network requests never send credentials to another endpoint or a non-custom mode', () => {
   const saved = { mode: 'custom', url: 'socks5://127.0.0.1:1080', hasCredentials: true }
   assert.equal(model.networkRequest(saved, 'custom', saved.url).keepCredentials, true)
   assert.equal(model.networkRequest(saved, 'custom', 'socks5://127.0.0.1:2080').keepCredentials, false)
-  for (const mode of ['system', 'direct']) {
+  for (const mode of ['system', 'fastgithub', 'auto', 'direct']) {
     const config = model.networkRequest(saved, mode, 'socks5://user:pw@proxy:1080')
+    assert.equal(config.mode, mode)
     assert.equal(config.url, '')
     assert.equal(config.keepCredentials, false)
   }
@@ -131,30 +132,67 @@ test('unsupported extensions remain disabled and supported extensions use the se
   assert.deepEqual(calls.at(-1), ['vodka', 'extra-trainer-toggle', 'vise', 'off'])
 })
 
+async function networkDialog(saved) {
+  const requests = []
+  const fields = new Map()
+  const dialog = {
+    setAttribute() {}, remove() {}, showModal() {},
+    querySelector(key) {
+      if (!fields.has(key)) fields.set(key, { classList: { remove() {}, add() {} }, setAttribute() {} })
+      return fields.get(key)
+    },
+    close(result) { this.returnValue = result; this.onclose() },
+  }
+  const document = { createElement: () => dialog, body: { append() {} } }
+  const network = module('gbt-network', {
+    './gbt-model': model,
+    '@tauri-apps/api/core': {
+      invoke: async (action, data) => {
+        requests.push([action, data])
+        if (data.operation === 'get' && !saved) throw new Error('credentials could not be read')
+        return data.operation === 'test' ? '连接正常' : saved
+      },
+    },
+  }, { document })
+  const result = network.openNetwork()
+  await new Promise(resolve => setImmediate(resolve))
+  return { dialog, fields, requests, result }
+}
+
+test('the shared updater dialog restores FastGithub and automatic mode and masks custom drafts on switch', async () => {
+  for (const [mode, note] of [['fastgithub', /FastGithub.*无需安装.*第三方镜像.*其他站点/], ['auto', /优先使用系统代理.*FastGithub.*镜像测速/]]) {
+    const { dialog, fields, requests, result } = await networkDialog({ mode, url: '', hasCredentials: false })
+    assert.match(dialog.innerHTML, /中文启动器.*所有线路.*更新检查.*更新包下载/)
+    assert.deepEqual([...dialog.innerHTML.matchAll(/<option value="([^"]+)"/g)].map(m => m[1]),
+      ['system', 'fastgithub', 'auto', 'direct', 'custom'])
+    const select = fields.get('#gbt-mode')
+    const url = fields.get('#gbt-url')
+    assert.equal(select.value, mode)
+    assert.match(fields.get('#gbt-mode-note').textContent, note)
+    assert.equal(fields.get('#gbt-custom').hidden, true)
+    select.value = 'custom'
+    select.onchange()
+    assert.equal(fields.get('#gbt-custom').hidden, false)
+    url.value = 'http://user:pw@127.0.0.1:7890'
+    fields.get('[data-network="show"]').onclick()
+    assert.equal(url.type, 'text')
+    select.value = mode
+    select.onchange()
+    assert.equal(url.type, 'password')
+    assert.equal(fields.get('#gbt-custom').hidden, true)
+    await fields.get('[data-network="test"]').onclick()
+    assert.equal(fields.get('[role=status]').textContent, '连接正常')
+    await fields.get('[data-network="save"]').onclick()
+    assert.equal(await result, true)
+    assert.equal(url.value, '')
+    assert.deepEqual(requests.slice(1).map(([action, data]) => [action, data.operation, { ...data.config }]),
+      ['test', 'save'].map(op => ['gbt_network', op, { mode, url: '', keepCredentials: false }]))
+  }
+})
+
 test('damaged network settings are recoverable without overwriting until the user saves', async () => {
   for (const command of ['cancel', 'save']) {
-    const requests = []
-    const fields = new Map()
-    const dialog = {
-      setAttribute() {}, remove() {}, showModal() {},
-      querySelector(key) {
-        if (!fields.has(key)) fields.set(key, { classList: { remove() {}, add() {} }, setAttribute() {} })
-        return fields.get(key)
-      },
-      close(result) { this.returnValue = result; this.onclose() },
-    }
-    const document = { createElement: () => dialog, body: { append() {} } }
-    const network = module('gbt-network', {
-      './gbt-model': model,
-      '@tauri-apps/api/core': {
-        invoke: async (action, data) => {
-          requests.push([action, data])
-          if (data.operation === 'get') throw new Error('credentials could not be read')
-        },
-      },
-    }, { document })
-    const result = network.openNetwork()
-    await new Promise(resolve => setImmediate(resolve))
+    const { dialog, fields, requests, result } = await networkDialog()
     assert.match(dialog.innerHTML, /role="alert"[^>]*>无法读取/)
     assert.equal(fields.get('#gbt-mode').value, 'system')
     assert.equal(requests.length, 1)
@@ -186,10 +224,68 @@ test('switching waits for settings and cancels background components without int
       '@tauri-apps/api/event': { listen() {} },
       './flush': { flushPendingWrites: async () => actions.push('flush') },
       './gbt-bridge': { bridge: async (action, id) => actions.push(action + ' ' + id) },
-    }, { document: { getElementById: () => frame }, window: { location: { reload: () => actions.push('reload') } } })
+    }, { document: { getElementById: () => frame }, window: { setTimeout() {}, location: { reload: () => actions.push('reload') } } })
     await setupMultitrack()
     listener({ target: { closest: () => ({ dataset: { gbt: 'select', track: 'vodka' } }) } })
     await new Promise(resolve => setImmediate(resolve))
     assert.deepEqual(actions, manual ? [] : ['flush', 'stop', 'select vodka', 'reload'])
   }
+})
+
+test('manual update joins the background check and ignores stale results after proxy changes', async () => {
+  let click, timer
+  const pending = []
+  const notices = []
+  const checks = module('gbt-self-update', {
+    '@tauri-apps/api/core': { invoke: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) },
+    './state': { state: {} },
+    './feedback': { setNotice: (...args) => notices.push(args) },
+  }, {
+    document: { addEventListener: (_, callback) => { click = () => callback({ target: { closest: () => true } }) } },
+    window: { setTimeout: fn => { timer = fn } },
+  })
+  checks.setupSelfUpdate()
+  timer()
+  click()
+  assert.equal(pending.length, 1)
+  pending[0].reject('代理不可用')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(notices.at(-1), ['代理不可用', true])
+  click()
+  checks.resetUpdateCheck()
+  click()
+  assert.equal(pending.length, 3)
+  pending[1].resolve({ tag: '' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(notices.at(-1)[0], /正在检查/)
+  pending[2].resolve({ tag: '' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(notices.at(-1)[0], /已是最新版本/)
+})
+
+test('background translation has separate progress and never blocks or duplicates Play', async () => {
+  const current = track('vodka-continued')
+  const state = { boot: { tracks: { track: current.id, tracks: [current] } }, gbtBusy: false }
+  const host = { classList: { toggle() {} } }
+  let finish
+  const calls = []
+  const { prepareTranslation, translationProgress, checkTranslation } = module('gbt-tracks', {
+    './state': { state }, './gbt-model': model,
+    './gbt-bridge': { bridge: async () => ({ ready: false }) },
+    '@tauri-apps/api/core': { invoke: (action, args) => {
+      calls.push([action, args.track])
+      return new Promise(resolve => { finish = resolve })
+    } },
+  }, { document: { getElementById: () => host } })
+  const background = prepareTranslation(current)
+  await new Promise(resolve => setImmediate(resolve))
+  await prepareTranslation(current, true)
+  translationProgress('下载 46%')
+  await checkTranslation()
+  assert.match(host.textContent, /46%/)
+  assert.deepEqual(calls, [['gbt_prepare_zh', current.id]])
+  assert.equal(state.gbtBusy, false)
+  finish('已恢复')
+  await background
+  assert.equal(host.textContent, '已恢复')
 })

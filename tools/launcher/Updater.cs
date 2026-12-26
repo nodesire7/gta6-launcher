@@ -293,7 +293,7 @@ namespace LarpZhLauncher
             lock (RouteLock)
             {
                 if (!NetworkProxy.AllowMirrors)
-                    return new List<Endpoint> { new Endpoint { Name = "GitHub", Prefix = "", ElapsedMs = 0 } };
+                    return new List<Endpoint> { new Endpoint { Name = NetworkProxy.GitHubRouteName, Prefix = "", ElapsedMs = 0 } };
                 string proxy = Paths.ReadConfig("github_proxy") ?? "";
                 // 一次运行只测一次：配置不变就一直复用
                 if (cachedRoutes != null && cachedProxy == proxy)

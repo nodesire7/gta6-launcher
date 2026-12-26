@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { confirmAction } from './confirm'
 import { icons } from './controls'
@@ -57,27 +58,70 @@ export function renderTracks(): string {
         <p>共用存档</p><div dir="auto">${esc(save || '未选择')}</div>
         ${button('set-save', '选择存档目录')}
         ${zh ? `<h2>游戏内中文</h2>
-          <p id="gbt-zh" role="status">启动前检查独立中文包，未翻译的新内容保留英文。</p>
+          <p id="gbt-zh" role="status">正在检查本地中文包，未翻译的新内容保留英文。</p>
           ${button('zh-repair', '修复中文', track.id)}` : ''}
         ${track.id === 'vodka' && track.installed ? button('history', '选择较早版本', track.id) : ''}
         <h2>中文启动器</h2>
-        <button class="btn sm" data-gbt-self-update>v2.35.0 · 检查更新</button>
+        <button class="btn sm" data-gbt-self-update>v2.35.1 · 检查更新</button>
         ${button('about', '关于与网盘二维码')}
       </aside>
     </div>
   </div>`
 }
 
-export async function checkTranslation(): Promise<void> {
+// This task never marks the launcher busy. Play can always use the last
+// verified local translation or the official engine while the download runs.
+let repair: { track: string; message: string } | undefined
+let failure: { track: string; message: string } | undefined
+
+function showTranslation(id: string, text: string, error = false): void {
+  if (activeTrack(state.boot.tracks)?.id !== id) return
   const host = document.getElementById('gbt-zh')
+  if (!host) return
+  host.textContent = text
+  host.classList.toggle('gbt-error', error)
+}
+
+export function translationProgress(message: string): void {
+  if (!repair) return
+  repair.message = '后台修复中文包 · ' + message + '。现在也可用原版启动。'
+  showTranslation(repair.track, repair.message)
+}
+
+export async function checkTranslation(): Promise<void> {
   const track = activeTrack(state.boot.tracks)
-  if (!host || !track) return
+  if (!track || !document.getElementById('gbt-zh')) return
+  if (repair?.track === track.id) return showTranslation(track.id, repair.message)
   try {
     const result = await bridge<{ ready: boolean; message: string }>(track.id + '-zh-status')
-    host.textContent = result.message
-    host.classList.toggle('gbt-error', !result.ready)
+    if (repair) return
+    const hint = !result.ready && failure?.track === track.id ? failure.message : result.message
+    showTranslation(track.id, hint, !result.ready)
   } catch (error) {
-    host.textContent = String(error)
+    showTranslation(track.id, String(error), true)
+  }
+}
+
+export async function prepareTranslation(track: LauncherTrack, manual = false): Promise<void> {
+  if (repair || !track.installed || !['vodka', 'vodka-continued'].includes(track.id)) return
+  const task = { track: track.id, message: '正在后台检查中文包，可随时启动游戏。' }
+  repair = task
+  failure = undefined
+  showTranslation(track.id, task.message)
+  try {
+    if (!manual) {
+      const status = await bridge<{ready: boolean; message: string}>(track.id + '-zh-status')
+      if (status.ready) return showTranslation(track.id, status.message)
+    }
+    if (activeTrack(state.boot.tracks)?.id !== track.id) return
+    const message = await invoke<string>('gbt_prepare_zh', { track: track.id })
+    showTranslation(track.id, message)
+  } catch (error) {
+    const reason = String(error).replace(/^\[VODKA(?:_CONTINUED)?_ZH_PENDING\]\s*/, '')
+    failure = { track: track.id, message: reason + ' 可重试修复，或先使用官方原版启动。' }
+    showTranslation(track.id, failure.message, true)
+  } finally {
+    repair = undefined
   }
 }
 

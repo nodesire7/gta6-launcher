@@ -65,27 +65,16 @@ pub(crate) fn prepare(app: &AppHandle, config: &Config) -> Result<Prepared> {
             crate::bindings::create_defaults(&bindings)?;
         }
     }
-    // First let the installer recover from its verified offline cache. Only
-    // use the network if a matching translation is genuinely missing.
-    let prepare = || -> Result<Prepared> {
-        Ok(serde_json::from_value(call(
-            "prepare",
-            track,
-            &paths.game_dir,
-            &config.launch.console,
-        )?)?)
-    };
-    let mut plan = prepare()?;
+    // Play owns the installation and settings locks. It must never join
+    // a translation download. "prepare" only uses verified local packages.
+    let mut plan: Prepared = serde_json::from_value(call(
+        "prepare",
+        track,
+        &paths.game_dir,
+        &config.launch.console,
+    )?)?;
     if matches!(track, "vodka" | CONTINUED) && !plan.localized(track) {
-        let repair = serde_json::json!({"op":format!("{track}-zh-repair"),"track":track});
-        if call_ui(app, "workspace", &repair.to_string(), &paths.game_dir).is_ok() {
-            plan = prepare()?;
-        }
-        if !plan.localized(track) {
-            // Keep the new engine usable while its matching translation is
-            // being published. Never substitute a stale translated binary.
-            plan.use_original(&current);
-        }
+        plan.use_original(&current);
     }
     ensure!(
         plan.root == current.root && plan.game == paths.game_dir,
@@ -99,6 +88,26 @@ pub(crate) fn prepare(app: &AppHandle, config: &Config) -> Result<Prepared> {
     Ok(plan)
 }
 
+// Fetch separately from the launch transaction, without holding the
+// operation or settings locks. The helper checks the official build again
+// before installing its sidecar and coalesces duplicate downloads.
+#[tauri::command]
+pub(crate) async fn gbt_prepare_zh(
+    app: AppHandle,
+    state: State<'_, Launcher>,
+    track: String,
+) -> Reply<Value> {
+    let current = reply(selected(&state))?;
+    if !current.installed || current.id != track || !matches!(track.as_str(), CONTINUED | "vodka") {
+        return Err("当前线路无需修复中文".into());
+    }
+    async_runtime::spawn_blocking(move || {
+        reply(call_ui(&app, "zh-prefetch", &track, &current.game))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 impl Prepared {
     pub(super) fn use_original(&mut self, selected: &Selection) {
         self.exe = selected.core();
@@ -109,7 +118,7 @@ impl Prepared {
     pub(crate) fn translation_notice(&self) -> Option<&'static str> {
         (self.exe == self.root.join("vodka-continued.exe")
             || self.exe == self.root.join("vodka.exe"))
-        .then_some("暂无匹配当前版本的中文包，本次使用官方原版启动。可稍后在线路页修复中文。")
+        .then_some("中文包尚未就绪，本次使用官方原版启动。可在线路页查看中文包进度。")
     }
 
     pub(super) fn localized(&self, track: &str) -> bool {
