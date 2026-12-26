@@ -1,0 +1,3 @@
+# Empty context lines in unified diffs consist of one space.
+*.patch text eol=lf whitespace=-blank-at-eol
+*.tsv text eol=lf
