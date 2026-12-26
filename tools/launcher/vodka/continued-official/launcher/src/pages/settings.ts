@@ -1,5 +1,5 @@
 import { prepareRow, rowShortcut, showRow, syncPicker } from './settings/selector'
-import { noteNews } from '../whats-new'
+import { hasNews, newsSearch, noteNews } from '../whats-new'
 import { parents, settingsSections } from './settings/sections'
 import { profileLabel, renderProfileControls } from '../profiles'
 import { settingCopy } from './settings/copy'
@@ -318,6 +318,7 @@ function drawSettingsTabContent(): void {
   const input = el<HTMLInputElement>('setting-search')
   if (input && input.value !== state.search) input.value = state.search
   const terms = searchTerms(state.search)
+  const asked = newsSearch(state.search, t)
   const filtering = terms.length > 0 || state.changedOnly
   const sections = settingsSections(state.definitions.values(), state.config?.linux ? pinKeys : [])
   const changed = state.changedOnly ? changedSettings(sections) : undefined
@@ -343,7 +344,8 @@ function drawSettingsTabContent(): void {
       // mounted even if the player found it by searching for that pill.
       const capturing = state.capturingBind?.action === key
       if (!capturing && ((changed && !changed.has(key)) ||
-          (terms.length && !filterRow(row, key, state.definitions.get(key), terms, section.label)))) {
+          (asked ? !hasNews(key, asked)
+            : terms.length && !filterRow(row, key, state.definitions.get(key), terms, section.label)))) {
         row.remove()
         continue
       }

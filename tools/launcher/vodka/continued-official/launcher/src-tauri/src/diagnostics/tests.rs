@@ -416,6 +416,20 @@ fn source_tails_are_bounded_independent_and_chronological() {
     );
 }
 
+#[test]
+fn a_long_failure_line_keeps_its_start_and_no_half_path() {
+    let reason = "larp: host GPU failure: device removed (0x887A0006)";
+    let long = format!("{reason}{}", r"; list 1 at C:\Users\Some Body\file".repeat(400));
+    let kept = shortened(&long);
+    assert!(kept.starts_with(reason) && kept.len() <= FAILURE_LINE_BYTES + 80);
+    let (start, note) = kept.split_once(" [the other ").unwrap();
+    assert!(start.ends_with(r"C:\Users\Some Body\file"), "{start}");
+    assert_eq!(note, format!("{} bytes of this line left out]", long.len() - start.len()));
+    assert_eq!(shortened(reason), reason);
+    // Characters of more than one byte at the limit.
+    assert!(shortened(&format!("a, {}", "李".repeat(MAX_LINE_BYTES))).starts_with("a [the other"));
+}
+
 fn play_line(history: &mut History, source: &'static str, text: &str, crash: Option<&Crash>) {
     let line = Line {
         source,

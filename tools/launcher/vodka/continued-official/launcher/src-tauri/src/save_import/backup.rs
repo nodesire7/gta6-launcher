@@ -137,10 +137,14 @@ pub(super) fn snapshot(title: &Path, reason: Reason) -> Result<Backup> {
     prepare(title, reason, story_slots(&current).0, Some(&current))
 }
 
-pub(crate) fn before_update(base: &Path, version: &str) -> Result<()> {
+pub(crate) fn before_update(base: &Path, version: &str, selected: Option<&Path>) -> Result<()> {
     use crate::config::Config;
-    let config = Config::read_saved(base)?.unwrap_or_else(|| Config::initial(base));
-    let dir = config.paths.data_dir;
+    // The track picker stores the shared folder independently from the
+    // official launcher JSON. Never back up an obsolete folder after a switch.
+    let dir = match selected {
+        Some(path) => path.to_owned(),
+        None => Config::read_saved(base)?.unwrap_or_else(|| Config::initial(base)).paths.data_dir,
+    };
     if dir.as_os_str().is_empty() {
         return Ok(());
     }

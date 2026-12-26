@@ -2,6 +2,10 @@
 
 Branch: `rework/official-continued-gui` (do not merge `continued-official/` into shipping tree until wired).
 
+## Integration status
+
+The v2.35.0 adapter is wired to the imported GUI with the 1.1.1 launcher delta. See [review and verification](GUI-REVIEW.md). The original plan follows.
+
 ## Decision
 
 The old fork's `src/main.ts` and old Rust backend are not the new GUI. The shipping replacement must start from the imported official 1.0.2 source tree:

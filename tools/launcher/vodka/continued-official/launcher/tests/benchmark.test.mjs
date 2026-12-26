@@ -132,9 +132,59 @@ test('PNG report uses its translated heading and finite chart coordinates for in
   for (const ms of [0, -1, Infinity, NaN, Number.MIN_VALUE]) assert.equal(fpsAt(ms), 0)
   assert.equal(fpsAt(20), 50)
   await renderReport([{ summary: { fps_mean: 60, frametime_p95_ms: 0, frametime_p99_ms: -1 } }], {
-    title: 'Rapport', credit: 'Avec VIrage', track: 'Atlantic', name: () => 'A', number: String, settings: () => [],
+    title: 'Rapport', credit: 'Avec VIrage', track: 'Atlantic', name: () => 'A', number: String, vram: () => 'VRAM  5.8 GB', settings: () => [],
     metrics: ['FPS', 'p95', 'p99'],
   })
   assert.ok(labels.includes('Rapport · Atlantic'))
+  assert.ok(labels.includes('VRAM  5.8 GB'))
   assert.ok(labels.some(label => label.startsWith('Avec VIrage')))
+})
+
+test('Runs show their peak video memory, and older ones without a record a dash', () => {
+  const { page, renderBenchmark, renderDetail } = fixture()
+  const run = (id, vram) => ({
+    id, vram, batch: 'b', variant: 0, repeat: 1, warmup: false, started: 1, track: 'atlantic', trackHash: 't', status: 'complete',
+    passes: [], settings: {}, summary: { fps_mean: 60, frametime_p95_ms: 20, frametime_p99_ms: 25 },
+  })
+  page.history.runs = [run('a', { peakMb: 5939, medianMb: 5363, budgetMb: 7168 }), run('b', null)]
+  assert.match(renderBenchmark(), /Peak VRAM<\/th>/)
+  assert.match(renderBenchmark(), /<td>5\.8 GB<\/td>/)
+  assert.match(renderDetail(page.history.runs[0]), /Peak VRAM<\/dt><dd>5\.8 GB \/ 7\.0 GB/)
+  assert.doesNotMatch(renderDetail(page.history.runs[1]), /Peak VRAM/)
+  page.history.runs = [run('b', null)]
+  assert.doesNotMatch(renderBenchmark(), / GB<\/td>/)
+})
+
+test('Missing load counters explain how to rebuild them, other failures do not', () => {
+  const { page, renderBenchmark, renderDetail } = fixture({ backendText: String })
+  const run = message => ({ id: 'a', passes: [], settings: {}, duration: 60, message })
+  for (const reason of ['stopped responding', 'unavailable; see load.stderr.log']) {
+    const html = renderDetail(run(`Windows load counters ${reason} (VIrage failed (exit code: 19))`))
+    assert.match(html, /rebuild the Windows performance counters/)
+    assert.match(html, /C:\\Windows\\System32\\lodctr\.exe \/R\nC:\\Windows\\SysWOW64\\lodctr\.exe \/R\nwinmgmt \/resyncperf/)
+  }
+  assert.doesNotMatch(renderDetail(run('VIrage failed (exit code: 13)')), /lodctr/)
+  page.error = 'Error: Windows load counters stopped responding'
+  assert.match(renderBenchmark(), /role="alert"[\s\S]*lodctr/)
+})
+
+test('A PC too busy for the benchmark names the programs', () => {
+  const { page, renderBenchmark, renderDetail } = fixture({
+    backendText: String,
+    tx: (source, ...args) => args.reduce((text, arg, i) => text.replace(`{${i}}`, arg), source).replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+  })
+  const message = 'Background CPU/GPU load stayed above limits; see load.jsonl (VIrage failed (exit code: 16))'
+  const run = { id: 'a', passes: [], settings: {}, duration: 60, message, busy: [{ name: '<chrome>', percent: 12 }, { name: 'obs64', percent: 6 }] }
+  assert.match(renderDetail(run), /below 15% of the processor[\s\S]*&lt;chrome&gt; \(12%\), obs64 \(6%\)/)
+  assert.doesNotMatch(renderDetail({ ...run, busy: [] }), /Busiest programs/)
+  assert.doesNotMatch(renderDetail({ ...run, message: 'VIrage failed (exit code: 13)' }), /Busiest|below 15%/)
+  page.error = message
+  assert.match(renderBenchmark(), /role="alert"[\s\S]*below 15% of the processor/)
+})
+
+test('A closed game window is told apart from a crash during the flight', () => {
+  const { renderDetail } = fixture({ backendText: String })
+  const detail = code => renderDetail({ id: 'a', passes: [], settings: {}, duration: 60, message: `Victory exited during flyover (${code}) (VIrage failed (exit code: 13))` })
+  assert.match(detail(0), /The game window was closed/)
+  assert.doesNotMatch(detail(3221225477), /The game window was closed/)
 })

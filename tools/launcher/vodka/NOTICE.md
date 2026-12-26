@@ -1,3 +1,12 @@
+The v2.35.0 Windows GUI and launcher backend are adapted from
+[Vodka Continued 1.1.1 by ClemEsBot1 and contributors](https://git.gtahub.st/ClemEsBot1/vodka-continued/src/commit/aeb1a96139ed58d815f60d8804dcb4c8eedb2fd5/launcher),
+built on VODKA by skuza and contributors, GPL-3.0-or-later.
+The import started at 1.0.2. The 1.1.1 launcher delta, shared setting definitions
+and report test fixture are included. There is no configured report service.
+The Chinese integration adds track switching, translation overlays, launch plans,
+extensions, independent launcher updates and per-user proxy settings.
+See [upstream attribution](continued-official/README.md) and [license](continued-official/LICENSE).
+
 GUI based on [skuza-oss/vodka v0.5.5](https://github.com/skuza-oss/vodka/tree/8c65543e1b02bdb7c3c84e28a6f285f5685c7121), licensed under GPL-3.0 (see LICENSE). This derivative integrates the Chinese launcher runtime tracks, updates, tools and shared save directory with the upstream Tauri launcher.
 
 VODKA runtime integration, settings, diagnostics, mods and release management have been adapted to [v0.7.0](https://github.com/skuza-oss/vodka/releases/tag/v0.7.0).

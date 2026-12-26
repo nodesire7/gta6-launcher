@@ -262,8 +262,7 @@ namespace LarpZhLauncher
                         long end = size - 1;
                         try
                         {
-                            var request = (HttpWebRequest)WebRequest.Create(url);
-                            request.UserAgent = "larp-launcher/" + AppInfo.Version;
+                            var request = NetworkProxy.Create(url);
                             request.Timeout = 40000;
                             request.ReadWriteTimeout = 45000;
                             if (start > 0) request.AddRange(start, end);

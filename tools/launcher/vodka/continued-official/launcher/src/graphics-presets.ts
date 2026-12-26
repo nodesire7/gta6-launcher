@@ -185,6 +185,12 @@ export function matchesPreset({ settings }: GraphicsPreset): boolean {
       key === 'frame_generation' || key === 'frame_generator' || settingValue(key) === value)
 }
 
+/** The tier that gives a card of up to 8 GB clearly more FPS and keeps the picture clean. */
+export function recommendedTier(): string | undefined {
+  const bytes = state.hardware?.vramBytes
+  return bytes != null && bytes > 0 && bytes < 8.5 * 2 ** 30 ? 'performance' : undefined
+}
+
 export function needsMoreVram(id: string): boolean {
   const bytes = state.hardware?.vramBytes
   return id === 'ps5-pro' && bytes != null && bytes > 0 && bytes < 11.5 * 2 ** 30

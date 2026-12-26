@@ -1,0 +1,45 @@
+export interface LauncherTrack {
+  id: string
+  name: string
+  repo?: string
+  root: string | null
+  version: string
+  installed: boolean
+  recommended: boolean
+}
+
+export interface TrackState {
+  track: string
+  tracks: LauncherTrack[]
+  game: string | null
+  save: string | null
+  saveAvailable: boolean
+  installDir: string
+  console: string
+  delusion?: {root: string; installed: boolean; built: boolean; version: string}
+}
+
+export function activeTrack(data?: TrackState | null): LauncherTrack | undefined {
+  return data?.tracks.find(track => track.id === data.track)
+}
+
+export function displayVersion(track: LauncherTrack): string {
+  return track.installed ? track.version || '已安装' : '未安装'
+}
+
+export function trackOrder(data: TrackState): LauncherTrack[] {
+  const rank = (track: LauncherTrack) => track.id === data.track ? 0 : track.installed ? 1 : track.recommended ? 2 : 3
+  return [...data.tracks].sort((a, b) => rank(a) - rank(b))
+}
+
+export type NetworkMode = 'system' | 'direct' | 'custom'
+export type NetworkSettings = { mode: NetworkMode; url: string; hasCredentials: boolean }
+export function networkRequest(saved: NetworkSettings, mode: NetworkMode, input: string) {
+  const url = mode === 'custom' ? input.trim() : ''
+  // The bridge returns only the endpoint. Never copy stored credentials to a different destination.
+  const keepCredentials = mode === 'custom' && saved.hasCredentials && saved.url === url
+  if (mode === 'custom' && !/^(?:http|socks(?:4a?|5h?)?):\/\/\S+$/i.test(url)) {
+    throw new Error('请填写完整的 HTTP 或 SOCKS 代理地址。')
+  }
+  return { mode, url, keepCredentials }
+}

@@ -669,3 +669,18 @@ test('Custom respects new Linux pins and ignores unrelated keys from storage', (
   for (const key of ['upscaler', 'frame_generation', 'reflex']) assert.ok(!(key in next.writes[0]))
   assert.equal(next.config.launch.console, 'series-s')
 })
+
+test('only cards of up to 8 GB get the recommendation, on the Performance tier', () => {
+  const app = fixture()
+  const tagged = () => app.renderGraphicsTop({}).match(/id="graphics-([\w-]+)"(?:(?!<\/button>)[\s\S])*Recommended for 8 GB/)?.[1]
+  for (const [gb, tier] of [[4, 'performance'], [6, 'performance'], [7.8, 'performance'], [8, 'performance'], [10, undefined], [12, undefined], [16, undefined]]) {
+    app.hardware.vramBytes = gb * 2 ** 30
+    assert.equal(tagged(), tier, gb + ' GB')
+  }
+  app.hardware.vramBytes = 8 * 2 ** 30
+  app.hardwarePending = true
+  assert.equal(tagged(), undefined, 'the card is not known yet')
+  app.hardwarePending = false
+  app.hardware.vramBytes = null
+  assert.equal(tagged(), undefined)
+})

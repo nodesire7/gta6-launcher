@@ -73,7 +73,7 @@ test('the camera hint advertises F7 only while it switches views', () => {
   const app = launcher(undefined, {})
   Object.assign(app, {
     config: { launch: {} }, icons: {}, tx: String, esc: String, percentageKeys,
-    displayChoice: app.settingValue, isTitleModified: () => false, renderSwitch: () => '',
+    displayChoice: app.settingValue, isTitleModified: () => false, renderSegmentedHtml: () => '',
   })
   const render = () => app.renderTitleSettingRow({ key: 'first_person', label: 'First-person view' })
   assert.match(render(), /F7/)

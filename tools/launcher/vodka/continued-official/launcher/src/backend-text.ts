@@ -78,6 +78,8 @@ export function backendText(source: string): string {
   if (/^(?:RivaTuner Statistics Server \(RTSS\) |At one point the game waited 20 seconds or longer for the graphics card\.|The game may have timed out waiting for a frame or shader compilation\.|The game crashed inside the NVIDIA driver\.).*\n/.test(source)) {
     return source.split('\n').map(line => t(line)).join('\n')
   }
+  const variable = /^(LARP_\w+) (is set by the launcher\. Use its own setting instead\.|is listed twice\.)$/.exec(source)
+  if (variable) return t(`{0} ${variable[2]}`, variable[1])
   const conflict = /^The selected core differs from this installation\. Select (.+)\.$/.exec(source)
   if (conflict) return t('The selected core differs from this installation. Select {0}.', conflict[1])
   const script = /^Missing or linked launcher script: (.+)$/.exec(source)

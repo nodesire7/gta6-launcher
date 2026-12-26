@@ -16,7 +16,7 @@ export type Language =
   | 'ja'
   | 'ko'
   | 'vi'
-export type Tab = 'Play' | 'Settings' | 'Benchmark' | 'Saves' | 'Mods' | 'System' | 'Logs'
+export type Tab = 'Tracks' | 'Extensions' | 'Play' | 'Settings' | 'Benchmark' | 'Saves' | 'Mods' | 'System' | 'Logs'
 export type ProcessKind = 'play' | 'shaders' | 'profile'
 export type SettingsTab = 'graphics' | 'display' | 'controls' | 'game' | 'launcher' | 'advanced' | 'experimental' | 'keybinds' | 'buttons' | 'version'
 export type SprintMode = 'click' | 'hold' | 'tap' | 'holda'
@@ -79,6 +79,8 @@ export interface LaunchOptions {
   /** 'last', 'primary' or the id of a display. */
   gameDisplay: string
   gameDisplayName: string
+  /** More LARP_* variables, `NAME=value` with `;` between them. */
+  customEnv: string
 }
 
 export interface Theme {
@@ -158,6 +160,7 @@ export interface RuntimeStatus {
 }
 
 export interface Bootstrap {
+  tracks?: import('./gbt-model').TrackState | null
   platform: PlatformFacts
   startupStatus: import('./api/diagnostics').DiagnosticStatus | null
   firstRun: boolean
@@ -169,6 +172,8 @@ export interface Bootstrap {
   singleKeyActions: string[]
   definitions: Definition[]
   notice: string | null
+  /** This build knows where to send crash reports. */
+  reports?: boolean
 }
 
 export interface UpdateInfo {

@@ -9,7 +9,7 @@ const TAG: &str = "vodka-continued-";
 
 /// Says in the launcher's bytes which release it is, for [`verify_release`].
 /// `scripts/build-release.ps1` checks that it is there.
-static RELEASE_MARK: &str = concat!("VODKA-CONTINUED-RELEASE:", env!("CARGO_PKG_VERSION"), ";");
+static RELEASE_MARK: &str = "VODKA-CONTINUED-RELEASE:1.1.1;";
 
 /// A release tag: `vodka-continued-<version>`, with three plain numbers.
 pub(super) fn stable(tag: &str) -> Option<SemVer> {
@@ -28,6 +28,7 @@ fn tag_of(shown: &str) -> String {
     format!("{TAG}{}", shown.strip_prefix('v').unwrap_or(shown))
 }
 
+#[cfg(test)]
 fn rollback_version(tag: &str) -> Result<SemVer> {
     older_release(tag, CURRENT_VERSION)
 }
@@ -69,14 +70,19 @@ fn fetch<T: DeserializeOwned>(suffix: &str) -> Result<T> {
         .with_context(|| format!("Parsing {name} release metadata"))
 }
 
+#[cfg(test)]
 fn info(release: ReleaseMetadata, requested: Option<&str>) -> Result<UpdateInfo> {
+    info_for(release, requested, CURRENT_VERSION)
+}
+
+fn info_for(release: ReleaseMetadata, requested: Option<&str>, current: &str) -> Result<UpdateInfo> {
     let tag = release.tag_name.as_str();
     if requested.is_none() && earlier_name(tag) {
         // Nothing has been released under the new name yet.
         return Ok(UpdateInfo {
-            current_version: CURRENT_VERSION.to_owned(),
+            current_version: current.to_owned(),
             update_available: false,
-            latest_version: CURRENT_VERSION.to_owned(),
+            latest_version: current.to_owned(),
             release_name: tag.to_owned(),
             release_url: RELEASE_PAGE.to_owned(),
             notes: String::new(),
@@ -125,8 +131,8 @@ fn info(release: ReleaseMetadata, requested: Option<&str>) -> Result<UpdateInfo>
     );
     let version = tag[TAG.len()..].to_owned();
     Ok(UpdateInfo {
-        current_version: CURRENT_VERSION.to_owned(),
-        update_available: is_newer(CURRENT_VERSION, &version),
+        current_version: current.to_owned(),
+        update_available: is_newer(current, &version),
         latest_version: version,
         release_name: release
             .name
@@ -151,13 +157,13 @@ pub(super) fn release(tag: Option<&str>) -> Result<UpdateInfo> {
         }
         None => "/latest".to_owned(),
     };
-    info(fetch(&suffix)?, tag)
+    info_for(fetch(&suffix)?, tag, &installed_version()?)
 }
 
 /// `version` is what the launcher's list shows, after a `v`.
 pub(super) fn rollback(version: &str) -> Result<UpdateInfo> {
     let tag = tag_of(version);
-    rollback_version(&tag)?;
+    older_release(&tag, &installed_version()?)?;
     release(Some(&tag)).with_context(|| format!("Could not verify {version}"))
 }
 
@@ -165,7 +171,7 @@ fn eligible(releases: Vec<ReleaseMetadata>, current: &str) -> Vec<UpdateInfo> {
     let mut versions = std::collections::BTreeMap::new();
     for release in releases {
         if let Ok(version) = older_release(&release.tag_name, current)
-            && let Ok(info) = info(release, None)
+            && let Ok(info) = info_for(release, None, current)
         {
             versions.entry(version).or_insert(info);
         }
@@ -174,7 +180,7 @@ fn eligible(releases: Vec<ReleaseMetadata>, current: &str) -> Vec<UpdateInfo> {
 }
 
 pub fn previous_releases() -> Result<Vec<UpdateInfo>> {
-    Ok(eligible(fetch("?limit=100")?, CURRENT_VERSION))
+    Ok(eligible(fetch("?limit=100")?, &installed_version()?))
 }
 
 // The checksum authenticates the ZIP against the release metadata. Check the
@@ -290,7 +296,8 @@ mod tests {
     fn a_shown_version_leads_back_to_its_tag() {
         for text in [CURRENT_VERSION.to_owned(), format!("v{CURRENT_VERSION}")] {
             assert_eq!(tag_of(&text), format!("{TAG}{CURRENT_VERSION}"));
-            assert!(stable(&tag_of(&text)).is_some());
+            // The launcher never leads to a beta, not even to the running one.
+            assert_eq!(stable(&tag_of(&text)).is_some(), !CURRENT_VERSION.contains('-'));
         }
         // The text of the list, not a tag, is what the launcher sends back.
         for text in ["v1.0.0/../x", "vv1.0.0", "v 1.0.0", "", "latest"] {
@@ -301,7 +308,11 @@ mod tests {
     #[test]
     fn only_a_later_release_under_this_name_is_an_update() {
         let found = |tag: &str| info(fixture(tag), None).map(|i| i.update_available);
-        assert!(!found(&format!("{TAG}{CURRENT_VERSION}")).unwrap());
+        // The finished version is an update for its own betas, and only for them.
+        let finished = CURRENT_VERSION.split('-').next().unwrap();
+        assert_eq!(found(&format!("{TAG}{finished}")).unwrap(), CURRENT_VERSION.contains('-'));
+        assert!(!found("vodka-continued-1.0.0").unwrap());
+        assert!(found("vodka-continued-999.0.0-beta.1").is_err());
         assert!(found("vodka-continued-999.0.0").unwrap());
         assert!(is_newer("1.9.0", "1.10.0"));
         // The original's own versions are no release of this project.

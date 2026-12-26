@@ -9,6 +9,7 @@ import { checkForUpdates, dismissUpdate, drawUpdateUi, guardRepeat, menuOpener, 
 import { icons, pathsReady } from './controls'
 import { refreshDisplays } from './displays'
 import { flashCopied, renderNotice, setNotice, updateSyncPill } from './feedback'
+import { openReport } from './reports'
 import { setLanguage, t } from './i18n'
 import { updateCrashCard } from './pages/crash-card'
 import { refreshBindings } from './pages/keybinds'
@@ -75,7 +76,9 @@ import { connectViews, type Page } from './views'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
-const pages: Record<Tab, { label: string; icon: string; page: Page }> = {
+import { aboutButton, enteringPage, registerTracks, syncTrackChrome, trackLink, trackPanel } from './gbt'
+
+const pages: Record<string, { label: string; icon: string; page: Page }> = {
   Play: { label: 'Play', icon: icons.play, page: playPage },
   Settings: { label: 'Settings', icon: icons.settings, page: settingsPage },
   Benchmark: { label: 'Benchmark', icon: icons.benchmark, page: benchmarkPage },
@@ -149,6 +152,8 @@ function getTopbarSubtitle(tab: Tab = 'Settings'): string {
   switch (tab) {
     case 'Play':
       return playHeading()[1]
+    case 'Tracks':
+    case 'Extensions':
     case 'System':
       return ''
     case 'Settings':
@@ -249,6 +254,7 @@ function updateChrome(): void {
   for (const name of primary) pages[drawnTab(name)].page.update?.()
   updateSyncPill()
   drawUpdateUi()
+  if (state.boot?.tracks) syncTrackChrome()
 
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-process]')) {
     const kind = btn.dataset.process as ProcessKind
@@ -414,6 +420,7 @@ function applyTokenColorChange(tokenKey: string, hexValue: string, fromCoreAccen
 const primary: Tab[] = ['Play', 'Settings', 'Saves', 'Mods', 'System']
 const subTabs: Partial<Record<Tab, string[]>> = {
   get System() {
+    if (state.foreignTrack) return ['Health', 'Logs']
     return state.boot?.platform.actions.includes('benchmark')
       ? ['Health', 'Runtimes', 'Benchmark', 'Logs']
       : ['Health', 'Runtimes', 'Logs']
@@ -477,6 +484,7 @@ function markPlace(): void {
   positionMarks()
   updateHints()
   noteNews()
+  if (state.boot?.tracks) enteringPage()
 }
 
 // Most players use the mouse. Name the shortcuts only once a key is used.
@@ -504,7 +512,7 @@ function updateHints(): void {
   const hints = el('key-hints')
   if (!hints) return
   const back = parents[state.settingsTab]
-  hints.innerHTML = state.tab !== 'Settings' || !usingKeyboard ? '' : `
+  hints.innerHTML = state.foreignTrack || state.tab !== 'Settings' || !usingKeyboard ? '' : `
     <span><kbd>Q</kbd><kbd>E</kbd>${tx('Tab')}</span>
     <span><kbd>↑</kbd><kbd>↓</kbd>${tx('Select')}</span>
     <span><kbd>←</kbd><kbd>→</kbd>${tx('Change')}</span>
@@ -514,7 +522,7 @@ function updateHints(): void {
 
 export function navigate(event: KeyboardEvent): boolean {
   if (event.isComposing || event.altKey || state.editingProfile) return false
-  if (event.ctrlKey && /^[1-5]$/.test(event.key)) {
+  if (event.ctrlKey && /^[1-7]$/.test(event.key)) {
     const page = primary.filter(id => id !== 'Play' || playShown())[Number(event.key) - 1]
     if (page) openPage(page, true)
   } else if (!event.ctrlKey && !event.metaKey && !event.shiftKey && /^[qe]$/i.test(event.key) &&
@@ -566,6 +574,7 @@ function renderPane(...only: Tab[]): void {
 }
 
 async function launchProcess(kind: ProcessKind, playAfter = false): Promise<void> {
+  if (state.gbtBusy || (state.foreignTrack && kind !== 'play')) return
   const installing = kind === 'play' ? state.runtimeAuto?.active : undefined
   if (state.starting && installing) {
     const stopped = state.runtimeAuto!.stop(true)
@@ -652,6 +661,8 @@ function normalizeTab(value: string): Tab {
     case 'Console': return 'Logs'
     case 'Benchmark': return subTabs.System?.includes(value) ? value : 'System'
     case 'Play': return playShown() ? 'Play' : 'Settings'
+    case 'Tracks':
+    case 'Extensions': return primary.includes(value) ? value : 'Settings'
     case 'Settings':
     case 'Saves':
     case 'Mods':
@@ -663,7 +674,7 @@ function normalizeTab(value: string): Tab {
 
 function selectTab(destination: string, focus = false, smooth = false): void {
   const next = normalizeTab(destination)
-  goTo(next, destination === 'Runtimes' ? 'Runtimes'
+  goTo(next, destination === 'Runtimes' && !state.foreignTrack ? 'Runtimes'
     : next === 'Logs' || next === 'Benchmark' ? next
     : next !== 'System' || (state.tab === 'System' && !['Setup', 'Benchmark'].includes(destination)) ? state.subTab : 'Health', focus, smooth)
 }
@@ -686,7 +697,7 @@ function goTo(next: Tab, sub: string, focus: boolean, smooth: boolean): void {
     }
     if (state.tab === 'System') {
       void refreshPcChecks().then(updateSystemBadge)
-      if (!state.runtimeBusy && !state.runtimeAuto?.active) void refreshRuntimes()
+      if (!state.foreignTrack && !state.runtimeBusy && !state.runtimeAuto?.active) void refreshRuntimes()
     }
     if (state.tab === 'Saves') void refreshSaveSources()
     if (state.tab === 'Mods') void refreshMods()
@@ -707,7 +718,11 @@ export function fadePage(): void {
 
 /** The main menu and its shortcuts. System keeps the section it shows. */
 export function openPage(name: Tab, focus = false): void {
-  goTo(drawnTab(name), state.subTab, focus, true)
+  // Do not animate across several screens of settings when jumping to another section.
+  const canvas = state.boot?.tracks && el('canvas')
+  const page = canvas && el('page-' + name)
+  const near = !page || !canvas || Math.abs(page.getBoundingClientRect().top - canvas.getBoundingClientRect().top) <= 2 * canvas.clientHeight
+  goTo(drawnTab(name), state.subTab, focus, near)
 }
 
 export function redrawFilteredSettings(): void {
@@ -738,7 +753,7 @@ function listenForClose(): void {
 }
 
 async function closeAfterSaving(): Promise<void> {
-  if (closing || updateLocksClose()) return
+  if (closing || state.gbtBusy || updateLocksClose()) return
   closing = true
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
@@ -766,6 +781,8 @@ async function closeAfterSaving(): Promise<void> {
 }
 
 async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<void> {
+  if (state.foreignTrack && name === 'setup-recheck') return refreshPcChecks()
+  if (state.foreignTrack && (name.startsWith('setup-') || name === 'install-dlss-fg' || name === 'refresh-runtimes')) return
   if (name === 'manage-profiles') {
     selectTab('Settings')
     el('settings-profile-bar')?.showPopover()
@@ -933,6 +950,9 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       setNotice(t('Copied runtime directory path.'))
       break
     }
+    case 'send-report':
+      await openReport()
+      break
     case 'copy-diagnostics':
     case 'report-issue':
     case 'jump-latest':
@@ -1072,6 +1092,7 @@ function fitShell(): void {
 }
 
 function mountShell(): void {
+  registerTracks(pages, primary)
   state.tab = normalizeTab(state.tab)
   listenForClose()
   window.addEventListener('resize', fitShell)
@@ -1098,6 +1119,7 @@ function mountShell(): void {
           </button>`).join('')}
         </nav>
         <div class="grow" data-tauri-drag-region></div>
+        ${aboutButton()}
         <button type="button" class="hub-link" data-action="open-link" data-link="project" aria-label="${hubTitle}" title="${hubTitle}">
           <span dir="ltr">GTA Hub</span>${icons.external}
         </button>
@@ -1115,8 +1137,9 @@ function mountShell(): void {
           ${shaderDrawer()}
         </section>
         <div class="after-play">
+          ${trackPanel('Tracks', tx('Tracks'))}
           <section class="page" id="page-Settings" data-page="Settings" role="tabpanel" aria-labelledby="tab-Settings">
-            <div class="page-title" aria-hidden="true">${tx('Settings')}</div>
+            <div class="page-title">${tx('Settings')}${trackLink()}</div>
             <div class="pane" id="pane-Settings"></div>
           </section>
           <section class="page" id="page-Saves" data-page="Saves" role="tabpanel" aria-labelledby="tab-Saves">
@@ -1127,8 +1150,9 @@ function mountShell(): void {
             <div class="page-title" aria-hidden="true">${tx('Mods')}</div>
             <div class="pane" id="pane-Mods"></div>
           </section>
+          ${trackPanel('Extensions', tx('Extensions'))}
           <section class="page" id="page-System" data-page="System" role="tabpanel" aria-labelledby="tab-System">
-            <div class="page-title" aria-hidden="true">${tx('System')}</div>
+            <div class="page-title">${tx('System')}${trackLink()}</div>
             <div id="section-tabs" class="tabs"></div>
             ${renderLogActions()}
             <div class="pane" id="pane-System"></div>

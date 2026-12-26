@@ -36,7 +36,7 @@ namespace LarpZhLauncher
                 DownloadUrl = "https://github.com/nodesire7/gta6-launcher/releases/download/vodka-continued-zh-1.0.2/vodka-continued-zh-1.0.2-275ab512ab7f507ea26ed8a25ec9fa61727b102b6615cd6d3289751a6b6f2453.exe"
             }
         };
-        const string OverlayResource = "VodkaZhOverlay";
+        const string OverlayResource = "VodkaContinuedZhOverlay";
         const string OverlayName = "zh-CN.tsv";
         const string TargetExe = "vodka-continued-zh.exe";
 
@@ -285,11 +285,11 @@ namespace LarpZhLauncher
                 }
                 finally { try { if (File.Exists(staged)) File.Delete(staged); } catch { } }
             }
-            if (pack.Commit != null && pack.DownloadUrl != null) {
-                if (!VodkaContinuedRuntime.BuildStamp(target).StartsWith(pack.Commit + "-", StringComparison.Ordinal))
-                    throw new InvalidDataException("中文程序与上游构建不匹配。");
+            // A cached receipt describes the download. Check its build again before launch.
+            if (pack.Commit != null && !VodkaContinuedRuntime.BuildStamp(target).StartsWith(pack.Commit + "-", StringComparison.Ordinal))
+                throw new InvalidDataException("中文程序与上游构建不匹配。");
+            if (pack.Commit != null && pack.DownloadUrl != null)
                 WriteAtomic(Receipt(pack), Encoding.ASCII.GetBytes(pack.RuntimeSha + " " + pack.RuntimeSize));
-            }
             overlay = WriteOverlay();
             return target;
         }
@@ -298,7 +298,8 @@ namespace LarpZhLauncher
         {
             try {
                 var pack = OfficialPack(root, false);
-                if (pack != null && Matches(Path.Combine(root, TargetExe), pack.RuntimeSize, pack.RuntimeSha)) {
+                if (pack != null && Matches(Path.Combine(root, TargetExe), pack.RuntimeSize, pack.RuntimeSha) &&
+                    (pack.Commit == null || VodkaContinuedRuntime.BuildStamp(Path.Combine(root, TargetExe)).StartsWith(pack.Commit + "-", StringComparison.Ordinal))) {
                     byte[] bytes = OverlayBytes();
                     if (Matches(Path.Combine(BaseDir(), OverlayName), bytes.Length, HashBytes(bytes)))
                         return new { ready = true, message = "游戏内中文已就绪，新词条保留英文" };

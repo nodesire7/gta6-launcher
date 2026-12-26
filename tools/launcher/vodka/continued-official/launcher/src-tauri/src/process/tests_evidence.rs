@@ -1167,6 +1167,15 @@ fn no_room_below_4_gb_is_explained_instead_of_blaming_the_game_files() {
 }
 
 #[test]
+fn closing_the_window_is_told_apart_from_a_game_that_ends_by_itself() {
+    let closed = "2026-12-25T20:51:00.119664Z  INFO larp_hle::modules::lifecycle: title: suspending (window closed) routines=2";
+    let fault = "larp: unhandled exception 0xc0000005 at vodka-continued.exe+0x10";
+    assert!(diagnostics(&[closed, fault]).window_closed);
+    assert!(!diagnostics(&[fault]).window_closed);
+    assert!(!diagnostics(&[&closed.replace("window closed", "window gone"), fault]).window_closed);
+}
+
+#[test]
 fn other_crashes_keep_their_own_explanation() {
     let code = BREAK_EXIT.unwrap();
     let generic = "Game Assertion / Breakpoint (0x80000003)";

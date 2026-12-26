@@ -322,7 +322,7 @@ function getFieldDimState(key: string): { disabled: boolean; offHint?: string } 
   if (key === 'shadow_smoothing' && ['default', 'low'].includes(settingValue('rt_local_shadows'))) {
     return { disabled: true, offHint: t('Needs {0} on {1} or higher.', t('Ray-traced local shadows'), t('Medium')) }
   }
-  if (key === 'first_person_fov' && settingValue('first_person') !== 'on') {
+  if (key === 'first_person_fov' && ['default', 'off'].includes(settingValue('first_person'))) {
     return { disabled: true, offHint: t('Turn on {0} first.', t('First-person view')) }
   }
   if (!state.config.launch.dsTriggers && ownTriggers.includes(key)) {
@@ -786,6 +786,10 @@ function renderLaunchFieldRow(field: LaunchFieldMeta, customControl?: string): s
   } else if (field.control === 'toggle') {
     const checked = Boolean(val) && !(field.key === 'useMfgUnlocker' && dim.disabled)
     controlHtml = renderSwitch('option', field.key, field.label, checked, dim.disabled)
+  } else if (field.control === 'text') {
+    cellClass += ' wide'
+    controlHtml = `<input id="${id}" class="input" type="text" data-option="${esc(field.key)}" dir="ltr"
+      value="${esc(val ?? '')}" placeholder="LARP_NAME=value" spellcheck="false" autocomplete="off"${dim.disabled ? ' disabled' : ''}>`
   } else {
     cellClass += field.key === 'mipBias' ? ' wide' : ' num-cell'
     controlHtml = `

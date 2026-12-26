@@ -15,6 +15,7 @@ param(
     [string]$OutDir,
     [string]$VodkaZhRuntime090,
     [string]$VodkaZhRuntime091,
+    [switch]$UseInstalledDependencies,
     [switch]$ToolsOnly
 )
 
@@ -50,38 +51,7 @@ if (-not $csc) {
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $out) | Out-Null
 if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Force }
 
-# 源码必须是 UTF-8 with BOM + CRLF，否则 csc 会按系统代码页读中文，编出来的界面全是乱码。
-# 编辑器经常悄悄去掉 BOM，所以每次编译前强制修一次。
-$bytes = [IO.File]::ReadAllBytes($source)
-$hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
-$text = (New-Object System.Text.UTF8Encoding($false)).GetString($bytes)
-if ($hasBom) { $text = $text.TrimStart([char]0xFEFF) }
-$normalized = ($text -replace "`r`n", "`n") -replace "`n", "`r`n"
-if (-not $hasBom -or $normalized -ne $text) {
-    [IO.File]::WriteAllText($source, $normalized, (New-Object System.Text.UTF8Encoding($true)))
-    Write-Host '已把 Launcher.cs 规范为 UTF-8 with BOM + CRLF。' -ForegroundColor Yellow
-}
-
-$fontBytes = [IO.File]::ReadAllBytes($fontSource)
-$fontText = (New-Object System.Text.UTF8Encoding($false)).GetString($fontBytes)
-$fontBom = ($fontBytes.Length -ge 3 -and $fontBytes[0] -eq 0xEF)
-if ($fontBom) { $fontText = $fontText.TrimStart([char]0xFEFF) }
-[IO.File]::WriteAllText($fontSource, $fontText, (New-Object System.Text.UTF8Encoding($true)))
-
-$updaterBytes = [IO.File]::ReadAllBytes($updaterSource)
-$updaterText = (New-Object System.Text.UTF8Encoding($false)).GetString($updaterBytes)
-$updaterBom = ($updaterBytes.Length -ge 3 -and $updaterBytes[0] -eq 0xEF)
-if ($updaterBom) { $updaterText = $updaterText.TrimStart([char]0xFEFF) }
-$updaterText = ($updaterText -replace "`r`n", "`n") -replace "`n", "`r`n"
-[IO.File]::WriteAllText($updaterSource, $updaterText, (New-Object System.Text.UTF8Encoding($true)))
-
-$tracksBytes = [IO.File]::ReadAllBytes($tracksSource)
-$tracksText = (New-Object System.Text.UTF8Encoding($false)).GetString($tracksBytes)
-$tracksBom = ($tracksBytes.Length -ge 3 -and $tracksBytes[0] -eq 0xEF)
-if ($tracksBom) { $tracksText = $tracksText.TrimStart([char]0xFEFF) }
-$tracksText = ($tracksText -replace "`r`n", "`n") -replace "`n", "`r`n"
-[IO.File]::WriteAllText($tracksSource, $tracksText, (New-Object System.Text.UTF8Encoding($true)))
-
+# Both csc invocations use /codepage:65001. Build without modifying tracked sources.
 Write-Host ('编译器：' + $csc) -ForegroundColor Gray
 Write-Host ('源码  ：' + $source) -ForegroundColor Gray
 
@@ -107,6 +77,7 @@ $cscArgs = @(
     ('/resource:' + $qr + ',GBTGameQr'),
     ('/resource:' + (Join-Path $here 'morebetter-zh/zh-CN.tsv') + ',MoreBetterZhOverlay'),
     ('/resource:' + (Join-Path $here 'vodka-zh/zh-CN.tsv') + ',VodkaZhOverlay'),
+    ('/resource:' + (Join-Path $here 'vodka-continued-zh/zh-CN.tsv') + ',VodkaContinuedZhOverlay'),
     ('/resource:' + (Join-Path $here 'worldsmith-zh/basketball.tsv') + ',WorldSmithBasketball'),
     ('/resource:' + (Join-Path $here 'worldsmith-zh/zh-CN.tsv') + ',WorldSmithZhOverlay'),
     ('/resource:' + (Join-Path $here 'menyoo-zh/zh-CN.json') + ',MenyooZhCN'),
@@ -146,6 +117,8 @@ $cscArgs = @(
     (Join-Path $here "VodkaContinuedRuntime.cs"),
     (Join-Path $here "VodkaRdnaRuntime.cs"),
     (Join-Path $here "FastGithubAcceleration.cs"),
+    (Join-Path $here "NetworkProxy.cs"),
+    '/r:System.Security.dll',
     (Join-Path $here "VictoryRuntime.cs"),
     (Join-Path $here "DelusionRuntime.cs"),
     (Join-Path $here "MoreBetterZh.cs"),
@@ -187,49 +160,13 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 if ($ToolsOnly) { exit 0 }
-$ui = Join-Path $here 'vodka/launcher'
-$steamDir = Join-Path $here 'obj/steam'
-New-Item -ItemType Directory -Force -Path $steamDir | Out-Null
-$coop = Join-Path $here 'obj/coop'
-& (Join-Path $here 'coop/native/build.ps1') -OutFile (Join-Path $coop 'GBTCoop.asi')
-if (!$?) { throw 'GBT game component compilation failed' }
-$hookDir = Join-Path $coop 'ViceHook-0.6.1'
-$archive = Join-Path $coop 'ViceHook-0.6.1-windows-x64.zip'
-if ((Get-FileHash -LiteralPath $archive).Hash -ne 'CB56E6D23A53651A406C8C777B998DA8B4CA7D3501DACE068B5763C99A2CBC5C') { throw 'ViceHook release digest mismatch' }
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$zip = [IO.Compression.ZipFile]::OpenRead($archive)
-try {
-    foreach ($name in @('bin/ViceHook.dll', 'LICENSE', 'NOTICE.md')) {
-        $dest = Join-Path $hookDir $name
-        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest)) | Out-Null
-        [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry($name), $dest, $true)
-    }
-} finally { $zip.Dispose() }
-$mh = Join-Path $coop 'MinHook-LICENSE.txt'
-$mhHash = 'D5C2224982B0B95A16B098A561335FA93F3EAF4D0AA964B7843EDB986DF78DC8'
-if (!(Test-Path -LiteralPath $mh) -or (Get-FileHash -LiteralPath $mh).Hash -ne $mhHash) {
-    Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/TsudaKageyu/minhook/v1.3.3/LICENSE.txt' -OutFile $mh
-    if ((Get-FileHash -LiteralPath $mh).Hash -ne $mhHash) { throw 'MinHook licence digest mismatch' }
-}
-$steamApi = Join-Path $steamDir 'steam_api64.dll'
-$steamHash = 'E6D9BAFB9A41E42FBA7B21553DB49F8719027AF3F0DEB23FF86CFC44D60E776D'
-if (!(Test-Path -LiteralPath $steamApi) -or (Get-FileHash -LiteralPath $steamApi -Algorithm SHA256).Hash -ne $steamHash) {
-    $pending = Join-Path $steamDir ('steam_api64-' + [Guid]::NewGuid().ToString('N') + '.tmp')
-    try {
-        Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/rlabrecque/Steamworks.NET/2025.165.0/com.rlabrecque.steamworks.net/Plugins/steam_api64.dll' -OutFile $pending
-        if ((Get-FileHash -LiteralPath $pending -Algorithm SHA256).Hash -ne $steamHash) { throw 'Steam 运行库校验失败' }
-        Copy-Item -LiteralPath $pending -Destination $steamApi -Force
-    } finally {
-        if (Test-Path -LiteralPath $pending) { Remove-Item -LiteralPath $pending }
-    }
-}
-& $csc /nologo /target:exe /platform:x64 /optimize+ /codepage:65001 /r:System.Core.dll /r:System.Web.Extensions.dll `
-    "/out:$(Join-Path $steamDir 'Directory.exe')" (Join-Path $ui 'steam/Directory.cs') (Join-Path $ui 'steam/GameTransport.cs')
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$ui = Join-Path $here 'vodka/continued-official/launcher'
 Push-Location $ui
 try {
-    & pnpm.cmd install --frozen-lockfile
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    if (!$UseInstalledDependencies) {
+        & pnpm.cmd install --frozen-lockfile
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
     & node node_modules/typescript/bin/tsc --noEmit
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & node node_modules/vite/bin/vite.js build
@@ -238,7 +175,8 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     $out = Join-Path $here 'bin/GTA6中文启动器.exe'
     New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
-    Copy-Item -LiteralPath 'src-tauri/target/release/larp-launcher.exe' -Destination $out -Force
+    $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'src-tauri/target' }
+    Copy-Item -LiteralPath (Join-Path $targetDir 'release/larp-launcher.exe') -Destination $out -Force
     & python (Join-Path $here 'windows-version.py') $out
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } finally { Pop-Location }

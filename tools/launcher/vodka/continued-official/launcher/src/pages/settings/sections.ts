@@ -41,7 +41,7 @@ export const groups: Partial<Record<SettingsTab, Group[]>> = {
   ],
   launcher: [
     ['Appearance', ['language', 'uiScale', 'theme', 'palette']],
-    ['Behavior', ['autoMinimize', 'autoRuntimes', 'longPage', 'playPage', 'clearNews', 'rememberWindowState', 'playtime', 'desktopShortcut', 'version']],
+    ['Behavior', ['autoMinimize', 'autoRuntimes', 'longPage', 'playPage', 'clearNews', 'rememberWindowState', 'crashReports', 'playtime', 'desktopShortcut', 'version']],
     ['Folders', ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings']],
   ],
   advanced: [
@@ -49,7 +49,7 @@ export const groups: Partial<Record<SettingsTab, Group[]>> = {
     ['Performance', ['asyncCompute', 'subrenderWorkers', 'prepareMode', 'lazyPipelines', 'gpuCrashDiagnostics', 'gpuCrashAuto']],
     ['Memory', ['cardBudget', 'streamBudget', 'keptMipsMb', 'mipBias', 'dstorageCacheGb']],
     ['Presentation', ['allowTearing', 'sync_interval']],
-    ['Overrides', ['experimental', 'mfgUnlocker', 'shaderReplace', 'driverProfile']],
+    ['Overrides', ['experimental', 'mfgUnlocker', 'shaderReplace', 'customEnv', 'driverProfile']],
   ],
 }
 

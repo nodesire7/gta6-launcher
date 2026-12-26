@@ -37,12 +37,12 @@ def select_track(page, route):
 
 
 @contextmanager
-def isolated_page(pw, install, exe, *, desktop_check=None):
+def isolated_page(pw, install, exe, *, desktop_check=None, track="vodka", ready="#pane .settings-shell, #pane .play-stack"):
     profile = install / "profile"
     for folder in ("AppData/Roaming/larp-launcher", "AppData/Local", "saves", "wv"):
         (profile / folder).mkdir(parents=True)
     (profile / "AppData/Roaming/larp-launcher/config.ini").write_text(
-        f"track=vodka\nvodka_root={install/'VODKA'}\nmanual_game={install/'Gamefile'}\n"
+        f"track={track}\nvodka_root={install/'VODKA'}\nmanual_game={install/'Gamefile'}\n"
         f"save_data_dir={profile/'saves'}\n", encoding="utf-8")
     port = local_port()
     env = {**os.environ, "USERPROFILE": str(profile), "APPDATA": str(profile / "AppData/Roaming"),
@@ -80,7 +80,7 @@ def isolated_page(pw, install, exe, *, desktop_check=None):
             browser = pw.chromium.connect_over_cdp(url)
             context = browser.contexts[0]
             page = context.pages[0] if context.pages else context.wait_for_event("page")
-            page.wait_for_selector("#pane .settings-shell, #pane .play-stack", state="attached", timeout=45_000)
+            page.wait_for_selector(ready, state="attached", timeout=45_000)
             boot = invoke(page, "bootstrap", {})
             assert Path(boot["configPath"]).resolve().is_relative_to(profile)
             assigned = win32service.GetThreadDesktop(thread_id)

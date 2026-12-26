@@ -147,13 +147,13 @@ fn manual_and_update_backups_preserve_dates_and_do_not_migrate_config() {
     }))
     .unwrap();
     write(&config, &bytes);
-    before_update(base, "1.0").unwrap();
+    before_update(base, "1.0", None).unwrap();
     assert!(!data.exists());
     write(&title.join(LEGACY), b"before");
     set_date(&title.join(LEGACY), 100);
     let manual = backup::snapshot(&title, Reason::Manual).unwrap();
     write(&title.join(LEGACY), b"after");
-    before_update(base, "1.0").unwrap();
+    before_update(base, "1.0", None).unwrap();
     assert_eq!(fs::read(&config).unwrap(), bytes);
     let list = backup::list(&title).unwrap();
     assert_eq!(list.len(), 2);
@@ -164,8 +164,28 @@ fn manual_and_update_backups_preserve_dates_and_do_not_migrate_config() {
     assert_eq!(fs::read(title.join(LEGACY)).unwrap(), b"before");
     assert_eq!(story_slots(&title.join("saves")).1, 100);
     write(&config, b"invalid");
-    assert!(before_update(base, "2.0").is_err());
+    assert!(before_update(base, "2.0", None).is_err());
     assert_eq!(backup::list(&title).unwrap().len(), 3);
+}
+
+#[test]
+fn track_selection_precedes_saved_config_for_update_backups() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path();
+    let old = base.join("previous-data");
+    let active = base.join("shared-data");
+    let file = base.join("launcher-config.json");
+    write(&old.join(TITLE).join(LEGACY), b"old");
+    write(&active.join(TITLE).join(LEGACY), b"active");
+    before_update(base, "1.0", Some(&active)).unwrap();
+    assert!(!file.exists());
+    let saved = serde_json::to_vec(&serde_json::json!({"paths":{"dataDir":old}})).unwrap();
+    write(&file, &saved);
+    before_update(base, "1.1", Some(&active)).unwrap();
+    assert_eq!(backup::list(&active.join(TITLE)).unwrap().len(), 2);
+    assert!(backup::list(&old.join(TITLE)).unwrap().is_empty());
+    assert_eq!(fs::read(file).unwrap(), saved);
+    assert!(before_update(base, "1.2", Some(Path::new("relative"))).is_err());
 }
 
 #[test]
@@ -254,7 +274,7 @@ fn locked_save_aborts_manual_and_update_backups_without_publishing_partial_files
         .open(title.join(LEGACY))
         .unwrap();
     assert!(backup::snapshot(&title, Reason::Manual).is_err());
-    assert!(before_update(temp.path(), "1.0").is_err());
+    assert!(before_update(temp.path(), "1.0", None).is_err());
     drop(lock);
     assert_unchanged(&title);
 }

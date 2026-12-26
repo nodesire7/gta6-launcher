@@ -135,18 +135,15 @@ pub(crate) fn base_dir(
     launcher: &Path,
     fallback: impl FnOnce() -> anyhow::Result<PathBuf>,
 ) -> anyhow::Result<PathBuf> {
-    use crate::{portable_directory, use_legacy_directory};
-    let legacy = Path::new("F:/UserData/larp-launcher");
-    let portable = launcher.parent().map(Path::to_owned)
-        .filter(|dir| portable_directory(dir));
-    let base = if let Some(dir) = portable {
-        dir
-    } else if use_legacy_directory(legacy, cfg!(debug_assertions)) {
-        legacy.to_owned()
+    let install = launcher.parent().ok_or_else(|| anyhow::anyhow!("启动器目录缺失"))?;
+    // The Chinese launcher must never open a developer's global profile or
+    // another install's JSON in place. Respect explicit portable mode.
+    let base = if crate::portable_directory(install) {
+        install.to_owned()
     } else {
         fallback()?
     };
-    Ok(base)
+    Ok(crate::gbt_bridge::config_dir(&base, install))
 }
 
 pub(crate) fn shader_dir(root: &Path) -> Option<PathBuf> {

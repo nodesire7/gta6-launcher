@@ -292,6 +292,8 @@ namespace LarpZhLauncher
         {
             lock (RouteLock)
             {
+                if (!NetworkProxy.AllowMirrors)
+                    return new List<Endpoint> { new Endpoint { Name = "GitHub", Prefix = "", ElapsedMs = 0 } };
                 string proxy = Paths.ReadConfig("github_proxy") ?? "";
                 // 一次运行只测一次：配置不变就一直复用
                 if (cachedRoutes != null && cachedProxy == proxy)
@@ -724,12 +726,10 @@ namespace LarpZhLauncher
             try
             {
                 string target = url.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) ? endpoint.Prefix + url : url;
-                var request = (HttpWebRequest)WebRequest.Create(target);
+                var request = NetworkProxy.Create(target);
                 request.Method = "HEAD";
-                request.UserAgent = "larp-launcher/" + AppInfo.Version;
                 request.Timeout = timeoutMs;
                 request.AllowAutoRedirect = true;
-                FastGithubAcceleration.Apply(request);
                 using (var response = (HttpWebResponse)request.GetResponse()) return (int)response.StatusCode;
             }
             catch (Exception ex)
@@ -874,12 +874,10 @@ namespace LarpZhLauncher
             Action<long, long> progress)
         {
             string target = url.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) ? endpoint.Prefix + url : url;
-            var request = (HttpWebRequest)WebRequest.Create(target);
-            request.UserAgent = "larp-launcher/" + AppInfo.Version;
+            var request = NetworkProxy.Create(target);
             request.Timeout = timeoutMs;
             request.ReadWriteTimeout = timeoutMs;
             request.AllowAutoRedirect = true;
-            FastGithubAcceleration.Apply(request);
 
             Directory.CreateDirectory(Path.GetDirectoryName(file));
             using (var response = (HttpWebResponse)request.GetResponse())
@@ -1034,12 +1032,10 @@ namespace LarpZhLauncher
 
         static byte[] GetBytes(string url, int timeoutMs)
         {
-            var request = (HttpWebRequest)WebRequest.Create(url);
-            request.UserAgent = "larp-launcher/" + AppInfo.Version;
+            var request = NetworkProxy.Create(url);
             request.Timeout = timeoutMs;
             request.ReadWriteTimeout = timeoutMs;
             request.AllowAutoRedirect = true;
-            FastGithubAcceleration.Apply(request);
             using (var response = (HttpWebResponse)request.GetResponse())
             using (Stream stream = response.GetResponseStream())
             using (var memory = new MemoryStream())

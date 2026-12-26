@@ -389,7 +389,7 @@ test('First-person view counts as changed only when enabled', () => {
   s.boot.defaultLaunch = {}
   s.definitions.set('first_person', { key: 'first_person' })
   const sections = [{ id: 'picture', keys: ['first_person'] }]
-  for (const [value, modified] of [['default', false], ['on', true], ['off', false]]) {
+  for (const [value, modified] of [['default', false], ['on', true], ['vehicles', true], ['off', false]]) {
     s.values.first_person = value
     assert.equal(s.isTitleModified('first_person'), modified, value)
     assert.equal(s.changedSettings(sections).has('first_person'), modified, value)

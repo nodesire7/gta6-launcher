@@ -15,6 +15,13 @@ export interface BenchmarkVariant {
   textureDetail: string
 }
 
+/** The game's video memory in one run, in MiB. */
+export interface BenchmarkVram {
+  peakMb: number
+  medianMb: number
+  budgetMb: number
+}
+
 /** One VIrage run as the launcher keeps it. Dates and durations are in seconds. */
 export interface BenchmarkRun {
   id: string
@@ -35,6 +42,9 @@ export interface BenchmarkRun {
   trackHash: string | null
   summary: BenchmarkSummary | null
   passes: { name: string; summary: BenchmarkSummary | null }[]
+  vram: BenchmarkVram | null
+  /** What kept the PC too busy, with its share of the whole processor in percent. */
+  busy: { name: string; percent: number }[]
 }
 
 export interface BenchmarkOverview {

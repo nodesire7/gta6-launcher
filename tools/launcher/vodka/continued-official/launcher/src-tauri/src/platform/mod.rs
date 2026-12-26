@@ -58,6 +58,15 @@ pub(crate) struct Capabilities {
     key_hints: Vec<(&'static str, &'static str)>,
     messages: Vec<(&'static str, String)>,
 }
+impl Capabilities {
+    pub(crate) fn use_external_track(&mut self) {
+        self.update_mode = "manual";
+        self.profile = false;
+        self.actions = vec!["play"];
+        self.required_checks = vec!["track", "gamefiles", "data-folder"];
+        self.shader_dir = None;
+    }
+}
 pub(crate) fn capabilities(base: &Path, c: &Config) -> Capabilities {
     let root = c.paths.larp_exe.parent().map(Path::to_owned);
     let facts = Capabilities {

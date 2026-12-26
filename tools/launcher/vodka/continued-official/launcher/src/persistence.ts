@@ -6,6 +6,7 @@ import { settingCopy } from './pages/settings/copy'
 import { el, formatChoiceLabel, frameGenerationOptions, isLaunchModified, settingValue } from './render'
 import { vendor } from './runtimePlan'
 import { state } from './state'
+import { refreshTrackSettings } from './gbt-settings'
 import type { LaunchOptions, LinuxOptions, Values } from './types'
 import { views } from './views'
 import { invoke } from '@tauri-apps/api/core'
@@ -49,6 +50,7 @@ function saveConfig(flashLabel?: string, edit?: ConfigEdit, retryEdit?: () => Pr
     'gpuCrashAuto',
     'gameDisplay',
     'gameDisplayName',
+    'customEnv',
   ])
   if (state.config.activeProfile === 'Default' && Object.keys(state.boot.defaultLaunch)
     .some(key => !localLaunchKeys.has(key) && isLaunchModified(key as keyof LaunchOptions))) forkDefaultProfile()
@@ -211,6 +213,7 @@ function scheduleColorSave(): void {
 }
 
 async function refreshSettings(report = false): Promise<void> {
+  if (state.foreignTrack) return refreshTrackSettings(report)
   if (state.savingCount > 0 || Object.keys(state.pendingSettingWrites).length > 0 || !state.config.paths.dataDir) return
   const request = ++state.settingsRequest
   try {

@@ -15,7 +15,7 @@ if ($Helper) {
     $opts.GenerateInMemory = $true
     $opts.CompilerOptions = '/codepage:65001 /optimize+ /platform:x64'
     foreach ($name in 'System','System.Core','System.Drawing','System.Windows.Forms','System.IO.Compression',
-            'System.IO.Compression.FileSystem','System.Management','System.Web.Extensions') {
+            'System.IO.Compression.FileSystem','System.Management','System.Web.Extensions','System.Security') {
         [void]$opts.ReferencedAssemblies.Add("$name.dll")
     }
     $compiler = New-Object Microsoft.CSharp.CSharpCodeProvider

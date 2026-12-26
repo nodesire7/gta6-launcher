@@ -19,12 +19,10 @@ namespace LarpZhLauncher
         {
             string baseUrl = "https://github.com/" + repo + "/releases/";
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            var request = (HttpWebRequest)WebRequest.Create(baseUrl + "latest");
-            request.UserAgent = "larp-launcher/" + AppInfo.Version;
+            var request = NetworkProxy.Create(baseUrl + "latest");
             request.Method = "HEAD";
             request.AllowAutoRedirect = false;
             request.Timeout = 15000;
-            FastGithubAcceleration.Apply(request);
             string location;
             using (var response = (HttpWebResponse)request.GetResponse())
                 location = response.Headers["Location"];

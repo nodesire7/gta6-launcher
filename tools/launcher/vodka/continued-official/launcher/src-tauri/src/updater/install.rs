@@ -12,6 +12,15 @@ impl Package {
     pub(super) fn launcher(&self) -> Option<&[u8]> {
         self.launcher.as_deref()
     }
+
+    /// The official launcher is a payload file when the Chinese shell is
+    /// running. Keep it in the same rollback journal as the engine, without
+    /// moving it to a persistent .old file or replacing the running shell.
+    pub(super) fn with_bundled_launcher(mut self) -> Result<Self> {
+        let bytes = self.launcher.take().context("Missing bundled Continued launcher")?;
+        self.entries.push(("vodka-continued-launcher.exe".into(), bytes));
+        Ok(self)
+    }
 }
 
 pub(super) fn unpack(archive_file: File, rollback: Option<&str>) -> Result<Package> {

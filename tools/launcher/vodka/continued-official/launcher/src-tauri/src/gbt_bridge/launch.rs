@@ -1,0 +1,193 @@
+//! Adapt a validated C# launch plan to the official process lifecycle.
+use super::track_store::{read_or_edit, store_base};
+use super::*;
+use serde::Deserialize;
+use std::collections::BTreeMap;
+
+#[derive(Deserialize)]
+pub struct Prepared {
+    pub exe: PathBuf,
+    pub root: PathBuf,
+    pub data: PathBuf,
+    pub game: PathBuf,
+    pub args: Vec<String>,
+    pub env: BTreeMap<String, String>,
+}
+
+pub(crate) fn runtime_root(state: &Launcher, config: &Config, kind: Kind) -> Result<PathBuf> {
+    let selected = selected(state)?;
+    ensure!(
+        selected.installed && selected.core().is_file(),
+        "请先安装所选线路"
+    );
+    ensure!(
+        selected.core() == config.paths.larp_exe,
+        "线路已变更，请刷新后再启动"
+    );
+    if selected.id == CONTINUED {
+        return crate::process::runtime_dir(&config.paths.larp_exe);
+    }
+    ensure!(kind == Kind::Play, "此线路仅支持直接启动");
+    Ok(selected.root)
+}
+
+pub(crate) fn prepare(app: &AppHandle, config: &Config) -> Result<Prepared> {
+    use tauri::Manager;
+    let state = app.state::<Launcher>();
+    let current = selected(&state)?;
+    let track = current.id.as_str();
+    let paths = &config.paths;
+    config::validate_path("gameDir", &paths.game_dir)?;
+    if track != "victory" {
+        config::data_dir(&paths.data_dir)?;
+        if current.data.as_os_str().is_empty() {
+            call(
+                "set-save",
+                &paths.data_dir.to_string_lossy(),
+                &paths.game_dir,
+                "",
+            )?;
+        } else {
+            ensure!(paths.data_dir == current.data, "存档目录已变更，请重新加载");
+        }
+    }
+    let fresh = Selection::read(&call("state", "", &paths.game_dir, "")?)?;
+    ensure!(
+        fresh.id == current.id && fresh.installed && fresh.root == current.root,
+        "当前线路已变更，请重新加载"
+    );
+    if matches!(
+        track,
+        "vodka" | CONTINUED | "vodka-rdna" | "victory" | "morebetter" | "amd"
+    ) {
+        let bindings = paths.game_dir.join("bindings.ini");
+        if !paths.bindings.is_file() && !bindings.try_exists()? {
+            crate::bindings::create_defaults(&bindings)?;
+        }
+    }
+    // First let the installer recover from its verified offline cache. Only
+    // use the network if a matching translation is genuinely missing.
+    let prepare = || -> Result<Prepared> {
+        Ok(serde_json::from_value(call(
+            "prepare",
+            track,
+            &paths.game_dir,
+            &config.launch.console,
+        )?)?)
+    };
+    let mut plan = prepare()?;
+    if matches!(track, "vodka" | CONTINUED) && !plan.localized(track) {
+        let repair = serde_json::json!({"op":format!("{track}-zh-repair"),"track":track});
+        if call_ui(app, "workspace", &repair.to_string(), &paths.game_dir).is_ok() {
+            plan = prepare()?;
+        }
+        if !plan.localized(track) {
+            // Keep the new engine usable while its matching translation is
+            // being published. Never substitute a stale translated binary.
+            plan.use_original(&current);
+        }
+    }
+    ensure!(
+        plan.root == current.root && plan.game == paths.game_dir,
+        "启动路径已改变，请重新加载"
+    );
+    ensure!(
+        track == "victory" || plan.data == paths.data_dir,
+        "共用存档路径不匹配"
+    );
+    config::validate_path("larpExe", &plan.exe)?;
+    Ok(plan)
+}
+
+impl Prepared {
+    pub(super) fn use_original(&mut self, selected: &Selection) {
+        self.exe = selected.core();
+        self.env.remove("LARP_LANGUAGE");
+        self.env.remove("LARP_ZH_OVERLAY");
+    }
+
+    pub(crate) fn translation_notice(&self) -> Option<&'static str> {
+        (self.exe == self.root.join("vodka-continued.exe")
+            || self.exe == self.root.join("vodka.exe"))
+        .then_some("暂无匹配当前版本的中文包，本次使用官方原版启动。可稍后在线路页修复中文。")
+    }
+
+    pub(super) fn localized(&self, track: &str) -> bool {
+        self.exe == self.root.join(format!("{track}-zh.exe"))
+            && self.env.get("LARP_LANGUAGE").is_some_and(|s| s == "zh-CN")
+            && self
+                .env
+                .get("LARP_ZH_OVERLAY")
+                .is_some_and(|s| Path::new(s).is_file())
+    }
+
+    pub(crate) fn apply_translation(&self, cmd: &mut std::process::Command, config: &Config) {
+        cmd.env_remove("LARP_ZH_OVERLAY")
+            .env_remove("LARP_LANGUAGE");
+        for (key, value) in &self.env {
+            if matches!(
+                key.as_str(),
+                "LARP_ZH_OVERLAY"
+                    | "LARP_LANGUAGE"
+                    | "SDL_GAMECONTROLLERCONFIG"
+                    | "LARP_SDL_PATH"
+                    | "LARP_MNK"
+                    | "LARP_TRAINER"
+                    | "LARP_CONTROLS_INI"
+                    | "LARP_PROMPTS"
+            ) || (key == "LARP_MODS_DIR" && config.paths.mods_dir.as_os_str().is_empty())
+            {
+                cmd.env(key, value);
+            }
+        }
+    }
+
+    pub(crate) fn external_command(
+        &self,
+        state: &Launcher,
+        changes: &Values,
+    ) -> Result<(std::process::Command, Values)> {
+        use std::process::Stdio;
+        let current = selected(state)?;
+        let track = current.id.as_str();
+        let mut command = crate::platform::command(&self.exe);
+        command
+            .current_dir(&self.root)
+            .args(&self.args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for (key, _) in std::env::vars_os() {
+            if key
+                .to_string_lossy()
+                .to_ascii_uppercase()
+                .starts_with("LARP_")
+            {
+                command.env_remove(key);
+            }
+        }
+        command.envs(&self.env);
+        let values = if track == "victory" {
+            Values::new()
+        } else {
+            let base = store_base(&state.base, &self.data)?;
+            legacy_settings::reconcile(&base, &self.data, track)?;
+            read_or_edit(&base, &self.data, track, Some(changes))?
+        };
+        if let Some(size) = values
+            .get("resolution")
+            .filter(|s| *s != legacy_settings::DEFAULT)
+        {
+            command.env("LARP_RESOLUTION", size);
+        }
+        // RDNA's play.ps1 sets 60 fps unless the caller supplies a rate.
+        if track == "vodka-rdna"
+            && let Some(rate) = values.get("frame_rate")
+            && !rate.is_empty()
+            && rate.bytes().all(|v| v.is_ascii_digit())
+        {
+            command.env("LARP_FRAME_RATE", rate);
+        }
+        Ok((command, values))
+    }
+}

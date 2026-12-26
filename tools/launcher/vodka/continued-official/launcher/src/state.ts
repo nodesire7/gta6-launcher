@@ -48,6 +48,8 @@ class LauncherState {
   starting = false
   stopping = false
   editingProfile = false
+  foreignTrack = false
+  gbtBusy = false
   runtimeAuto?: ReturnType<typeof import('./runtime-auto').createRuntimeAuto>
   coreMismatch?: import('./types').CoreMismatch
   keptCorePair = ''

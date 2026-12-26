@@ -10,7 +10,7 @@ registerHooks({
     return next(specifier.startsWith('.') && !specifier.endsWith('.ts') ? specifier + '.ts' : specifier, context)
   },
 })
-const { keepNews, newer, news, newsTag, noteNews, setKeepNews, startNews } = await import('../src/whats-new.ts')
+const { hasNews, keepNews, newer, news, newsSearch, newsTag, noteNews, setKeepNews, startNews } = await import('../src/whats-new.ts')
 const { settingsSections } = await import('../src/pages/settings/sections.ts')
 
 /** `draw` lists the options with a tag in the open section. */
@@ -84,4 +84,20 @@ test('every tag belongs to an option of the launcher', () => {
   const raw = Object.keys(news).filter(key => /_/.test(key)).map(key => ({ key, advanced: true }))
   const keys = new Set([...settingsSections(raw).flatMap(section => section.keys), ...launchFields.map(field => field.key)])
   for (const key of Object.keys(news)) assert.ok(keys.has(key), key)
+})
+
+test('a search for either word lists the options, also once they are cleared', () => {
+  const german = word => ({ New: 'Neu', Updated: 'Geändert' })[word]
+  assert.deepEqual(['new', ' NEW ', 'neu', 'updated', 'geändert'].map(query => newsSearch(query, german)),
+    ['New', 'New', 'New', 'Updated', 'Updated'])
+  for (const query of ['', 'news', 'new save', 'toString']) assert.equal(newsSearch(query, german), undefined)
+  const stored = {}
+  const first = player(stored)
+  first.start()
+  first.draw('quitGame')
+  player(stored).start()
+  assert.equal(newsTag('quitGame'), undefined)
+  assert.ok(hasNews('quitGame', 'New') && !hasNews('quitGame', 'Updated') && hasNews('rt_local_shadows', 'Updated'))
+  assert.ok(!hasNews('language', 'New') && !hasNews('toString', 'New'))
+  assert.ok(!hasNews('frame_generation', 'Updated'), 'an option that only changed on Linux')
 })

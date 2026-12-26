@@ -225,20 +225,35 @@ impl Runner {
         crate::platform::ready(base)?;
         let mut config = config;
         let ctx = LaunchContext::new(&mut config, kind)?;
-        let root = runtime_dir(&config.paths.larp_exe)?;
+        let state = app.state::<crate::Launcher>();
+        let continued = crate::gbt_bridge::continued(&state);
+        let root = crate::gbt_bridge::runtime_root(&state, &config, kind)?;
         let launcher = crate::shortcut::launcher_path(&app)?;
         let installation = crate::instance::lock_runner(&app, &root, &launcher)?;
         let hardware = crate::hardware::detect();
         let vendor = hardware.vendor_id;
-        let nvidia = configure_for_vendor(&mut config, kind, vendor)?;
+        let nvidia = continued && configure_for_vendor(&mut config, kind, vendor)?;
         self.check_cancelled()?;
-        let mut first = planned(&ctx, &config, &root, kind, false)?;
+        let plan = (kind == Kind::Play).then(|| crate::gbt_bridge::prepare(&app, &config)).transpose()?;
         self.check_cancelled()?;
-        let overrides = if kind == Kind::Play {
-            let changes = ctx.settings_changes(&config, changes);
-            Some(settings::save(&config.paths.data_dir, &changes)?)
+        let translation_notice = plan.as_ref().and_then(|plan| plan.translation_notice());
+        let (mut first, overrides) = if continued {
+            if let Some(plan) = &plan {
+                config.paths.larp_exe = plan.exe.clone();
+            }
+            let mut command = planned(&ctx, &config, &root, kind, false)?;
+            self.check_cancelled()?;
+            let overrides = if let Some(plan) = &plan {
+                plan.apply_translation(&mut command, &config);
+                let changes = ctx.settings_changes(&config, changes);
+                Some(settings::save(&config.paths.data_dir, &changes)?)
+            } else {
+                None
+            };
+            (command, overrides)
         } else {
-            None
+            let (command, overrides) = plan.context("此线路仅支持启动游戏")?.external_command(&state, &changes)?;
+            (command, Some(overrides))
         };
         self.history
             .lock()
@@ -253,9 +268,21 @@ impl Runner {
             status: Status::starting(kind),
             attempt,
         };
+        if let Some(message) = translation_notice {
+            let _ = output.app.emit("tracks://zh-unavailable", message);
+            output.note(message);
+        }
         let base = base.to_owned();
-        let user_details = std::env::var_os(gpu_details::SWITCH);
-        if gpu_details::apply(&mut first, kind, &config.launch, &base, user_details.as_deref()) {
+        let custom_env = config::custom_env(&config.launch.custom_env).unwrap_or_default();
+        if continued && !custom_env.is_empty() {
+            let list: Vec<_> = custom_env.iter().map(|(name, _)| name.as_str()).collect();
+            output.note(format!("Environment variables from Settings → Advanced: {}", list.join("; ")));
+        }
+        let user_details = std::env::var_os(gpu_details::SWITCH).or_else(|| {
+            let (_, value) = custom_env.iter().find(|(name, _)| name == gpu_details::SWITCH)?;
+            Some(value.into())
+        });
+        if continued && gpu_details::apply(&mut first, kind, &config.launch, &base, user_details.as_deref()) {
             output.note("Light GPU crash details are on for this run (LARP_D3D12_DRED=hw) because an earlier one ended in a graphics failure. You can turn this off in Settings → Advanced.");
             output
                 .history
@@ -281,7 +308,7 @@ impl Runner {
             if let Some(note) = crate::window_state::recovery_profile_note() {
                 output.note(note);
             }
-            if quick_play
+            if continued && quick_play
                 && let Some(warning) = crate::quick_play::pairing_warning(&config.paths.larp_exe)
             {
                 output.note(warning);
@@ -292,7 +319,11 @@ impl Runner {
             for line in crate::diagnostics::startup_memory_lines(&hardware) {
                 output.note(line);
             }
-            let result = runner.run(&ctx, first, &config, &root, nvidia, &mut output);
+            let result = if continued {
+                runner.run(&ctx, first, &config, &root, nvidia, &mut output)
+            } else {
+                runner.execute(first, &mut output, config.launch.auto_minimize)
+            };
             if kind == Kind::Play
                 && config.launch.auto_minimize
                 && let Some(window) = output.app.get_webview_window("main")
@@ -304,7 +335,7 @@ impl Runner {
             // A signal delivery or wait error is a failure even after Stop.
             output.status.cancelled =
                 cancelled && result.as_ref().err().is_none_or(|e| e.is::<Cancelled>());
-            if kind == Kind::Play
+            if continued && kind == Kind::Play
                 && !output.status.cancelled
                 && result.as_ref().is_ok_and(|report| report.exit.success())
             {
@@ -359,6 +390,9 @@ impl Runner {
                         "Shader preparation incomplete".into()
                     }
                     Ok(report) if report.exit.success() => format!("{} finished", kind.label()),
+                    Ok(report) if kind == Kind::Play && report.diagnostics.window_closed => {
+                        format!("{} finished", kind.label())
+                    }
                     Ok(report) if kind == Kind::Profile && report.exit.code() == Some(3) => {
                         "NVIDIA shader profile needs no changes".into()
                     }
@@ -370,7 +404,7 @@ impl Runner {
                             let (message, hardware_hint, startup_error, mut crash) =
                                 diagnose_exit(kind, &report, &root, &config.paths.data_dir, vendor);
                             if let Some(crash) = &mut crash
-                                && gpu_details::after_run(
+                                && continued && gpu_details::after_run(
                                     &base,
                                     &config.launch,
                                     user_details.as_deref(),

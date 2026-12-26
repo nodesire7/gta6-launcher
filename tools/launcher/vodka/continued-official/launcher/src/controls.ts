@@ -64,7 +64,7 @@ export const pathFields: PathFieldMeta[] = [
   },
 ]
 
-export type LaunchControlType = 'segmented' | 'select' | 'toggle' | 'integer' | 'decimal' | 'dll'
+export type LaunchControlType = 'segmented' | 'select' | 'toggle' | 'integer' | 'decimal' | 'text' | 'dll'
 
 export interface LaunchFieldMeta {
   key: keyof LaunchOptions
@@ -371,6 +371,12 @@ export const launchFields: LaunchFieldMeta[] = [
     label: 'Custom MFG-Unlocker DLL',
     description: 'Leave blank to use the built-in file.',
     control: 'dll',
+  },
+  {
+    key: 'customEnv',
+    label: 'Environment variables',
+    description: 'For troubleshooting. Extra LARP_ variables for the game, with a semicolon between two of them. Some make the next start prepare shaders again.',
+    control: 'text',
   },
   {
     key: 'ultimateEdition',
@@ -771,7 +777,7 @@ export const advancedOverrideFields: string[] = ['mfgUnlocker', 'ultimateEdition
 export const friendlyDescriptions: Record<string, string> = {
   perf_overlay: 'Show the performance overlay when the game starts.',
   perf_alerts: 'Auto warns when memory or shader compilation slows the game. Always shows what limits FPS. F11 dismisses a warning.',
-  first_person: 'First-person camera on foot and in vehicles. Press F7 to toggle.',
+  first_person: 'Everywhere, or only while you are in a vehicle. Press F7 to toggle.',
   first_person_fov: 'Wider or narrower camera view in first person.',
   rain_fix: 'Overrides Rain Fix live in game (Auto follows launcher).',
   display_mode: 'Press Alt+Enter to switch between windowed and borderless.',
@@ -860,7 +866,6 @@ export interface SegmentedOption {
 // Keep their distinct write values. Other off/on definitions also expose Auto.
 export const titleSwitchOff: Partial<Record<string, string>> = {
   hdr: 'default',
-  first_person: 'off',
   ray_reconstruction: 'off',
   raw_reflections: 'off',
   full_reflections: 'off',
@@ -880,6 +885,11 @@ const stickCurveOptions: SegmentedOption[] = [
 ]
 
 export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
+  first_person: [
+    { value: 'off', label: 'Off', matches: ['default', 'off'] },
+    { value: 'on', label: 'Everywhere' },
+    { value: 'vehicles', label: 'In vehicles' },
+  ],
   left_stick_curve: stickCurveOptions,
   right_stick_curve: stickCurveOptions,
   display_mode: [

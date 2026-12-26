@@ -32,7 +32,7 @@ namespace LarpZhLauncher
                 if (request == null) return;
                 Uri uri = request.RequestUri;
                 if (!IsGitHubHost(uri.Host)) return;
-                if (HasSystemProxy(uri)) return;
+                if (request.Proxy != null && !request.Proxy.IsBypassed(uri)) return;
                 request.Proxy = new WebProxy(Connector.Value.Address);
             }
             catch { }
@@ -43,23 +43,11 @@ namespace LarpZhLauncher
             try
             {
                 var uri = new Uri("https://github.com/");
-                if (HasSystemProxy(uri)) return;
+                var system = WebRequest.GetSystemWebProxy();
+                if (system != null && !system.IsBypassed(uri)) return;
                 Connector.Value.AddressesFor("github.com");
             }
             catch { }
-        }
-
-        static bool HasSystemProxy(Uri uri)
-        {
-            // Do not override a proxy the user deliberately configured.
-            IWebProxy system = WebRequest.GetSystemWebProxy();
-            if (system != null && !system.IsBypassed(uri))
-            {
-                Uri proxy = system.GetProxy(uri);
-                if (proxy != null && !string.Equals(proxy.Host, uri.Host, StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
-            return false;
         }
 
         internal static bool IsGitHubHost(string host)
@@ -82,13 +70,21 @@ namespace LarpZhLauncher
         static int queryId;
 
         readonly TcpListener listener;
+        readonly Func<string, int, TcpClient> connect;
+        readonly string authorization;
         readonly Dictionary<string, AddressCache> cache = new Dictionary<string, AddressCache>(StringComparer.OrdinalIgnoreCase);
         readonly object gate = new object();
 
         internal string Address { get; private set; }
 
-        internal FastGithubConnector()
+        internal FastGithubConnector() : this(null, null) { }
+
+        internal FastGithubConnector(Func<string, int, TcpClient> connector, NetworkCredential credentials)
         {
+            connect = connector ?? ConnectFast;
+            if (credentials != null)
+                authorization = "Proxy-Authorization: Basic " + Convert.ToBase64String(
+                    Encoding.ASCII.GetBytes(credentials.UserName + ":" + credentials.Password));
             listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start(64);
             Address = "http://127.0.0.1:" + ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -128,10 +124,16 @@ namespace LarpZhLauncher
                     WriteAscii(stream, "HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
                     return;
                 }
+                if (authorization != null && Array.IndexOf(lines, authorization) < 0)
+                {
+                    WriteAscii(stream, "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"GBT\"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+                    return;
+                }
                 string host;
                 int port;
                 if (!ParseAuthority(first[1], out host, out port)) return;
-                upstream = ConnectFast(host, port);
+                try { upstream = connect(host, port); }
+                catch { upstream = null; }
                 if (upstream == null)
                 {
                     WriteAscii(stream, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");

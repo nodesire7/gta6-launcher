@@ -132,6 +132,38 @@ pub struct LaunchOptions {
     /// That display's own name, to show while it is disconnected.
     #[serde(deserialize_with = "text_or_empty")]
     pub game_display_name: String,
+    /// More `LARP_*` variables for the game, `NAME=value` with `;` between them
+    /// ([`custom_env`]). Never part of a shared profile.
+    #[serde(deserialize_with = "text_or_empty")]
+    pub custom_env: String,
+}
+
+/// The variables of [`LaunchOptions::custom_env`], in order. Names the launcher sets
+/// itself are refused: their setting would show one thing and the game run another.
+pub(crate) fn custom_env(text: &str) -> Result<Vec<(String, String)>> {
+    let mut vars: Vec<(String, String)> = Vec::new();
+    for part in text.split(';').map(str::trim).filter(|part| !part.is_empty()) {
+        let (name, value) = part.split_once('=').unwrap_or((part, ""));
+        let (name, value) = (name.trim().to_ascii_uppercase(), value.trim());
+        ensure!(
+            name.len() > "LARP_".len()
+                && name.starts_with("LARP_")
+                && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                && !value.is_empty()
+                && !value.contains(char::is_control),
+            "Write each variable as LARP_NAME=value, with a semicolon between two of them."
+        );
+        ensure!(
+            !crate::process::is_managed_larp_env(&name),
+            "{name} is set by the launcher. Use its own setting instead."
+        );
+        ensure!(
+            vars.iter().all(|(other, _)| *other != name),
+            "{name} is listed twice."
+        );
+        vars.push((name, value.to_owned()));
+    }
+    Ok(vars)
 }
 
 /// Anything but a string reads as empty instead of failing the whole file.
@@ -159,6 +191,7 @@ impl LaunchOptions {
             gpu_crash_auto: defaults.gpu_crash_auto,
             game_display: defaults.game_display,
             game_display_name: defaults.game_display_name,
+            custom_env: defaults.custom_env,
             ..self.clone()
         }
     }
@@ -180,6 +213,7 @@ impl LaunchOptions {
             gpu_crash_auto: local.gpu_crash_auto,
             game_display: local.game_display.clone(),
             game_display_name: local.game_display_name.clone(),
+            custom_env: local.custom_env.clone(),
             ..self.clone()
         }
     }
@@ -230,6 +264,7 @@ impl Default for LaunchOptions {
             mfg_unlocker: PathBuf::new(),
             game_display: crate::displays::LAST.into(),
             game_display_name: String::new(),
+            custom_env: String::new(),
         }
     }
 }
@@ -592,6 +627,11 @@ impl Config {
             launch.kept_mips_mb = None;
             dirty = true;
         }
+        if let Err(why) = custom_env(&launch.custom_env) {
+            eprintln!("Repaired invalid launcher config ({scope}): custom_env cleared ({why})");
+            launch.custom_env.clear();
+            dirty = true;
+        }
         dirty
     }
 
@@ -731,6 +771,7 @@ impl Config {
             dstorage_supported(options.dstorage_cache_gb),
             "DirectStorage cache cap is too large"
         );
+        custom_env(&options.custom_env)?;
         ensure!(theme_preset_supported(&self.theme.preset), "Unknown theme");
         for (key, value) in &self.theme.colors {
             ensure!(valid_theme_color(key, value), "Invalid theme color {key}");
@@ -1091,6 +1132,34 @@ mod tests {
         let long = load(serde_json::json!({"gameDisplay": ID, "gameDisplayName": "x".repeat(4096)}));
         assert_eq!((long.launch.game_display.as_str(), long.launch.game_display_name.as_str()), (ID, ""));
         assert_eq!(load(serde_json::json!({})).launch.game_display, "last");
+    }
+
+    #[test]
+    fn custom_variables_are_read_in_order_and_mistakes_refused() {
+        let vars = |text: &str| custom_env(text).map_err(|e| e.to_string());
+        let pair = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+        assert_eq!(vars(" ; "), Ok(vec![]));
+        assert_eq!(
+            vars("larp_kills_go_on = all; LARP_SDL_PATH=C:\\a b=c;"),
+            Ok(vec![pair("LARP_KILLS_GO_ON", "all"), pair("LARP_SDL_PATH", "C:\\a b=c")])
+        );
+        for bad in ["LARP_X", "LARP_X=", "LARP_=1", "PATH=C:\\", "LARP X=1", "LARP_X=1\nLARP_Y=2", "LARP_\u{e9}=1"] {
+            assert!(vars(bad).unwrap_err().starts_with("Write each variable"), "{bad:?}");
+        }
+        assert_eq!(vars("LARP_VSYNC=1").unwrap_err(), "LARP_VSYNC is set by the launcher. Use its own setting instead.");
+        assert_eq!(vars("LARP_A=1;larp_a=2").unwrap_err(), "LARP_A is listed twice.");
+
+        // A bad value is refused from the window and dropped from the file.
+        let mut config = Config::default();
+        config.launch.custom_env = "LARP_X".into();
+        assert!(config.validate().is_err());
+        let dir = tempfile::tempdir().unwrap();
+        for (saved, kept) in [("LARP_X", ""), ("LARP_X=1", "LARP_X=1")] {
+            let text = serde_json::json!({"launch": {"vsync": true, "customEnv": saved}}).to_string();
+            fs::write(dir.path().join("launcher-config.json"), text).unwrap();
+            let config = Config::load(dir.path()).unwrap();
+            assert_eq!((config.launch.custom_env.as_str(), config.launch.vsync), (kept, true));
+        }
     }
 
     #[test]

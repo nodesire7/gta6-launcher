@@ -133,6 +133,16 @@ function number(value: number): string {
   return value.toLocaleString(getLanguage(), { maximumFractionDigits: 2 })
 }
 
+function gigabytes(mebibytes: number): string {
+  return (mebibytes / 1024).toLocaleString(getLanguage(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' GB'
+}
+
+/** The highest video memory use of the runs that recorded it. */
+function peakVram(runs: readonly BenchmarkRun[]): string {
+  const peaks = runs.flatMap(run => (run.vram ? [run.vram.peakMb] : []))
+  return peaks.length ? gigabytes(Math.max(...peaks)) : '—'
+}
+
 function date(seconds: number): string {
   return new Date(seconds * 1000).toLocaleString(getLanguage(), { dateStyle: 'short', timeStyle: 'short' })
 }
@@ -327,15 +337,33 @@ function renderLatest(): string {
     return `<tr><th scope="row">${esc(variantName(id))}</th><td>${runs.length}</td>
       <td>${number(mean(runs.map(run => run.summary.fps_mean)))}</td>
       <td>${number(mean(runs.map(run => run.summary.frametime_p95_ms)))}</td>
-      <td>${number(mean(runs.map(run => run.summary.frametime_p99_ms)))}</td></tr>`
+      <td>${number(mean(runs.map(run => run.summary.frametime_p99_ms)))}</td>
+      <td>${peakVram(runs)}</td></tr>`
   }).join('')
   return `<section class="card">
     <div class="card-head"><h2 class="card-title">${tx('Latest series')}</h2></div>
     <div class="bench-table-wrap"><table class="bench-table">
-      <thead><tr><th>${tx('Configuration')}</th><th>${tx('Runs')}</th><th>FPS</th><th>p95 (ms)</th><th>p99 (ms)</th></tr></thead>
+      <thead><tr><th>${tx('Configuration')}</th><th>${tx('Runs')}</th><th>FPS</th><th>p95 (ms)</th><th>p99 (ms)</th><th>${tx('Peak VRAM')}</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
   </section>`
+}
+
+/** Commands that rebuild Windows' performance counters. */
+const REBUILD_COUNTERS = ['C:\\Windows\\System32\\lodctr.exe /R', 'C:\\Windows\\SysWOW64\\lodctr.exe /R', 'winmgmt /resyncperf']
+
+/** A failed run's message, with what helps when VIrage gets no load figures from Windows or the PC is too busy. */
+function renderFailure(message: string, attributes = '', busy: BenchmarkRun['busy'] = []): string {
+  const counters = /Windows load counters (?:stopped responding|unavailable)/.test(message)
+  const loaded = /Background (?:CPU|GPU)|background load/.test(message)
+  // Only a closed window ends the game with exit code 0. A crash leaves another code.
+  const closed = /exited during \w+ \(0\)/.test(message)
+  return `<p class="bench-error"${attributes}>${esc(backendText(message))}</p>
+    ${counters ? `<p>${tx('Windows did not report the PC’s load in time. Restart the PC and run the benchmark again. If it still fails, rebuild the Windows performance counters: open Command Prompt as administrator, run these commands one at a time, then restart the PC.')}</p>
+    <pre class="bench-commands" dir="ltr">${REBUILD_COUNTERS.map(esc).join('\n')}</pre>` : ''}
+    ${loaded ? `<p>${tx('Other programs used too much of the PC. The benchmark needs them below 15% of the processor and 20% of the graphics card. Close browsers, recorders, launchers and downloads, wait a minute after starting the PC and run it again.')}</p>` : ''}
+    ${closed ? `<p>${tx('The game window was closed during the benchmark. The benchmark closes the game by itself when it is done, so leave the PC alone until then and run it again.')}</p>` : ''}
+    ${loaded && busy.length ? `<p>${tx('Busiest programs: {0}', busy.map(b => `${b.name} (${b.percent}%)`).join(', '))}</p>` : ''}`
 }
 
 function renderDetail(run: BenchmarkRun): string {
@@ -348,11 +376,11 @@ function renderDetail(run: BenchmarkRun): string {
           <td>${pass.summary ? number(pass.summary.frametime_p99_ms) : '—'}</td></tr>`).join('')}</tbody>
       </table>`
     : ''
-  return `<tr class="bench-detail" id="bench-run-${esc(run.id)}"><td colspan="7"><div class="bench-detail-body">
+  return `<tr class="bench-detail" id="bench-run-${esc(run.id)}"><td colspan="8"><div class="bench-detail-body">
     <p>${esc(run.adapter ?? t('Unknown graphics card'))} · Vodka Continued ${esc(run.vodka)} · VIrage ${esc(run.virage)}</p>
     ${run.duration !== null ? `<p>${tx('Duration: {0} s', run.duration)}</p>` : ''}
-    ${run.message ? `<p class="bench-error">${esc(backendText(run.message))}</p>` : ''}
-    <dl class="bench-facts">${SAVED.map(([key, label]) => `<dt>${tx(label)}</dt><dd>${run.settings[key] ? esc(displayValue(key, run.settings[key])) : '—'}</dd>`).join('')}</dl>
+    ${run.message ? renderFailure(run.message, '', run.busy) : ''}
+    <dl class="bench-facts">${run.vram ? `<dt>${tx('Peak VRAM')}</dt><dd>${gigabytes(run.vram.peakMb)} / ${gigabytes(run.vram.budgetMb)}</dd>` : ''}${SAVED.map(([key, label]) => `<dt>${tx(label)}</dt><dd>${run.settings[key] ? esc(displayValue(key, run.settings[key])) : '—'}</dd>`).join('')}</dl>
     ${passes}
     <div class="bench-actions">
       <button type="button" class="btn sm" data-bench-folder="${esc(run.id)}">${tx('Open folder')}</button>
@@ -377,6 +405,7 @@ function renderHistory(): string {
       <td>${esc(variantName(run.variant))} · ${run.warmup ? tx('Warm-up') : run.repeat}</td>
       <td>${tx(STATUS[run.status] ?? 'Interrupted')}</td>
       <td>${run.summary ? number(run.summary.fps_mean) : '—'}</td>
+      <td>${peakVram([run])}</td>
       <td><button type="button" class="bench-toggle bench-detail-toggle" id="bench-details-${esc(run.id)}" data-bench-detail="${esc(run.id)}" aria-expanded="${open}"
         aria-controls="bench-run-${esc(run.id)}">${chevron(open)}${tx('Details')}</button></td>
     </tr>${open ? renderDetail(run) : ''}`
@@ -385,7 +414,7 @@ function renderHistory(): string {
     ? `<p class="setting-desc bench-hint">${tx('Select 1 to 3 finished runs of the same track.')}</p>
       <div class="bench-table-wrap bench-history" id="bench-history"><table class="bench-table">
         <thead><tr><th><span class="visually-hidden">${tx('Compare')}</span></th><th>${tx('Date')}</th><th>${tx('Track')}</th>
-          <th>${tx('Configuration')}</th><th>${tx('Status')}</th><th>FPS</th><th>${tx('Details')}</th></tr></thead>
+          <th>${tx('Configuration')}</th><th>${tx('Status')}</th><th>FPS</th><th>${tx('Peak VRAM')}</th><th>${tx('Details')}</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
       ${page.reportError && !page.report ? `<p class="bench-error" role="alert">${esc(page.reportError)}</p>` : ''}
@@ -415,7 +444,7 @@ function renderStatus(reason: string, busy: boolean): string {
   return `<section class="side-card bench-status"${shaders ? ' data-kind="shaders"' : ''}>
     ${shaders ? `<h2>${icons.shaders}${tx('Prepare shaders')}</h2>` : ''}
     ${blockedNote ? `<p role="status">${esc(reason)}</p>` : ''}
-    ${page.error ? `<p class="bench-error" role="alert">${esc(backendText(page.error))}</p>` : ''}
+    ${page.error ? renderFailure(page.error, ' role="alert"', page.history.runs[0]?.busy) : ''}
     ${shaders ? `<button type="button" class="btn primary" data-process="shaders">${icons.shaders}${tx('Prepare shaders')}</button>` : ''}
   </section>`
 }
@@ -484,6 +513,7 @@ async function generate(): Promise<void> {
       metrics: [t('Average FPS'), t('FPS at p95'), t('FPS at p99')],
       name: run => variantName(run.variant) + ' · ' + run.repeat,
       number,
+      vram: run => (run.vram ? `VRAM  ${gigabytes(run.vram.peakMb)}` : ''),
       settings: run => SAVED.slice(0, 8).filter(([key]) => key in run.settings).map(([key, label]) =>
         `${t(label)}${getLanguage() === 'fr' ? '\u00a0: ' : ': '}${displayValue(key, run.settings[key] ?? 'default')}`),
     })

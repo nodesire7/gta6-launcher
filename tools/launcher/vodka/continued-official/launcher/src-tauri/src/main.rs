@@ -8,6 +8,9 @@ mod cpu;
 mod diagnostics;
 mod displays;
 mod first_run;
+mod gbt_bridge;
+mod gbt_network;
+mod gbt_update;
 mod hardware;
 mod instance;
 mod memory;
@@ -18,6 +21,7 @@ mod playtime;
 mod process;
 mod profiles;
 mod quick_play;
+mod reports;
 mod runtimes;
 mod save_import;
 mod settings;
@@ -44,6 +48,7 @@ use tauri::{AppHandle, Manager, State, WindowEvent, async_runtime};
 #[derive(Clone)]
 struct Launcher {
     base: PathBuf,
+    track: Arc<Mutex<Option<gbt_bridge::Selection>>>,
     operations: Arc<Mutex<()>>,
     runtime_batch: Arc<Mutex<(u64, Option<runtimes::InstallBatch>)>>,
     auto_runtime: Arc<(Mutex<usize>, Condvar)>,
@@ -58,6 +63,7 @@ impl Launcher {
     fn new(base: PathBuf) -> Self {
         Self {
             base,
+            track: Arc::default(),
             operations: Arc::default(),
             runtime_batch: Arc::default(),
             auto_runtime: Arc::default(),
@@ -125,6 +131,7 @@ fn reply<T>(result: Result<T>) -> Reply<T> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Bootstrap {
+    tracks: serde_json::Value,
     platform: platform::Capabilities,
     first_run: bool,
     app_version: String,
@@ -136,6 +143,8 @@ struct Bootstrap {
     definitions: Vec<settings::Definition>,
     notice: Option<String>,
     startup_status: Option<serde_json::Value>,
+    /// This build knows where to send crash reports.
+    reports: bool,
 }
 
 #[tauri::command]
@@ -163,14 +172,20 @@ fn load_when_available(state: &Launcher, waiting: impl FnOnce()) -> Reply<Bootst
     };
     let config_path = state.base.join("launcher-config.json");
     let first_run = first_run::no_config(&config_path);
-    let (config, notice) = match Config::load(&state.base) {
+    let (mut config, notice) = match Config::load(&state.base) {
         Ok(config) => (config, None),
         Err(error) => (Config::initial(&state.base), Some(format!("{error:#}"))),
     };
+    let tracks = reply(gbt_bridge::bootstrap(state, &mut config, first_run))?;
+    let mut platform = platform::capabilities(&state.base, &config);
+    if !gbt_bridge::continued(state) {
+        platform.use_external_track();
+    }
     Ok(Bootstrap {
-        platform: platform::capabilities(&state.base, &config),
-        first_run: first_run && notice.is_none(),
-        app_version: updater::CURRENT_VERSION.to_owned(),
+        app_version: gbt_bridge::version(&tracks),
+        tracks,
+        platform,
+        first_run: first_run && notice.is_none() && !gbt_bridge::configured(state),
         system_language: config::system_language(),
         config,
         config_path,
@@ -179,6 +194,7 @@ fn load_when_available(state: &Launcher, waiting: impl FnOnce()) -> Reply<Bootst
         definitions: settings::definitions(),
         notice,
         startup_status: state.session.lock().unwrap().take_status(),
+        reports: reports::available(),
     })
 }
 
@@ -379,9 +395,11 @@ fn save_config(
     config: Config,
 ) -> Reply<()> {
     let _lock = settings_write(&state.settings_io)?;
-    reply(platform::ready(&state.base).and_then(|_| config.save(&state.base)))?;
-    memory.set_enabled(config.remember_window_state);
-    window_state::sync_windows_chrome(&app, &config.theme);
+    let remember = config.remember_window_state;
+    let theme = config.theme.clone();
+    reply(platform::ready(&state.base).and_then(|_| gbt_bridge::save_config(&state, config)))?;
+    memory.set_enabled(remember);
+    window_state::sync_windows_chrome(&app, &theme);
     Ok(())
 }
 
@@ -391,6 +409,7 @@ fn edit_profile(
     config: Config,
     action: profiles::Action,
 ) -> Reply<(Config, Values)> {
+    gbt_bridge::require_continued(&state)?;
     let (_operation, _settings) = begin_operation(&state, "profile-busy")?;
     if state.runner.busy() {
         return Err("profile-busy".into());
@@ -401,6 +420,7 @@ fn edit_profile(
 
 #[tauri::command]
 fn export_profile(state: State<'_, Launcher>, config: Config, path: PathBuf) -> Reply<()> {
+    gbt_bridge::require_continued(&state)?;
     let _settings = settings_write(&state.settings_io)?;
     reply(profiles::export(config, &path))
 }
@@ -408,6 +428,9 @@ fn export_profile(state: State<'_, Launcher>, config: Config, path: PathBuf) -> 
 #[tauri::command]
 fn load_settings(state: State<'_, Launcher>, data_dir: PathBuf) -> Reply<Values> {
     let _lock = state.settings_io.lock().unwrap();
+    if !gbt_bridge::continued(&state) {
+        return reply(gbt_bridge::track_settings(&state, None, &data_dir, None));
+    }
     reply(config::data_dir(&data_dir).and_then(|dir| settings::load(&dir)))
 }
 
@@ -420,6 +443,9 @@ fn load_vram_observed(data_dir: PathBuf) -> Option<settings::VramObserved> {
 #[tauri::command]
 fn save_settings(state: State<'_, Launcher>, data_dir: PathBuf, changes: Values) -> Reply<Values> {
     let _lock = settings_write(&state.settings_io)?;
+    if !gbt_bridge::continued(&state) {
+        return reply(gbt_bridge::track_settings(&state, None, &data_dir, Some(&changes)));
+    }
     reply(config::data_dir(&data_dir).and_then(|dir| {
         if changes.iter().any(|(k, v)| v != settings::DEFAULT && matches!(k.as_str(), "menu_key" | "panel_key" | "first_person_key"))
             && let Some(config) = Config::read_saved(&state.base)?
@@ -498,7 +524,8 @@ fn launch_process(
     changes: Values,
 ) -> Reply<()> {
     let quick_play = config.is_none();
-    guarded_start(state, config, |config| {
+    guarded_start(state, config, |mut config| {
+        if quick_play { reply(gbt_bridge::bootstrap(state, &mut config, false))?; }
         reply(state.runner.start(app, &state.base, config, kind, changes, quick_play))
     })
 }
@@ -556,6 +583,7 @@ fn runtime_operation(
     automatic: bool,
     action: impl FnOnce(&Path) -> Result<()>,
 ) -> Result<Vec<runtimes::Status>> {
+    gbt_bridge::require_continued(state).map_err(anyhow::Error::msg)?;
     // Background transfers only need the installation lock. Reserving all
     // launcher operations over network I/O would block profiles and saves.
     let _operation = if automatic {
@@ -747,6 +775,7 @@ async fn install_update(
     larp_exe: PathBuf,
     version: Option<String>,
 ) -> Reply<updater::UpdateInfo> {
+    gbt_bridge::require_continued(&state)?;
     platform::authorize_update()?;
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || {
@@ -760,6 +789,7 @@ async fn install_update(
 
 /// Pages the launcher may open. Only these fixed URLs are accepted.
 const COMMUNITY_LINKS: &[(&str, &str)] = &[
+    ("gbtgame", "https://pan.gbtgame.me"),
     ("sdk-license", "https://learn.microsoft.com/legal/windows-sdk/license"),
     ("project", "https://git.gtahub.st/ClemEsBot1/vodka-continued"),
     ("releases", "https://git.gtahub.st/ClemEsBot1/vodka-continued/releases"),
@@ -787,6 +817,9 @@ async fn pc_checks(state: State<'_, Launcher>, config: Config, console: String, 
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || {
         guarded_pc_checks(&state, || {
+            if !gbt_bridge::continued(&state) {
+                return gbt_bridge::checks(&state, &config);
+            }
             let root = runtime_root(&state, &config);
             pcsetup::run_checks(&config, &root, &console, &texture)
         })
@@ -797,6 +830,7 @@ async fn pc_checks(state: State<'_, Launcher>, config: Config, console: String, 
 
 #[tauri::command]
 async fn pc_fix(state: State<'_, Launcher>, config: Config, id: String) -> Reply<String> {
+    gbt_bridge::require_continued(&state)?;
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || {
         let (_operation, settings) =
@@ -813,6 +847,7 @@ async fn pc_fix(state: State<'_, Launcher>, config: Config, id: String) -> Reply
 /// or its restore. Read-only.
 #[tauri::command]
 async fn pc_setup_preview(state: State<'_, Launcher>, config: Config, id: String, restore: bool) -> Reply<serde_json::Value> {
+    gbt_bridge::require_continued(&state)?;
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || {
         let (_operation, settings) =
@@ -834,6 +869,7 @@ async fn pc_setup_apply(
     restore: bool,
     token: String,
 ) -> Reply<pcsetup::pagefile::Outcome> {
+    gbt_bridge::require_continued(&state)?;
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || {
         let (_operation, settings) =
@@ -1020,6 +1056,7 @@ fn main() {
     // Before any DLL load: never pick up game mod proxies beside the launcher.
     #[cfg(windows)]
     platform::dll_search::restrict();
+    if gbt_update::handle_cli() { return; }
     // The narrow elevated helper of PC Setup, before any window or
     // single-instance forwarding.
     #[cfg(windows)]
@@ -1073,6 +1110,11 @@ fn main() {
             window_state::event(window, event);
         })
         .invoke_handler(tauri::generate_handler![
+            gbt_bridge::gbt_action,
+            gbt_bridge::gbt_track_settings,
+            gbt_network::gbt_network,
+            gbt_update::gbt_check_update,
+            gbt_update::gbt_install_update,
             bootstrap,
             finish_close,
             platform::check_setup,
@@ -1106,6 +1148,7 @@ fn main() {
             stop_benchmark,
             save_benchmark_report,
             diagnostics::build_diagnostics,
+            reports::send_report,
             runtime_status,
             runtimes::open_runtime_folder,
             first_run::resolve_game_path,
@@ -1151,7 +1194,7 @@ fn main() {
 
 // Preserve existing installations without selecting a developer-specific drive
 // on a new player's PC just because a folder happens to exist there.
-#[cfg(any(windows, test))]
+#[cfg(test)]
 fn use_legacy_directory(dir: &Path, debug: bool) -> bool {
     dir.join("launcher-config.json").is_file() || (debug && dir.parent().is_some_and(Path::is_dir))
 }
@@ -1236,6 +1279,7 @@ async fn start_benchmark(
     config: Config,
     request: benchmark::Request,
 ) -> Reply<()> {
+    gbt_bridge::require_continued(&state)?;
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || {
         let (_operation, settings) =

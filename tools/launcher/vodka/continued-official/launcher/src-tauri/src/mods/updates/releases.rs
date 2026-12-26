@@ -1,6 +1,6 @@
 //! Resolve a repository to a fixed API origin. Only read the stable tag.
 use anyhow::{Context, Result, ensure};
-use reqwest::{blocking::Client, header::ACCEPT, redirect::Policy};
+use reqwest::{header::ACCEPT, redirect::Policy};
 use serde::Deserialize;
 use std::{io::Read, time::Duration};
 
@@ -119,7 +119,7 @@ fn status(code: u16, limited: bool) -> Result<(), Failure> {
 pub(super) fn latest_tag(repo: &str) -> Result<String> {
     // Revalidate even a hand-edited registry. No mirror, redirects, or retries.
     let repo = repository(repo)?;
-    let response = Client::builder()
+    let response = crate::gbt_network::blocking(&repo.endpoint)?
         .https_only(true)
         .referer(false)
         .redirect(Policy::none())

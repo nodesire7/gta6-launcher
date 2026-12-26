@@ -62,10 +62,11 @@ F10 → 语言 → 简体中文                    # 游戏内，立即生效
 
 <a id="routes"></a>
 
-### 七条线路与更新来源
+### 八个线路入口与更新来源
 
 | 线路 | 发行页 | 默认目录 | 安装说明 |
 |---|---|---|---|
+| Vodka Continued | [ClemEsBot1](https://git.gtahub.st/ClemEsBot1/vodka-continued/releases) | `VODKA-CONTINUED` | 使用稳定版，中文程序和词库独立保存 |
 | Larp | [LarpCity](https://git.larpcity.xyz/larpcity/larp/releases) | `Larp` | 自动选择 Windows NVIDIA 包 |
 | Larp AMD | [GTA HUB 只读归档](https://git.gtahub.st/github/iceboerg00--larp-amd/releases/tag/amd-4.7.4) | `Larp-AMD` | iceboerg00 的 4.7.4 归档，保留本地更高版本 |
 | VODKA RDNA | [VGLALALA](https://git.gtahub.st/VGLALALA/vodka-rdna/releases) | `VODKA-RDNA` | AMD，优先稳定版 |
@@ -74,7 +75,7 @@ F10 → 语言 → 简体中文                    # 游戏内，立即生效
 | More Better | [larp-more-better](https://git.gtahub.st/larp-more-better/larp-more-better/releases) | `Larp-MoreBetter` | 自动合并并校验分卷。保留 0.7 中文版，手动安装 0.8.1 原版时使用独立目录 |
 | VODKA | [skuza](https://git.vodka.build/skuza/vodka/releases) · [备用站](https://git.gtahub.st/skuza/vodka/releases) | `VODKA` | RTX，v0.9.0 / v0.9.1 内置[独立中文运行时](../tools/launcher/vodka-zh/README.md) |
 
-[WorldSmith 修改器](https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI/releases)可从「修改器」页管理。
+[WorldSmith 修改器](https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI/releases)可从「扩展」页管理。
 
 <details>
 <summary>旧版启动器界面与操作记录</summary>

@@ -1,0 +1,117 @@
+/* Keep the project name and both links in view at the standard 1040 px window width. */
+.top.compact-links:has([data-gbt="about"]) .hub-link {
+  padding-inline: 10px;
+  gap: 5px;
+}
+.top.compact-links:has([data-gbt="about"]) .nv { padding-inline: 9px; }
+.top.compact-links:has([data-gbt="about"]) .brand { gap: 8px; }
+/* Extend the upstream long page using the current palette and native heading/side-card styles. */
+.gbt-source {
+  background: transparent;
+  max-width: 100%;
+  padding: 0;
+  margin-top: 4px;
+}
+.gbt-active, .gbt-source {
+  cursor: pointer;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-muted);
+  font: 500 14px/1.5 var(--font-sans);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.gbt-active {
+  margin-inline-start: 16px;
+  padding: 5px 12px;
+  background: var(--surface);
+  border-radius: 18px;
+  vertical-align: middle;
+}
+.gbt-active:hover, .gbt-source:hover { color: var(--accent); }
+.gbt-active svg, .gbt-source svg { flex: none; width: 14px; height: 14px; }
+.gbt-section { container-type: inline-size; min-width: 0; }
+.gbt-settings { padding: 24px var(--gutter) 30px; }
+.gbt-section .page-head { align-items: center; }
+.gbt-settings .page-head .gbt-inline { width: max-content; }
+.gbt-settings #gbt-search { width: min(210px, 100%); }
+.gbt-launcher-options { padding-block: 10px; border-bottom: 1px solid var(--border); }
+.gbt-launcher-options summary { font-weight: 650; color: var(--accent); cursor: pointer; }
+.gbt-row:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  min-height: 70px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+.gbt-row:last-child { border-bottom: none; }
+.gbt-row > :first-child { min-width: 0; flex: 1 1 235px; overflow-wrap: anywhere; }
+.gbt-row h3, .gbt-settings .gbt-row strong { font: 700 17px/1.45 var(--font-sans); }
+.gbt-row h3 span, .gbt-inline > span, .gbt-row p, .gbt-description {
+  display: inline;
+  color: var(--fg-muted);
+  font: 500 14px/1.45 var(--font-sans);
+}
+.gbt-row p, .gbt-description { display: block; margin-top: 3px; }
+.gbt-location { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.gbt-row p:empty, .gbt-description:empty { display: none; }
+.gbt-row h3 strong { font: 600 14px/1.45 var(--font-sans); color: var(--ok); margin-inline-start: 4px; }
+.gbt-row[aria-current] h3 strong { color: var(--accent); }
+.gbt-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+.gbt-sidebar h2:not(:first-child) { margin-top: 22px; }
+.gbt-sidebar .btn + p { margin-top: 14px; }
+.gbt-sidebar > div { margin-top: 3px; font: 500 14px/1.5 var(--font-sans); }
+.gbt-sidebar { user-select: text; }
+.gbt-control {
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  color: var(--fg);
+  font: 500 15px/1.4 var(--font-sans);
+  width: min(240px, 100%);
+  min-width: 0;
+}
+.gbt-control:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.gbt-section fieldset, .gbt-dialog fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.gbt-dialog.save-confirm { width: min(530px, 94vw); }
+.gbt-dialog .version-actions { flex-wrap: wrap; gap: 8px; }
+.gbt-dialog label { display: block; font-weight: 650; margin: 20px 0 6px; }
+.gbt-dialog .gbt-control { width: 100%; flex: 1; }
+.gbt-dialog .gbt-inline { flex-wrap: nowrap; }
+.gbt-dialog p { color: var(--fg-muted); }
+.gbt-dialog .gbt-detail { white-space: pre-wrap; overflow: auto; max-height: 52vh; user-select: text; }
+.gbt-dialog .gbt-error, .gbt-sidebar .gbt-error { color: var(--danger); }
+.gbt-dialog input[type="password"]::-ms-reveal { display: none; }
+#gbt-about { text-align: center; }
+#gbt-about img {
+  display: block;
+  width: min(240px, 50vh, 100%);
+  margin: 16px auto;
+  padding: 12px;
+  background: white;
+  border-radius: 12px;
+}
+#gbt-about .version-actions { justify-content: center; }
+.gbt-foreign :is(#prepare-play, #fact-shaders, #fact-runtimes, #health-note,
+  [data-process="shaders"], [data-process="profile"], [data-jump-settings="game"]) { display: none !important; }
+@container (max-width: 760px) {
+  .gbt-section .page-cols { grid-template-columns: minmax(0, 1fr); }
+  .gbt-section .page-cols > .side-card { position: static; }
+}
+@container (max-width: 540px) {
+  .gbt-row { align-items: flex-start; }
+  .gbt-row > :first-child { flex-basis: 100%; }
+  .gbt-row .gbt-control { width: 100%; }
+}

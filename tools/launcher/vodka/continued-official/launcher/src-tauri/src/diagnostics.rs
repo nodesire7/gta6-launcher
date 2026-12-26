@@ -1,4 +1,5 @@
 //! A local, opt-in report. Never send logs, paths or settings in the issue URL.
+mod evidence;
 mod redact;
 #[cfg(test)]
 mod tests;
@@ -28,8 +29,10 @@ pub(crate) const ISSUE_URL: &str = concat!(
 
 const MAX_LINES: usize = 100;
 const MAX_LINE_BYTES: usize = 4096;
+// The core's own last words, such as why the graphics device was removed.
+const FAILURE_LINE_BYTES: usize = 8 * 1024;
 const SOURCE_BYTES: usize = 12 * 1024;
-const REPORT_BYTES: usize = 48 * 1024;
+pub(crate) const REPORT_BYTES: usize = 60 * 1024;
 // A snapshot holds allow-listed choices only. Cap it anyway.
 const SNAPSHOT_BYTES: usize = 4 * 1024;
 // "-- attempt #4294967295 --" and its newline.
@@ -156,6 +159,7 @@ pub(crate) struct History {
     attempts: u32,
     latest: Option<Attempt>,
     failed: Option<Attempt>,
+    evidence: evidence::Evidence,
 }
 
 impl History {
@@ -229,16 +233,20 @@ impl History {
             self.crash = Some((attempt, crash.clone()));
         }
         for event in events {
+            // The title's crash reporter lists its own setup, 40 lines and
+            // more, right behind the crash.
+            if event.line.text.contains(" INFO title: BacktraceBreakpad:") {
+                continue;
+            }
+            if event.line.source == "stderr" {
+                self.evidence.record(attempt, &event.line.text);
+            }
             let lines = &mut self.lines[event.category as usize];
             if lines.len() == MAX_LINES {
                 lines.pop_front();
             }
             let line = event.line;
-            let text = if line.text.len() > MAX_LINE_BYTES {
-                "[oversized line omitted]"
-            } else {
-                &line.text
-            };
+            let text = shortened(&line.text);
             lines.push_back((attempt, format!("[{}] {text}", line.source)));
         }
     }
@@ -288,6 +296,30 @@ impl History {
                 let _ = writeln!(report, "{line}");
             }
         }
+    }
+}
+
+/// A line as it is kept. A long one is cut between two of its parts, never
+/// inside one: half a path would get past the redaction. One without parts is
+/// left out.
+fn shortened(text: &str) -> std::borrow::Cow<'_, str> {
+    use std::borrow::Cow;
+    let most = if text.starts_with("larp: ") {
+        FAILURE_LINE_BYTES
+    } else {
+        MAX_LINE_BYTES
+    };
+    if text.len() <= most {
+        return Cow::Borrowed(text);
+    }
+    let head = &text[..text.floor_char_boundary(most)];
+    match head.rfind("; ").or_else(|| head.rfind(", ")) {
+        Some(end) => Cow::Owned(format!(
+            "{} [the other {} bytes of this line left out]",
+            &text[..end],
+            text.len() - end
+        )),
+        None => Cow::Borrowed("[oversized line omitted]"),
     }
 }
 
@@ -569,9 +601,10 @@ fn report(
     devices.extend(memory_lines(hw, Some(&scrub)));
     let mut text = format!(
         "VODKA diagnostics\nLauncher {version} (build {launcher_build})\nRuntime {runtime} (build {})\n\
-         OS: {}\n{}\nLogical cores: {}\n",
+         OS: {}\nProcessor: {}\n{}\nLogical cores: {}\n",
         build.as_deref().unwrap_or(UNKNOWN),
         scrub.line(&hw.os),
+        crate::cpu::name().map_or_else(|| UNKNOWN.to_owned(), |name| scrub.line(&name)),
         devices.join("\n"),
         hw.logical_cores,
     );
@@ -669,6 +702,9 @@ fn report(
             .unwrap_or("none")
     );
     history.append_attempts(&mut text, &scrub, &current);
+    if count > 0 {
+        history.evidence.append(&mut text, |line| scrub.line(line));
+    }
     history.append_logs(&mut text, &scrub, count);
     text.truncate(text.floor_char_boundary(REPORT_BYTES));
     text

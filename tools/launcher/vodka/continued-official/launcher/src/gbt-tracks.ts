@@ -1,0 +1,125 @@
+import { open } from '@tauri-apps/plugin-dialog'
+import { confirmAction } from './confirm'
+import { icons } from './controls'
+import { bridge, button, choose, workspace } from './gbt-bridge'
+import { activeTrack, displayVersion, trackOrder, type LauncherTrack, type TrackState } from './gbt-model'
+import { state } from './state'
+import { esc } from './ui'
+
+type Offer = { tag: string; title?: string; notes?: string; zhSupported?: boolean }
+
+function row(track: LauncherTrack, data: TrackState): string {
+  const { id, installed } = track
+  const selected = id === data.track
+  const delusion = id === 'lowvram' ? data.delusion : undefined
+  const managed = !delusion || installed
+  const name = managed ? track.name : 'Delusion 2'
+  const version = !managed && delusion?.installed ? delusion.version : displayVersion(track)
+  const actions = [
+    !selected && installed ? button('select', '切换', id, true) : '',
+    delusion ? button(delusion.installed ? 'delusion-open' : 'delusion-install',
+      !delusion.installed ? '独立安装' : delusion.built ? '打开 Delusion 2' : '打开安装目录', id)
+      : installed ? button('check', '检查更新', id) : button('install', '安装', id),
+    button('relocate', '定位', id),
+  ]
+  const note = delusion ? (delusion.built ? 'Delusion 2 使用独立启动器和存档。'
+    : delusion.installed ? '请打开安装目录，手动运行 Setup.cmd 编译引擎。'
+    : 'Delusion 2 独立安装，保留原有 DelusionFix。') : ''
+  return `<article class="gbt-row" data-track-id="${esc(id)}"${selected ? ' aria-current="true"' : ''}>
+    <div>
+      <h3>${esc(name)} <span>${esc(version)}</span>
+        ${selected ? '<strong>当前线路</strong>' : track.recommended ? '<strong>推荐</strong>' : ''}</h3>
+      <p class="gbt-location" title="${esc(note || track.root)}">${note || esc(track.root || '')}</p>
+      <button type="button" class="gbt-source" data-gbt="source" data-track="${esc(id)}"
+        title="${esc(track.repo)}">${esc(id === 'amd' ? 'GTA HUB · AMD 只读归档' : track.repo || '上游发行页')} ${icons.external}</button>
+    </div><div class="gbt-inline">${actions.join('')}</div>
+  </article>`
+}
+
+export function renderTracks(): string {
+  const data = state.boot.tracks!
+  const track = activeTrack(data)!
+  const zh = track.installed && ['vodka', 'vodka-continued'].includes(track.id)
+  const save = state.config.paths.dataDir || data.save
+  const game = state.config.paths.gameDir || data.game
+  return `<div class="gbt-section">
+    <div class="page-head">
+      <div><h1>${esc(track.name)}</h1>
+        <p>已安装 ${data.tracks.filter(item => item.installed).length} / ${data.tracks.length} 条线路。切换时会保留各自的设置。</p></div>
+      <div class="gbt-inline">${button('refresh', '重新扫描')}${button('network', '线路统一代理', '', true)}</div>
+    </div>
+    <div class="page-cols">
+      <div class="page-main">${trackOrder(data).map(item => row(item, data)).join('')}</div>
+      <aside class="side-card gbt-sidebar">
+        <h2>目录</h2>
+        <p>游戏目录</p><div dir="auto">${esc(game || '未选择')}</div>
+        ${button('set-game', '选择游戏目录')}
+        <p>共用存档</p><div dir="auto">${esc(save || '未选择')}</div>
+        ${button('set-save', '选择存档目录')}
+        ${zh ? `<h2>游戏内中文</h2>
+          <p id="gbt-zh" role="status">启动前检查独立中文包，未翻译的新内容保留英文。</p>
+          ${button('zh-repair', '修复中文', track.id)}` : ''}
+        ${track.id === 'vodka' && track.installed ? button('history', '选择较早版本', track.id) : ''}
+        <h2>中文启动器</h2>
+        <button class="btn sm" data-gbt-self-update>v2.35.0 · 检查更新</button>
+        ${button('about', '关于与网盘二维码')}
+      </aside>
+    </div>
+  </div>`
+}
+
+export async function checkTranslation(): Promise<void> {
+  const host = document.getElementById('gbt-zh')
+  const track = activeTrack(state.boot.tracks)
+  if (!host || !track) return
+  try {
+    const result = await bridge<{ ready: boolean; message: string }>(track.id + '-zh-status')
+    host.textContent = result.message
+    host.classList.toggle('gbt-error', !result.ready)
+  } catch (error) {
+    host.textContent = String(error)
+  }
+}
+
+export async function chooseDirectory(action: string, track: LauncherTrack): Promise<boolean> {
+  const game = action === 'set-game', save = action === 'set-save'
+  const title = game ? '选择游戏目录' : save ? '选择共用存档目录' : `选择 ${track.name} 的运行时目录`
+  const current = game ? state.config.paths.gameDir : save ? state.config.paths.dataDir : track.root
+  const path = await open({ title, directory: true, multiple: false, defaultPath: current || undefined })
+  if (typeof path !== 'string') return false
+  if (save) {
+    const checked = await bridge<{path: string}>('check-save', path)
+    if (!await confirmAction(title, `<p>切换共用存档路径不会移动已有存档。</p><p>${esc(checked.path)}</p>`, '使用此目录')) return false
+  }
+  if (game || save) await bridge(action, path)
+  else await workspace(track.id, 'relocate', path)
+  return true
+}
+
+export async function installTrack(track: LauncherTrack): Promise<string | undefined> {
+  const offer = await workspace<Offer | ''>(track.id, 'offer', 'manual')
+  if (!offer) {
+    if (!track.installed) throw new Error('没有找到适用的版本，请检查网络和更新来源。')
+    await choose(track.name, `${displayVersion(track)} 已是最新可用版本。`, [])
+    return
+  }
+  if (offer.zhSupported === false) {
+    await choose(track.name, `${offer.tag} 暂无配套中文包。已保留当前安装，待中文适配后再更新。`, [])
+    return
+  }
+  const verb = track.installed ? '更新' : '安装'
+  const details = [offer.title, offer.notes].filter(Boolean).join('\n\n').slice(0, 5500)
+  if (!await confirmAction(`${verb} ${track.name}`,
+    `<p>${esc(displayVersion(track))} → ${esc(offer.tag)}</p><p class="gbt-detail">${esc(details)}</p>`, verb)) return
+  // Always take the language-preserving route. Do not silently switch to the upstream English binary.
+  return track.id === 'vodka' ? workspace(track.id, 'install-vodka', offer.tag) : bridge('install', track.id)
+}
+
+export async function rollback(track: LauncherTrack): Promise<string | undefined> {
+  const previous = await workspace<Offer[]>(track.id, 'vodka-history')
+  const selected = await choose('选择 VODKA 版本', previous.length ? '将同时恢复匹配的中文包。' : '没有可用的旧版。',
+    previous.map(item => [item.tag, item.tag]))
+  if (selected && await confirmAction('恢复较早版本', `<p>${esc(track.version)} → ${esc(selected)}</p>`, '恢复')) {
+    return workspace(track.id, 'vodka-rollback', selected)
+  }
+}

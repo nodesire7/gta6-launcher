@@ -214,7 +214,7 @@ function defaultText(row: HTMLElement, key: string): string {
       : undefined
   if (typeof value === 'boolean') return switchLabels(key)[Number(value)]
   if (['rememberWindowState', 'longPage', 'playPage', 'clearNews'].includes(key)) return t('On')
-  if (key === 'quitGame') return t('Off')
+  if (key === 'quitGame' || key === 'crashReports') return t('Off')
   if (key.startsWith('pad:')) return remapDefaultName(key)
   if (key === 'theme') return t('Sunset')
   if (key === 'preset') return t('Balanced')
@@ -252,6 +252,10 @@ function frameGeneratorNotes(key: string): { info: string[]; warn: string[] } {
     } else if (provider === 'int8' && settingCopy.dlssInt8?.description) {
       info.push(t(settingCopy.dlssInt8.description))
     }
+  }
+  const times = Number.parseInt(fg)
+  if (!nonDlss && times > 2 && state.config.launch.vsync) {
+    warn.push(t('With VSync, generated frames count toward your display’s refresh rate. At 60 Hz, {0} leaves only {1} real frames per second.', `${times}×`, 60 / times))
   }
   if (nonDlss && settingValue('frame_warp') === 'on') {
     warn.push(t('Frame Warp with Frame Generation requires DLSS Frame Generation.'))

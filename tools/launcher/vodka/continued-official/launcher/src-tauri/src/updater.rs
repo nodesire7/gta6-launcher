@@ -49,7 +49,31 @@ const MIRROR_FILES: [&str; 2] = [
 ];
 pub const ASSET_NAME: &str = "vodka-continued-win64.zip";
 pub const CHECKSUMS_NAME: &str = "SHA256SUMS.txt";
-pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+// The imported GUI baseline is independent from the Chinese launcher package.
+// Release checks always read the installed Continued line, including after switching.
+pub const CURRENT_VERSION: &str = "1.1.1";
+
+fn installed_version() -> Result<String> {
+    let snapshot = crate::gbt_bridge::call("state", "", Path::new(""), "")?;
+    Ok(crate::gbt_bridge::version(&snapshot))
+}
+
+// Only a selected, installed Continued runner can be an update target. Even
+// when the Chinese shell was renamed, never journal it as upstream payload.
+fn upstream_launcher(core: &Path, shell: &Path, snapshot: &serde_json::Value) -> Result<PathBuf> {
+    let row = snapshot["tracks"].as_array()
+        .and_then(|rows| rows.iter().find(|r| r["id"] == "vodka-continued" && r["installed"] == true))
+        .context("请先在线路页安装 Vodka Continued")?;
+    let root = Path::new(row["root"].as_str().context("缺少线路目录")?);
+    ensure!(snapshot["track"] == "vodka-continued" && root.is_absolute() && core.is_absolute()
+        && core.is_file() && core.file_name().is_some_and(|n| n.eq_ignore_ascii_case("vodka-continued.exe"))
+        && core.canonicalize()? == root.join("vodka-continued.exe").canonicalize()?
+        && core.parent().context("缺少线路目录")?.canonicalize()? == root.canonicalize()?,
+        "当前线路已变更，请重新打开启动器");
+    let upstream = root.canonicalize()?.join("vodka-continued-launcher.exe");
+    ensure!(shell.canonicalize()?.parent() != upstream.parent(), "请将中文启动器放在线路文件夹外，再更新该线路");
+    Ok(upstream)
+}
 
 const MAX_RELEASE_ZIP: u64 = 256 * 1024 * 1024;
 const MAX_RELEASE_MEMBER: u64 = 128 * 1024 * 1024;
@@ -270,7 +294,7 @@ fn allowed_redirect(previous: &[Url], next: &Url) -> bool {
 }
 
 fn http_client(timeout: Duration) -> Result<Client> {
-    Client::builder()
+    crate::gbt_network::blocking(RELEASE_API)?
         .https_only(true)
         .referer(false)
         .redirect(Policy::custom(|attempt| {
@@ -736,6 +760,9 @@ pub fn begin_close() -> bool {
 struct UpdateTarget<'a> {
     base: &'a Path,
     current: &'a Path,
+    // A Chinese launcher lives outside the upstream installation and must
+    // be restarted, never replaced, by an upstream transaction.
+    shell: Option<&'a Path>,
     selected: &'a Path,
     rollback: bool,
 }
@@ -779,13 +806,16 @@ impl UpdateTarget<'_> {
         );
         // A different user's portable launcher can share either directory.
         // Hold both locks through replacement, restart and any rollback.
-        let _installation = crate::instance::lock_install_pair(original_root, self.current)?;
-        install::apply(package, original_root, Some(self.current), |_| {
-            // The journal replaces this exact executable too. Relaunch it so
-            // portable paths and renamed launchers retain their .old cleanup.
-            // Only its bootstrap may migrate legacy settings.
-            launch(self.current)
-        })?;
+        let restart = self.shell.unwrap_or(self.current);
+        let _installation = crate::instance::lock_install_pair(original_root, restart)?;
+        let package = if self.shell.is_some() {
+            package.with_bundled_launcher()?
+        } else {
+            package
+        };
+        // Keep the callback inside the journal so a failed restart restores
+        // both the core and its bundled launcher, even on a first install.
+        install::apply(package, original_root, Some(restart), |_| launch(restart))?;
         Ok(())
     }
 }
@@ -801,9 +831,12 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
     }
 
     let current_exe = std::env::current_exe().context("Locating current launcher executable")?;
+    let snapshot = crate::gbt_bridge::call("state", "", Path::new(""), "")?;
+    let upstream = upstream_launcher(core_exe, &current_exe, &snapshot)?;
     let target = UpdateTarget {
         base,
-        current: &current_exe,
+        current: &upstream,
+        shell: Some(&current_exe),
         selected: core_exe,
         rollback: version.is_some(),
     };
@@ -825,9 +858,12 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
         0,
         None,
     );
-    crate::save_import::before_update(base, &info.latest_version)
+    let snapshot = crate::gbt_bridge::call("state", "", Path::new(""), "")?;
+    ensure!(upstream_launcher(core_exe, &current_exe, &snapshot)? == upstream, "线路目录已变更");
+    let data = snapshot["save"].as_str().filter(|path| !path.is_empty()).map(Path::new);
+    crate::save_import::before_update(base, &info.latest_version, data)
         .context("Backing up saves before installing the update")?;
-    target.apply(&install_dir, package, |exe| {
+    target.apply(&install_dir, package, |shell| {
         emit_progress(
             app,
             "restarting",
@@ -835,7 +871,7 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
             0,
             None,
         );
-        restart_with_clean_pack(&install_dir, &shaders, || crate::instance::restart(app, exe))
+        restart_with_clean_pack(&install_dir, &shaders, || crate::instance::restart(app, shell))
     })?;
     drop(transaction);
     app.exit(0);
@@ -1052,7 +1088,7 @@ mod tests {
         fs::write(&current, b"launcher").unwrap();
         fs::write(&runner, b"original").unwrap();
         fs::write(other.join("game.exe"), b"unrelated").unwrap();
-        let target = UpdateTarget { base, current: &current, selected: &runner, rollback: false };
+        let target = UpdateTarget { base, current: &current, shell: None, selected: &runner, rollback: false };
         for path in [
             other.clone(),
             other.join("game.exe"),
@@ -1098,7 +1134,7 @@ mod tests {
         let core = runtime.join("vodka-continued.exe");
         fs::write(&current, b"launcher").unwrap();
         fs::write(&core, b"core").unwrap();
-        let target = UpdateTarget { base, current: &current, selected: &core, rollback: false };
+        let target = UpdateTarget { base, current: &current, shell: None, selected: &core, rollback: false };
         let root = target.root().unwrap();
         for busy in [base, runtime.as_path()] {
             let _playing = crate::instance::lock_install(busy).unwrap();
@@ -1116,6 +1152,52 @@ mod tests {
     }
 
     #[test]
+    fn continued_update_preserves_chinese_launcher_and_rejects_other_tracks() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let shell = base.join("chinese.exe");
+        let root = base.join("continued");
+        fs::create_dir(&root).unwrap();
+        let core = root.join("vodka-continued.exe");
+        fs::write(&core, b"old").unwrap();
+        fs::write(&shell, b"chinese").unwrap();
+        let mut state = serde_json::json!({"track":"vodka-continued","tracks":[
+            {"id":"vodka-continued","root":root,"installed":true}
+        ]});
+        assert!(upstream_launcher(Path::new(""), &shell, &state).is_err());
+        assert!(upstream_launcher(&shell, &shell, &state).is_err());
+        assert!(upstream_launcher(&core, &core, &state).is_err());
+        let current = upstream_launcher(&core, &shell, &state).unwrap();
+        let target = UpdateTarget { base, current: &current, shell: Some(&shell), selected: &core, rollback: false };
+        let root = target.root().unwrap();
+        let fail_restart = |exe: &Path| {
+            assert_eq!(exe, shell);
+            assert_eq!(fs::read(&current).unwrap(), b"replacement");
+            assert_eq!(fs::read(&shell).unwrap(), b"chinese");
+            bail!("synthetic restart failure")
+        };
+        assert!(target.apply(&root, update_package(), fail_restart).is_err());
+        assert!(!current.exists());
+        assert_eq!(fs::read(&core).unwrap(), b"old");
+        fs::write(&current, b"upstream").unwrap();
+        assert!(target.apply(&root, update_package(), fail_restart).is_err());
+        assert_eq!(fs::read(&current).unwrap(), b"upstream");
+        assert_eq!(fs::read(&core).unwrap(), b"old");
+        for _ in 0..2 {
+            target.apply(&root, update_package(), |exe| {
+                assert_eq!(exe, shell);
+                assert!(crate::instance::lock_install(base).is_err());
+                Ok(())
+            }).unwrap();
+            assert_eq!(fs::read(&current).unwrap(), b"replacement");
+            assert_eq!(fs::read(&shell).unwrap(), b"chinese");
+            assert!(!append_suffix(&current, ".old").exists());
+        }
+        state["track"] = "vodka".into();
+        assert!(upstream_launcher(&core, &shell, &state).is_err());
+    }
+
+    #[test]
     fn update_target_empty_selection_keeps_renamed_launcher_on_update_and_rollback() {
         for rollback in [false, true] {
             let dir = tempfile::tempdir().unwrap();
@@ -1125,7 +1207,7 @@ mod tests {
             if rollback {
                 fs::write(base.join("vodka-continued.exe"), b"original").unwrap();
             }
-            let target = UpdateTarget { base, current: &current, selected: Path::new(""), rollback };
+            let target = UpdateTarget { base, current: &current, shell: None, selected: Path::new(""), rollback };
             let root = target.root().unwrap();
             target.apply(&root, update_package(), |exe| {
                 assert_eq!(exe, current);
@@ -1167,7 +1249,7 @@ mod tests {
                     assert!(!config.try_exists().unwrap());
                 }
             };
-            let target = UpdateTarget { base, current: &current, selected: &runner, rollback: false };
+            let target = UpdateTarget { base, current: &current, shell: None, selected: &runner, rollback: false };
             let root = target.root().unwrap();
             let restart = |exe: &Path| {
                 assert_eq!(exe, current);

@@ -195,7 +195,7 @@ fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 
 fn fetch(package: &Package) -> Result<Vec<u8>> {
     let (url, files) = (package.url, package.files);
-    let client = reqwest::blocking::Client::builder()
+    let client = crate::gbt_network::blocking(url)?
         .https_only(true)
         .redirect(reqwest::redirect::Policy::custom(move |attempt| {
             if matches!(attempt.previous(), [original] if original.as_str() == url)

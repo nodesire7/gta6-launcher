@@ -567,6 +567,15 @@ pub fn aspect_group(w: u32, h: u32) -> Option<Aspect> {
     })
 }
 
+/// Whether a 3840x2160 output gets a separate interface plane too
+/// (`LARP_4K_UI_PLANE=1`), as every other size has. The scene plane then has no
+/// interface in it, which Reflex 2 Frame Warp needs. Off by default: the title
+/// draws its interface into the 4K picture itself and needs 64 MiB less.
+pub fn plane_at_4k() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_4K_UI_PLANE").is_ok_and(|v| v.trim() == "1"))
+}
+
 /// The largest the title's UI plane (its second set of back buffers) gets
 /// for a `width` x `height` output, for the back-buffer budget: 3840x2160
 /// for the sizes it lists; for any other, the size `larp-ultrawide` lays
@@ -717,6 +726,7 @@ impl Setting {
         match self.key {
             "panel_position" => Some("top-left"),
             "overlay_opacity" => Some("80%"),
+            "frame_rate" => Some("60"),
             _ => self.target.layer_default(),
         }
     }
@@ -1394,9 +1404,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "first_person",
         page: Page::Picture,
         label: "First-person view",
-        about: "Switches to the character's view on foot and while driving. Game build 1.0.2.1 only.",
+        about: "Switches to the character's view: everywhere, or only in vehicles. Game build 1.0.2.1 only.",
         target: Target::FirstPerson,
-        choices: SWITCH,
+        choices: &[c("off", 0.0), c("on", 1.0), c("vehicles", 2.0)],
         when: When::Now,
         env: Some("LARP_FIRST_PERSON"),
     },

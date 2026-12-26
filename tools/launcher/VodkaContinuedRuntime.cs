@@ -88,24 +88,23 @@ namespace LarpZhLauncher
         static UpstreamRelease ParseStableRelease(Dictionary<string, object> json, System.Version number)
         {
             string rawTag = Convert.ToString(json["tag_name"]);
-            bool draft = json.ContainsKey("draft") && Convert.ToBoolean(json["draft"]);
-            bool prerelease = json.ContainsKey("prerelease") && Convert.ToBoolean(json["prerelease"]);
-            if (draft || prerelease) return null;
+            if (!json.ContainsKey("draft") || !object.Equals(json["draft"], false) ||
+                !json.ContainsKey("prerelease") || !object.Equals(json["prerelease"], false)) return null;
             System.Version actual;
             if (!System.Version.TryParse(rawTag.Substring("vodka-continued-".Length), out actual) || actual != number) return null;
             if (Convert.ToString(json.ContainsKey("html_url") ? json["html_url"] : "") != BaseUrl + "releases/tag/" + rawTag) return null;
             var assets = json["assets"] as object[];
             if (assets == null) return null;
             long zipSize = 0;
-            bool zip = false, sums = false;
+            int zip = 0, sums = 0;
             foreach (object entry in assets) {
                 var asset = entry as Dictionary<string, object>;
                 if (asset == null) continue;
                 string name = Convert.ToString(asset["name"]);
-                if (name == Asset) { zip = true; zipSize = Convert.ToInt64(asset["size"]); }
-                if (name == Checksums) sums = true;
+                if (name == Asset) { zip++; zipSize = Convert.ToInt64(asset["size"]); }
+                if (name == Checksums) sums++;
             }
-            if (!zip || !sums || zipSize <= 0 || zipSize > (256L << 20)) throw new InvalidDataException("Vodka Continued 发行包附件无效");
+            if (zip != 1 || sums != 1 || zipSize <= 0 || zipSize > (256L << 20)) throw new InvalidDataException("Vodka Continued 发行包附件无效");
             string releaseBase = BaseUrl + "releases/download/" + rawTag + "/";
             var release = new UpstreamRelease {
                 Repo = Repo, Tag = "v" + number, Stable = true,
@@ -151,7 +150,7 @@ namespace LarpZhLauncher
             if (!ValidTag(release.Tag) || release.AssetSize <= 0 || release.AssetSize > (256L << 20))
                 throw new InvalidDataException("Vodka Continued 正式发行记录无效");
             Updater.Download(new Endpoint { Prefix = "" }, release.UpdateUrl, path, 600000, progress);
-            if (string.IsNullOrEmpty(release.Digest)
+            if (new FileInfo(path).Length != release.AssetSize || string.IsNullOrEmpty(release.Digest)
                 || !string.Equals(Updater.Hash(path), release.Digest, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Vodka Continued 发行包 SHA256 校验失败");
         }
@@ -255,18 +254,17 @@ namespace LarpZhLauncher
                     Directory.GetFiles(Path.Combine(stage, "shader-replace"), "*.dxil").Length == 0)
                     throw new InvalidDataException("发行包缺少 vodka-continued.exe 或替换着色器");
                 Updater.VerifyPe(Path.Combine(stage, Exe));
-                if (expectedCurrent != null) {
-                    string gui = Path.Combine(stage, LauncherExe);
-                    var file = System.Diagnostics.FileVersionInfo.GetVersionInfo(gui);
-                    var version = new System.Version(file.FileMajorPart, file.FileMinorPart, file.FileBuildPart);
-                    if (tag != "v" + version || BuildStamp(gui) != BuildStamp(Path.Combine(stage, Exe)))
-                        throw new InvalidDataException("发行包的启动器版本或构建编号与所选 VODKA 版本不匹配。");
-                }
+                // Initial installs and upgrades both require the official binary pair.
+                string gui = Path.Combine(stage, LauncherExe);
+                Updater.VerifyPe(gui);
+                var file = System.Diagnostics.FileVersionInfo.GetVersionInfo(gui);
+                var version = new System.Version(file.FileMajorPart, file.FileMinorPart, file.FileBuildPart);
+                if (tag != "v" + version || file.FilePrivatePart != 0 || BuildStamp(gui) != BuildStamp(Path.Combine(stage, Exe)))
+                    throw new InvalidDataException("发行包的启动器版本或构建编号与所选 Vodka Continued 版本不匹配。");
                 PrepareCore(stage, target);
                 File.WriteAllText(Path.Combine(stage, TagFile), tag);
                 File.WriteAllText(Path.Combine(stage, ".gbt-track"), Id);
-                // Validate both engines in the temporary directory. The existing installation
-                // stays intact if the matching Chinese build is not yet available.
+                // The Chinese companion is resolved separately by its exact official hash.
                 if (Version(stage) != tag) throw new InvalidDataException("Vodka Continued 版本与所选发行版不符。");
                 using (new FileStream(target + ".update-lock", FileMode.OpenOrCreate, FileAccess.ReadWrite,
                                       FileShare.None, 1, FileOptions.DeleteOnClose))

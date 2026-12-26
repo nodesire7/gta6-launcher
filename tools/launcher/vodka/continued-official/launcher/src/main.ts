@@ -24,6 +24,7 @@ import { changeMods, refreshMods, setMod } from './pages/mods'
 import { setQuitGame } from './pages/quit-game'
 import { setFixedPages, setPlayPage } from './long-page'
 import { setKeepNews, startNews } from './whats-new'
+import { askForReports, reportCrash, setCrashReports } from './reports'
 import {
   ingestLogMetrics,
   resetLiveMetrics,
@@ -113,6 +114,9 @@ import './style.css'
 import './shell.css'
 import './redesign.css'
 import './splash.css'
+import './gbt.css'
+import { setupMultitrack } from './gbt'
+import { showPage } from './long-page'
 import { showRow, stepRow } from './pages/settings/selector'
 
 function wireEvents(): void {
@@ -310,6 +314,10 @@ function wireEvents(): void {
       setKeepNews(!target.checked)
       if (state.changedOnly) drawSettingsTabContent()
       else syncSettingsCounts()
+    } else if (target.dataset.launcher === 'crashReports' && target instanceof HTMLInputElement) {
+      setCrashReports(target.checked)
+      if (state.changedOnly) drawSettingsTabContent()
+      else syncSettingsCounts()
     } else if (target.dataset.launcher === 'quitGame' && target instanceof HTMLInputElement) {
       void setQuitGame(target.checked)
     } else if (target.dataset.kbRange && state.changedOnly) {
@@ -456,12 +464,12 @@ function wireEvents(): void {
         return
       }
       if (navigate(event)) return
-      if (handleSettingsShortcut(event)) return
+      if (!state.foreignTrack && handleSettingsShortcut(event)) return
       if ((event.ctrlKey || event.metaKey) && ['k', 'f'].includes(event.key.toLowerCase())) {
         event.preventDefault()
         if (state.tab !== 'Settings') selectTab('Settings')
         else drawSettingsTabContent()
-        el<HTMLInputElement>('setting-search')?.focus()
+        el<HTMLInputElement>(state.foreignTrack ? 'gbt-search' : 'setting-search')?.focus()
         return
       }
 
@@ -601,6 +609,7 @@ function handleProcessStatus(payload: DiagnosticStatus): void {
   if (state.firstRunPending && wasActive !== state.process.active) firstRunProcessChanged()
   updateChrome()
   if (autoPlay) void launchProcess('play')
+  else if (wasActive) void reportCrash(payload)
 }
 
 async function main(): Promise<void> {
@@ -612,6 +621,7 @@ async function main(): Promise<void> {
   state.config = state.boot.config.linux ? structuredClone(state.boot.config) : state.boot.config
   state.config.rememberWindowState ??= true
   state.firstRunPending = state.boot.firstRun
+  if (state.boot.tracks) await setupMultitrack()
   if (state.firstRunPending) state.tab = 'Play'
   startNews(state.boot.appVersion, state.firstRunPending)
   await setLanguage(state.config.language, state.boot.systemLanguage).catch(() => setLanguage('en', null))
@@ -645,6 +655,7 @@ async function main(): Promise<void> {
   installDropdowns(app, () => !!state.capturingBind)
   wireEvents()
   renderPane()
+  if (state.tab === 'Tracks') showPage('Tracks')
   void syncWindowMaxState()
   await applyUiScale()
   playBrandIntro()
@@ -659,11 +670,12 @@ async function main(): Promise<void> {
   const repair = state.boot.platform?.messages.find(([id]) => id === 'repairInstall' || id === 'repairPaths' || id === 'coreConflict')
   if (repair && !state.boot.notice) setNotice(repair[1], true)
   deliverStartupStatus(state.boot.startupStatus)
+  askForReports()
 
   void refreshReady()
   const settings = refreshSettings()
   void refreshBindings()
-  const runtimes = state.config.paths.larpExe ? refreshRuntimes(false) : undefined
+  const runtimes = !state.foreignTrack && state.config.paths.larpExe ? refreshRuntimes(false) : undefined
   drawUpdateUi()
   if (state.boot.platform?.updateMode !== 'manual') window.setTimeout(() => {
     void checkForUpdates(false)

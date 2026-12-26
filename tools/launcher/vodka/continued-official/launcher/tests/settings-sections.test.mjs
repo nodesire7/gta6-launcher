@@ -153,7 +153,7 @@ test('each editable launcher, title, path and binding setting has exactly one se
     ...padActions.map((_, at) => padKey(at)),
     ...actions, ...Object.keys(bindingDefaults),
     'theme', 'palette', 'language', 'uiScale', 'version', 'experimental', 'keybinds', 'buttons', 'preset', 'driverProfile',
-    'rememberWindowState', 'playtime', 'desktopShortcut', 'aspectRatio', 'quitGame', 'longPage', 'playPage', 'clearNews',
+    'rememberWindowState', 'crashReports', 'playtime', 'desktopShortcut', 'aspectRatio', 'quitGame', 'longPage', 'playPage', 'clearNews',
   ]
   const keys = sections.flatMap(s => s.keys)
   assert.equal(keys.length, new Set(keys).size)
@@ -848,7 +848,8 @@ test('frame generation disclaimers render in the right inspector instead of inli
     isNvidiaGpu: () => true,
     isIntelGpu: () => false,
     selectedFrameGenProvider: () => 'none',
-    t: String, esc: String, tx: String,
+    config: { launch: { vsync: true } },
+    t: (text, ...args) => text.replace(/\{(\d)\}/g, (_, i) => args[i]), esc: String, tx: String,
     defaultText: () => 'Auto', choices: () => [{ textContent: 'FSR' }], checked: () => true,
   }
   runInNewContext(launcherScript(fns.map(node => node.getText().replace(/^export /, '')).join('\n')), s)
@@ -866,8 +867,18 @@ test('frame generation disclaimers render in the right inspector instead of inli
   s.showRow(makeRow())
   assert.match(info.innerHTML, /Intel XeSS Frame Generation runs at 2× on NVIDIA\/AMD GPUs/)
 
+  assert.doesNotMatch(info.innerHTML, /With VSync/, 'these generators run at 2×')
+
   values.frame_generator = 'dlss'
   s.selectedFrameGenProvider = () => 'unlocker'
+  const warned = rate => {
+    values.frame_generation = rate
+    s.showRow(makeRow())
+    return /With VSync, .* At 60 Hz, (\S+) leaves only (\d+) real frames per second\./.exec(info.innerHTML)?.slice(1).join(' ')
+  }
+  assert.deepEqual(['2x', '4x', '3x'].map(warned), [undefined, '4× 15', '3× 20'])
+  s.config.launch.vsync = false
+  assert.equal(warned('3x'), undefined)
   s.showRow(makeRow())
   assert.match(info.innerHTML, /Unlocker note\./)
   assert.doesNotMatch(info.innerHTML, /FSR Frame Generation supports 2× only\./)
@@ -914,7 +925,7 @@ test('settings redraw stays at the top and keeps the selected row in place once 
   }
   const s = {
     tab: 'Settings', settingsTab: 'graphics', changedOnly: false, search: '', definitions: new Map(), parents,
-    el: id => ['settings-content', 'settings-scroll', 'canvas'].includes(id) ? host : {}, searchTerms: () => [], settingsSections: () => [],
+    el: id => ['settings-content', 'settings-scroll', 'canvas'].includes(id) ? host : {}, searchTerms: () => [], newsSearch() {}, t: String, settingsSections: () => [],
     document: { createDocumentFragment: () => ({ childElementCount: 1 }) },
     currentFit: () => ({}), replaceSettingsRows: () => next, syncSettingsCounts() {}, showRow() {}, noteNews() {},
     drawGraphicsTop() {}, showPreset() {}, drawVramCard() {},

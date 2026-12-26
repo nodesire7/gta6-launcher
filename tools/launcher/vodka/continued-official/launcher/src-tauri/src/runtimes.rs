@@ -476,6 +476,12 @@ fn status(root: &Path, package: &Package) -> Status {
             mismatched.push(member.name);
         }
     }
+    // Nothing runs a license or notice. On its own it is no reason to call a
+    // package missing or changed. An install still brings it with the rest.
+    if missing.iter().chain(&mismatched).all(|name| name.ends_with(".txt")) {
+        missing.clear();
+        mismatched.clear();
+    }
     let status = if !missing.is_empty() {
         State::Missing
     } else if !mismatched.is_empty() {
@@ -895,14 +901,20 @@ fn bulk_packages() -> impl Iterator<Item = &'static Package> {
 pub fn install(app: &AppHandle, root: &Path, id: Option<&str>, batch: &InstallBatch) -> Result<()> {
     let automatic = batch.automatic;
     batch.remaining()?;
-    let client = Client::builder()
-        .https_only(true)
-        // Play waits for the DLL writer to release the install lock. These limit
-        // connecting and each stalled read; `deadline` bounds the whole transfer.
-        .connect_timeout(Duration::from_secs(if automatic { 5 } else { 15 }))
-        .read_timeout(Duration::from_secs(if automatic { 45 } else { 900 }))
-        .user_agent("VODKA Launcher/0.7.8")
-        .build()?;
+    let client = |package: &Package| -> Result<Client> {
+        let url = match package.source {
+            Source::Archive { url, .. } => url,
+            Source::Files { base } => base,
+        };
+        Ok(crate::gbt_network::client(url)?
+            .https_only(true)
+            // Play waits for the DLL writer to release the install lock. These limit
+            // connecting and each stalled read; `deadline` bounds the whole transfer.
+            .connect_timeout(Duration::from_secs(if automatic { 5 } else { 15 }))
+            .read_timeout(Duration::from_secs(if automatic { 45 } else { 900 }))
+            .user_agent("VODKA Launcher/0.7.8")
+            .build()?)
+    };
     if let Some(id) = id {
         let package = lookup(id)?;
         let current = status(root, package);
@@ -912,7 +924,7 @@ pub fn install(app: &AppHandle, root: &Path, id: Option<&str>, batch: &InstallBa
             current.status.needs_explicit_install()
         };
         if needed {
-            install_one(app, &client, root, package, &current, batch)?;
+            install_one(app, &client(package)?, root, package, &current, batch)?;
         }
         return Ok(());
     }
@@ -920,7 +932,7 @@ pub fn install(app: &AppHandle, root: &Path, id: Option<&str>, batch: &InstallBa
     for package in bulk_packages() {
         let current = status(root, package);
         if current.status.needs_bulk_install()
-            && let Err(error) = install_one(app, &client, root, package, &current, batch)
+            && let Err(error) = install_one(app, &client(package)?, root, package, &current, batch)
         {
             if error.is::<InstallCancelled>() {
                 return Err(error);
@@ -1182,6 +1194,27 @@ mod tests {
         let installed = status(temp.path(), sdl);
         assert!(installed.missing.is_empty());
         assert!(installed.mismatched.contains(&"sdl3-license.txt"));
+    }
+
+    #[test]
+    fn a_license_file_alone_never_changes_the_status() {
+        const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        const MEMBERS: &[Member] = &[Member::new("a.dll", "a.dll", ABC), Member::new("LICENSE.txt", "LICENSE.txt", ABC)];
+        let source = Source::Archive { url: "", pin: None };
+        let package = Package { id: "a", title: "", detail: "", folder: "", source, members: MEMBERS };
+        let temp = tempfile::tempdir().unwrap();
+        let seen = || {
+            let s = status(temp.path(), &package);
+            (s.status, s.missing, s.mismatched)
+        };
+        // An install still brings both.
+        assert!(seen() == (State::Missing, vec!["a.dll", "LICENSE.txt"], vec![]));
+        fs::write(temp.path().join("a.dll"), b"abc").unwrap();
+        assert!(seen() == (State::Verified, vec![], vec![]));
+        fs::write(temp.path().join("LICENSE.txt"), b"other line ends").unwrap();
+        assert!(seen() == (State::Verified, vec![], vec![]));
+        fs::write(temp.path().join("a.dll"), b"changed").unwrap();
+        assert!(seen() == (State::Installed, vec![], vec!["a.dll", "LICENSE.txt"]));
     }
 
     #[test]

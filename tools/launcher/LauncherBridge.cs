@@ -49,7 +49,7 @@ namespace LarpZhLauncher
                     installed = TrackInstalled(t), title = TitleOf(t), recommended = t.Id == Tracks.Recommended(_gpu).Id,
             officialKeys = TrackRoot(t) != null && InputProfile.OfficialKeys(TrackRoot(t))
                 }).ToList();
-                return new { tracks, delusion = DelusionRuntime.Status(InstallBase()), installDir = Paths.ExeDir, game = _gameDir, track = Paths.ReadConfig("track") ?? CurrentTrack.Id,
+                return new { tracks, delusion = DelusionRuntime.Status(InstallBase()), installDir = Paths.ExeDir, game = _gameDir, track = CurrentTrack.Id,
                     save = Paths.ReadConfig(SaveDirectory.Key), saveAvailable = Directory.Exists(Paths.ReadConfig(SaveDirectory.Key)), console = Paths.ConsoleName(_seriesS) };
             }
             if (action == "coop-require")
@@ -281,7 +281,8 @@ namespace LarpZhLauncher
                 string action = args[2];
                 string arg = args.Length>3 ? args[3] : "";
                 object result;
-                if (action == "meritline-fetch") result = FetchMeritline(arg);
+                if (action.StartsWith("network-", StringComparison.Ordinal)) result = NetworkProxy.Bridge(action, arg);
+                else if (action == "meritline-fetch") result = FetchMeritline(arg);
                 else if (action == "vodka-latest")
                 {
                     var release = VodkaRuntime.Latest(null, 20000);

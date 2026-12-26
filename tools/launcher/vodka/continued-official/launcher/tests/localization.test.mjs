@@ -935,7 +935,7 @@ function requiredMessages() {
     "An operation is already running",
     "Stop VODKA before installing an update",
     "shader-replace is already clean.",
-    "vodka-continued.exe now runs on the High performance GPU.",
+    "vodka-continued.exe uses the High performance GPU from its next start.",
     "Choose an absolute path",
     "This drive does not exist",
     "Select a mods folder",
