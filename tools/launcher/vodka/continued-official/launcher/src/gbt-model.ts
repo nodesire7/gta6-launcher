@@ -6,10 +6,12 @@ export interface LauncherTrack {
   version: string
   installed: boolean
   recommended: boolean
+  secondaryRecommended: boolean
 }
 
 export interface TrackState {
   track: string
+  gpuVendor: string
   tracks: LauncherTrack[]
   game: string | null
   save: string | null
@@ -28,7 +30,12 @@ export function displayVersion(track: LauncherTrack): string {
 }
 
 export function trackOrder(data: TrackState): LauncherTrack[] {
-  const rank = (track: LauncherTrack) => track.id === data.track ? 0 : track.installed ? 1 : track.recommended ? 2 : 3
+  const rank = (track: LauncherTrack) => {
+    if (track.id === data.track) return 0
+    if (track.recommended) return 1
+    if (track.secondaryRecommended) return 2
+    return track.installed ? 3 : 4
+  }
   return [...data.tracks].sort((a, b) => rank(a) - rank(b))
 }
 

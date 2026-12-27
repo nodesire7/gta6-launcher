@@ -50,12 +50,15 @@ namespace LarpZhLauncher
             if (action == "vodka-continued-zh-status") return VodkaContinuedZh.Status(TrackRoot(Tracks.ById(VodkaContinuedRuntime.Id)));
             if (action == "state")
             {
+                var primary = Tracks.Recommended(_gpu);
+                var secondary = Tracks.SecondaryRecommendation(_gpu);
                 var tracks = Tracks.All.Where(t => t.Id != "trainer").Select(t => new {
                     id = t.Id, name = t.Project, repo = t.Repo, root = TrackRoot(t), version = TrackVersion(t),
-                    installed = TrackInstalled(t), title = TitleOf(t), recommended = t.Id == Tracks.Recommended(_gpu).Id,
-            officialKeys = TrackRoot(t) != null && InputProfile.OfficialKeys(TrackRoot(t))
+                    installed = TrackInstalled(t), title = TitleOf(t), recommended = t == primary,
+                    secondaryRecommended = t == secondary,
+                    officialKeys = TrackRoot(t) != null && InputProfile.OfficialKeys(TrackRoot(t))
                 }).ToList();
-                return new { tracks, delusion = DelusionRuntime.Status(InstallBase()), installDir = Paths.ExeDir, game = _gameDir, track = CurrentTrack.Id,
+                return new { tracks, gpuVendor = _gpu.Vendor.ToString(), delusion = DelusionRuntime.Status(InstallBase()), installDir = Paths.ExeDir, game = _gameDir, track = CurrentTrack.Id,
                     save = Paths.ReadConfig(SaveDirectory.Key), saveAvailable = Directory.Exists(Paths.ReadConfig(SaveDirectory.Key)), console = Paths.ConsoleName(_seriesS) };
             }
             if (action == "coop-require")

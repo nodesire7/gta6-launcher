@@ -64,6 +64,8 @@ F10 → 语言 → 简体中文                    # 游戏内，立即生效
 
 ### 八个线路入口与更新来源
 
+NVIDIA 显卡首选 Vodka Continued，次选 More Better。AMD 显卡首选 VIctory Bogdy。手动切换后，启动器会记住你的选择。
+
 | 线路 | 发行页 | 默认目录 | 安装说明 |
 |---|---|---|---|
 | Vodka Continued | [ClemEsBot1](https://git.gtahub.st/ClemEsBot1/vodka-continued/releases) | `VODKA-CONTINUED` | 使用稳定版，中文程序和词库独立保存 |

@@ -151,6 +151,17 @@ def main(out, binary):
                             page.locator(f'[data-sub="{sub}"]').first.click()
                             shot(sub)
                 assert page.locator('[data-track-id]').count() >= 7
+                vendor = boot['tracks']['gpuVendor']
+                expected = {
+                    'Nvidia': [('vodka-continued', 'N 卡首选'), ('morebetter', 'N 卡次选')],
+                    'Amd': [('victory', 'A 卡首选')],
+                }.get(vendor, [('nvidia', '推荐')])
+                badges = page.locator('[data-track-id] .gbt-recommendation')
+                expect(badges).to_have_text([label for _, label in expected])
+                for track_id, label in expected:
+                    expect(page.locator(f'[data-track-id="{track_id}"] .gbt-recommendation')).to_have_text(label)
+                expect(page.locator('[data-track-id][aria-current=true] .gbt-current')).to_have_text('当前线路')
+                print('GPU recommendations', vendor, expected, flush=True)
                 assert page.locator('[data-tool]').count() >= 10
                 page.locator('#pane-Tracks [data-gbt=about]').click()
                 expect(page.locator('#gbt-about img')).to_be_visible()
@@ -162,6 +173,10 @@ def main(out, binary):
                     page.locator('#tab-Tracks').click()
                     page.locator(f'[data-track="{track}"][data-gbt=select]').click()
                     expect(page.locator(f'[data-track-id="{track}"]')).to_have_attribute('aria-current', 'true', timeout=25000)
+                    if track == 'vodka':
+                        order = page.locator('[data-track-id]').evaluate_all('(rows) => rows.map(row => row.dataset.trackId)')
+                        assert order[:len(expected) + 1] == [track, *[item[0] for item in expected]], order
+                        shot('ManualTrack')
                     page.locator('#tab-Settings').click()
                     if track not in ('victory', 'vodka-continued'):
                         expect(page.locator('[data-gbt-setting]').first).to_be_visible(timeout=12000)

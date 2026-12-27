@@ -12,6 +12,9 @@ type Offer = { tag: string; title?: string; notes?: string; zhSupported?: boolea
 function row(track: LauncherTrack, data: TrackState): string {
   const { id, installed } = track
   const selected = id === data.track
+  const vendor = data.gpuVendor === 'Nvidia' ? 'N 卡' : data.gpuVendor === 'Amd' ? 'A 卡' : ''
+  const recommendation = track.recommended ? (vendor ? vendor + '首选' : '推荐')
+    : track.secondaryRecommended ? vendor + '次选' : ''
   const delusion = id === 'lowvram' ? data.delusion : undefined
   const managed = !delusion || installed
   const name = managed ? track.name : 'Delusion 2'
@@ -29,7 +32,8 @@ function row(track: LauncherTrack, data: TrackState): string {
   return `<article class="gbt-row" data-track-id="${esc(id)}"${selected ? ' aria-current="true"' : ''}>
     <div>
       <h3>${esc(name)} <span>${esc(version)}</span>
-        ${selected ? '<strong>当前线路</strong>' : track.recommended ? '<strong>推荐</strong>' : ''}</h3>
+        ${selected ? '<strong class="gbt-current">当前线路</strong>' : ''}
+        ${recommendation ? '<strong class="gbt-recommendation">' + recommendation + '</strong>' : ''}</h3>
       <p class="gbt-location" title="${esc(note || track.root)}">${note || esc(track.root || '')}</p>
       <button type="button" class="gbt-source" data-gbt="source" data-track="${esc(id)}"
         title="${esc(track.repo)}">${esc(id === 'amd' ? 'GTA HUB · AMD 只读归档' : track.repo || '上游发行页')} ${icons.external}</button>
@@ -62,7 +66,7 @@ export function renderTracks(): string {
           ${button('zh-repair', '修复中文', track.id)}` : ''}
         ${track.id === 'vodka' && track.installed ? button('history', '选择较早版本', track.id) : ''}
         <h2>中文启动器</h2>
-        <button class="btn sm" data-gbt-self-update>v2.35.1 · 检查更新</button>
+        <button class="btn sm" data-gbt-self-update>v2.35.2 · 检查更新</button>
         ${button('about', '关于与网盘二维码')}
       </aside>
     </div>

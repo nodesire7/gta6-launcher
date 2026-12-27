@@ -18,7 +18,8 @@ function module(name, dependencies = {}, globals = {}) {
 const model = module('gbt-model')
 const ui = module('ui')
 const track = (id, installed = true) => ({
-  id, name: id, recommended: id === 'nvidia', installed, version: installed ? '1.0.2' : '',
+  id, name: id, recommended: id === 'vodka-continued', secondaryRecommended: id === 'morebetter',
+  installed, version: installed ? '1.0.2' : '',
   repo: 'example.invalid/<repo>', root: 'D:\\Game\\<folder>',
 })
 
@@ -26,9 +27,41 @@ test('track order keeps selection, installed and hardware recommendation without
   const tracks = [track('amd', false), track('nvidia', false), track('vodka'), track('vodka-continued')]
   const data = { track: 'vodka-continued', tracks }
   assert.equal(model.activeTrack(data), tracks[3])
-  assert.deepEqual([...model.trackOrder(data)], [tracks[3], tracks[2], tracks[1], tracks[0]])
+  // AMD and Larp have equal rank here. Keep their original relative order.
+  assert.deepEqual([...model.trackOrder(data)], [tracks[3], tracks[2], tracks[0], tracks[1]])
   assert.equal(tracks[0].id, 'amd')
   assert.equal(model.displayVersion(tracks[0]), '未安装')
+})
+
+test('GPU picks precede unrelated installed tracks without displacing a manual choice', () => {
+  const tracks = [track('nvidia'), track('vodka'), track('morebetter', false), track('vodka-continued', false)]
+  const data = { track: 'vodka', gpuVendor: 'Nvidia', tracks }
+  assert.deepEqual([...model.trackOrder(data)], [tracks[1], tracks[3], tracks[2], tracks[0]])
+  assert.deepEqual(tracks.map(item => item.id), ['nvidia', 'vodka', 'morebetter', 'vodka-continued'])
+})
+
+test('recommendations and the active track are independently visible on NVIDIA and AMD', () => {
+  const data = { track: 'vodka-continued', gpuVendor: 'Nvidia',
+    tracks: [track('vodka'), track('morebetter'), track('vodka-continued')] }
+  const state = { boot: { tracks: data }, config: { paths: {} } }
+  const { renderTracks } = module('gbt-tracks', {
+    './gbt-bridge': module('gbt-bridge', { './ui': ui }), './state': { state },
+    './gbt-model': model, './ui': ui, './controls': { icons: {} },
+  })
+  const rows = () => renderTracks().match(/<article [\s\S]*?<\/article>/g)
+  const nvidia = rows()
+  assert.match(nvidia[0], /data-track-id="vodka-continued"[^>]*aria-current="true"[\s\S]*当前线路[\s\S]*N 卡首选/)
+  assert.match(nvidia[1], /data-track-id="morebetter"[\s\S]*N 卡次选/)
+  assert.doesNotMatch(nvidia[2], /gbt-recommendation/)
+  data.track = 'morebetter'
+  assert.match(rows()[0], /当前线路[\s\S]*N 卡次选/)
+  data.track = 'vodka-rdna'
+  data.gpuVendor = 'Amd'
+  data.tracks = [track('amd'), track('vodka-rdna'), { ...track('victory', false), recommended: true }]
+  const amd = rows()
+  assert.match(amd[0], /data-track-id="vodka-rdna"[^>]*aria-current="true"/)
+  assert.match(amd[1], /data-track-id="victory"[\s\S]*A 卡首选/)
+  assert.doesNotMatch(renderTracks(), /N 卡|次选/)
 })
 
 test('network requests never send credentials to another endpoint or a non-custom mode', () => {

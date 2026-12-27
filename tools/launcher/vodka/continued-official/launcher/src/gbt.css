@@ -61,7 +61,8 @@
 .gbt-location { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .gbt-row p:empty, .gbt-description:empty { display: none; }
 .gbt-row h3 strong { font: 600 14px/1.45 var(--font-sans); color: var(--ok); margin-inline-start: 4px; }
-.gbt-row[aria-current] h3 strong { color: var(--accent); }
+.gbt-row h3 .gbt-current { color: var(--accent); }
+.gbt-row h3 .gbt-current, .gbt-row h3 .gbt-recommendation { white-space: nowrap; }
 .gbt-inline {
   display: flex;
   flex-wrap: wrap;

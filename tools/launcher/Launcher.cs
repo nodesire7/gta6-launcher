@@ -44,8 +44,8 @@ using System.Threading.Tasks;
 [assembly: AssemblyProduct("larp 简体中文整合包")]
 [assembly: AssemblyCompany("A-FEI-")]
 [assembly: AssemblyCopyright("GPL-3.0-or-later | 上游 git.larpcity.xyz/larpcity/larp | 网盘 pan.gbtgame.me")]
-[assembly: AssemblyVersion("2.35.1.0")]
-[assembly: AssemblyFileVersion("2.35.1.0")]
+[assembly: AssemblyVersion("2.35.2.0")]
+[assembly: AssemblyFileVersion("2.35.2.0")]
 
 namespace LarpZhLauncher
 {
@@ -57,7 +57,7 @@ namespace LarpZhLauncher
         public const string NetDiskText = "pan.gbtgame.me";
         public const string Upstream = "https://git.larpcity.xyz/larpcity/larp";
         public const string DocsUrl = "https://github.com/nodesire7/gta6-launcher/blob/main/zh-cn/README.md";
-        public const string Version = "2.35.1";
+        public const string Version = "2.35.2";
 
         /// <summary>这份汉化对齐的上游版本；运行时更新后文档可能滞后，界面上会提示。</summary>
         public const string LocalizedBaseline = "v1.1.11";
@@ -1444,9 +1444,8 @@ namespace LarpZhLauncher
             LoadTitles();
             LoadSeenTags();
             _gpu = GpuInfo.Detect();
-            string savedTrack = Paths.ReadConfig("track");
-            _trackId = Tracks.All.Any(t => t.Id == savedTrack && t.Id != "trainer") ? savedTrack : Paths.TrackIdentity(_larpRoot);
-            if (string.IsNullOrEmpty(_trackId)) _trackId = Tracks.Recommended(_gpu).Id;
+            _trackId = Tracks.InitialTrack(_gpu, Paths.ReadConfig("track"), Paths.TrackIdentity(Paths.ReadConfig("manual_root")),
+                                           Paths.TrackIdentity(_larpRoot), TrackInstalled);
             ApplyTrackRoot();
         }
 

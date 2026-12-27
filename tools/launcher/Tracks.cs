@@ -1,6 +1,6 @@
 // 显卡识别 + 运行线路定义。
 //
-// 七条线路的来源和安装目录由 Tracks.All 定义。AMD 旧版使用只读归档，
+// 八条线路的来源和安装目录由 Tracks.All 定义。AMD 旧版使用只读归档，
 // Delusion 2 独立安装。WorldSmith 是修改器，不计入启动线路。
 
 using System;
@@ -225,7 +225,7 @@ namespace LarpZhLauncher
         public string Repo;        // owner/name
         public string Folder;      // 安装目录名
         public string Blurb;       // 一行为说明
-        public GpuVendor Targets;  // 推荐给哪种显卡
+        public GpuVendor Targets;  // 面向的显卡品牌，与线路推荐顺序分开
         public bool NeedsLarpFiles; // 是否要在已有 larp 目录上覆盖
 
         public string PageUrl { get { return Updater.WebBase(Repo) + "releases/latest"; } }
@@ -289,11 +289,37 @@ namespace LarpZhLauncher
             return All[0];
         }
 
-        /// <summary>按显卡品牌给默认线路：AMD → AMD 线，其它 → 官方线。</summary>
         public static TrackInfo Recommended(GpuInfo gpu)
         {
-            if (gpu != null && gpu.Vendor == GpuVendor.Amd) return ById(VodkaRdnaRuntime.Id);
+            if (gpu != null && gpu.Vendor == GpuVendor.Nvidia) return ById(VodkaContinuedRuntime.Id);
+            if (gpu != null && gpu.Vendor == GpuVendor.Amd) return ById("victory");
             return ById("nvidia");
+        }
+
+        public static TrackInfo SecondaryRecommendation(GpuInfo gpu)
+        {
+            return gpu != null && gpu.Vendor == GpuVendor.Nvidia ? ById("morebetter") : null;
+        }
+
+        static bool IsTrack(string id)
+        {
+            return id != "trainer" && All.Any(t => t.Id == id);
+        }
+
+        // Respect explicit choices first. Only use the directory scan as a fallback.
+        public static string InitialTrack(GpuInfo gpu, string saved, string manual, string detected,
+                                          Func<TrackInfo, bool> installed)
+        {
+            if (IsTrack(saved)) return saved;
+            if (IsTrack(manual)) return manual;
+            var primary = Recommended(gpu);
+            if (gpu != null && (gpu.Vendor == GpuVendor.Nvidia || gpu.Vendor == GpuVendor.Amd))
+            {
+                if (installed(primary)) return primary.Id;
+                var secondary = SecondaryRecommendation(gpu);
+                if (secondary != null && installed(secondary)) return secondary.Id;
+            }
+            return IsTrack(detected) ? detected : primary.Id;
         }
 
         public static string RootFor(string gameDir, TrackInfo track)
