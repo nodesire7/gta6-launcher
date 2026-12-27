@@ -16,6 +16,7 @@ param(
     [string]$VodkaZhRuntime090,
     [string]$VodkaZhRuntime091,
     [string]$VodkaContinuedZhRuntime111,
+    [string]$VodkaContinuedZhRuntime112,
     [switch]$UseInstalledDependencies,
     [switch]$ToolsOnly
 )
@@ -140,12 +141,17 @@ $cscArgs = @(
     (Join-Path $here 'garage/GarageAddon.cs')
 )
 foreach ($pair in @(@('VodkaZhRuntime090', $VodkaZhRuntime090), @('VodkaZhRuntime091', $VodkaZhRuntime091),
-                    @('VodkaContinuedZhRuntime111', $VodkaContinuedZhRuntime111))) {
+                    @('VodkaContinuedZhRuntime111', $VodkaContinuedZhRuntime111),
+                    @('VodkaContinuedZhRuntime112', $VodkaContinuedZhRuntime112))) {
     if (!$pair[1]) { continue }
     $resource = $pair[0]
     if ($resource -eq 'VodkaContinuedZhRuntime111' -and
         (Get-FileHash -LiteralPath $pair[1] -Algorithm SHA256).Hash -ne '6fee06aa247e1687839fa9a263271f7b0090dada7dc08c238ee87760463fb424') {
         throw 'Vodka Continued 1.1.1 中文程序校验失败'
+    }
+    if ($resource -eq 'VodkaContinuedZhRuntime112' -and
+        (Get-FileHash -LiteralPath $pair[1] -Algorithm SHA256).Hash -ne 'c83be6970e8507013c5f682e8183f55ce5c1de32dff4435a3820999f5e97cc15') {
+        throw 'Vodka Continued 1.1.2 中文程序校验失败'
     }
     $zhRuntime = Get-Item -LiteralPath $pair[1] -ErrorAction Stop
     $compressed = Join-Path $here ("obj/" + $resource + ".gz")

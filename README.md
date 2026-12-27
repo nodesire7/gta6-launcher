@@ -1,6 +1,6 @@
 # GTA6 中文启动器（独立仓库）
 
-本分支为 **GTA6 中文启动器 v2.35.2**。启动器使用 Vodka Continued 1.1.1 的官方界面与后端，保留多线路管理、独立汉化和 GBTGame 工具。各线路的发行包从自己的上游下载。
+本分支为 **GTA6 中文启动器 v2.35.3**。启动器使用 Vodka Continued 1.1.1 的官方界面与后端，保留多线路管理、独立汉化和 GBTGame 工具。各线路的发行包从自己的上游下载。
 
 [查看本次审查与验收记录](tools/launcher/vodka/GUI-REVIEW.md)
 
@@ -38,7 +38,9 @@
 
 [Vodka Continued 的独立中文包](tools/launcher/vodka-continued-zh/README.md)按官方程序 SHA-256 和构建号配对。自定义译文可放在 %LOCALAPPDATA%\GBTGame\Launcher\vodka-continued-zh\zh-CN.user.tsv。
 
-v2.35.2 预览包内置 Continued 1.1.1 的中文程序。启动时只使用通过校验的本地文件。后续上游版本缺少对应中文包时，启动器在后台修复，在线路页显示进度。此时可先使用官方原版，中文包就绪后下次启动自动加载。同一版本的同一份官方程序不会并行重复下载中文包。
+v2.35.3 预览包内置 Continued 1.1.1 和 1.1.2 的中文程序。启动时只使用通过校验的本地文件。后续上游版本缺少对应中文包时，启动器在后台修复，在线路页显示进度。此时可先使用官方原版，中文包就绪后下次启动自动加载。同一版本的同一份官方程序不会并行重复下载中文包。
+
+若中文包晚于上游发布或临时断网，保持启动器打开即可。首次失败后会在 1 分钟后重试，之后间隔为 5 分钟、15 分钟，再每 30 分钟重试。配套文件通过校验后停止。也可以在「线路」页点击「修复中文」立即重试，或保存新的代理设置触发检查。
 
 从中文启动器运行 VODKA 即可加载独立词库。更新或回退时会匹配对应版本的中文程序，未翻译的新内容保留英文。已通过其他方式更新的玩家也可以在线路页点击「修复中文」。详见[自定义词库和自动构建说明](tools/launcher/vodka-zh/README.md)。
 
@@ -68,6 +70,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\launcher\build.ps1
 产物：`tools\launcher\bin\GTA6中文启动器.exe`。
 要在离线时使用 VODKA v0.9.0 和 v0.9.1 游戏内中文，请按[中文运行时构建说明](tools/launcher/vodka-zh/README.md)准备文件，并将 `-VodkaZhRuntime090 <文件路径>` 和 `-VodkaZhRuntime091 <文件路径>` 传给构建脚本。
 
-若要内置 Continued 1.1.1 中文程序，将[与上游文件匹配的独立中文 EXE](../../releases/tag/vodka-continued-zh-1.1.1)通过 `-VodkaContinuedZhRuntime111 <文件路径>` 传给构建脚本。脚本会校验 SHA-256。
+若要内置 Continued 1.1.1 中文程序，将[与上游文件匹配的独立中文 EXE](../../releases/tag/vodka-continued-zh-1.1.1)通过 `-VodkaContinuedZhRuntime111 <文件路径>` 传给构建脚本。要内置 [Continued 1.1.2 中文程序](../../releases/tag/vodka-continued-zh-1.1.2)，请使用 `-VodkaContinuedZhRuntime112 <文件路径>`。两个参数可以同时传入，脚本会校验 SHA-256。
 
 构建过程会从上游下载 GPL 源码与校验过的运行库（SDL、WorldSmith 热修数据等），请保持网络可用。

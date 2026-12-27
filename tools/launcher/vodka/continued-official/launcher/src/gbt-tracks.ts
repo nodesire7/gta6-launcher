@@ -66,7 +66,7 @@ export function renderTracks(): string {
           ${button('zh-repair', '修复中文', track.id)}` : ''}
         ${track.id === 'vodka' && track.installed ? button('history', '选择较早版本', track.id) : ''}
         <h2>中文启动器</h2>
-        <button class="btn sm" data-gbt-self-update>v2.35.2 · 检查更新</button>
+        <button class="btn sm" data-gbt-self-update>v2.35.3 · 检查更新</button>
         ${button('about', '关于与网盘二维码')}
       </aside>
     </div>
@@ -77,6 +77,31 @@ export function renderTracks(): string {
 // verified local translation or the official engine while the download runs.
 let repair: { track: string; message: string } | undefined
 let failure: { track: string; message: string } | undefined
+const retryMinutes = [1, 5, 15, 30]
+let retryTimer: number | undefined
+let retryOnFailure = false
+
+function cancelTranslationRetry(): void {
+  if (retryTimer !== undefined) window.clearTimeout(retryTimer)
+  retryTimer = undefined
+  failure = undefined
+}
+
+function stillSelected(track: LauncherTrack): boolean {
+  const current = activeTrack(state.boot.tracks)
+  return current?.id === track.id && current.installed && current.root === track.root && current.version === track.version
+}
+
+// A new proxy can restore access immediately. Keep an in-flight download on
+// its original connection and only repeat it if that attempt fails.
+export function retryTranslation(): void {
+  if (repair) {
+    retryOnFailure = true
+    return
+  }
+  const track = activeTrack(state.boot.tracks)
+  if (track && failure?.track === track.id) void prepareTranslation(track)
+}
 
 function showTranslation(id: string, text: string, error = false): void {
   if (activeTrack(state.boot.tracks)?.id !== id) return
@@ -98,7 +123,8 @@ export async function checkTranslation(): Promise<void> {
   if (repair?.track === track.id) return showTranslation(track.id, repair.message)
   try {
     const result = await bridge<{ ready: boolean; message: string }>(track.id + '-zh-status')
-    if (repair) return
+    if (repair || !stillSelected(track)) return
+    if (result.ready) cancelTranslationRetry()
     const hint = !result.ready && failure?.track === track.id ? failure.message : result.message
     showTranslation(track.id, hint, !result.ready)
   } catch (error) {
@@ -106,26 +132,40 @@ export async function checkTranslation(): Promise<void> {
   }
 }
 
-export async function prepareTranslation(track: LauncherTrack, manual = false): Promise<void> {
-  if (repair || !track.installed || !['vodka', 'vodka-continued'].includes(track.id)) return
+export async function prepareTranslation(track: LauncherTrack, manual = false, attempt = 0): Promise<void> {
+  if (repair || !stillSelected(track) || !['vodka', 'vodka-continued'].includes(track.id)) return
+  cancelTranslationRetry()
   const task = { track: track.id, message: '正在后台检查中文包，可随时启动游戏。' }
   repair = task
-  failure = undefined
+  retryOnFailure = false
   showTranslation(track.id, task.message)
   try {
     if (!manual) {
       const status = await bridge<{ready: boolean; message: string}>(track.id + '-zh-status')
+      if (!stillSelected(track)) return
       if (status.ready) return showTranslation(track.id, status.message)
     }
-    if (activeTrack(state.boot.tracks)?.id !== track.id) return
     const message = await invoke<string>('gbt_prepare_zh', { track: track.id })
-    showTranslation(track.id, message)
+    if (stillSelected(track)) showTranslation(track.id, message)
   } catch (error) {
+    if (!stillSelected(track)) return
     const reason = String(error).replace(/^\[VODKA(?:_CONTINUED)?_ZH_PENDING\]\s*/, '')
-    failure = { track: track.id, message: reason + ' 可重试修复，或先使用官方原版启动。' }
+    const index = Math.min(attempt, retryMinutes.length - 1)
+    const minutes = retryOnFailure ? 0 : retryMinutes[index]
+    const hint = minutes ? minutes + ' 分钟后自动重试，可先启动原版。' : '正在使用新代理重试。'
+    failure = { track: track.id, message: reason + ' ' + hint }
     showTranslation(track.id, failure.message, true)
+    // Only one timer per launcher. The selected version may change while
+    // its CI build is pending, so never retry against an old installation.
+    retryTimer = window.setTimeout(() => {
+      retryTimer = undefined
+      if (stillSelected(track)) void prepareTranslation(track, false, minutes ? index + 1 : 0)
+    }, minutes * 60_000)
   } finally {
     repair = undefined
+    retryOnFailure = false
+    const current = activeTrack(state.boot.tracks)
+    if (current?.id === track.id && !stillSelected(track)) void prepareTranslation(current)
   }
 }
 

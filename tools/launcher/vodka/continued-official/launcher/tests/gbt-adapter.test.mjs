@@ -322,3 +322,115 @@ test('background translation has separate progress and never blocks or duplicate
   await background
   assert.equal(host.textContent, '已恢复')
 })
+
+function translationRetries() {
+  const current = track('vodka-continued')
+  const tracks = { track: current.id, tracks: [current, track('vodka')] }
+  const host = { classList: { toggle() {} } }
+  const timers = new Map()
+  const pending = []
+  const checks = []
+  let sequence = 0
+  const window = {
+    setTimeout(fn, delay) {
+      timers.set(++sequence, { fn, delay })
+      return sequence
+    },
+    clearTimeout(id) { timers.delete(id) },
+  }
+  const api = module('gbt-tracks', {
+    './state': { state: { boot: { tracks }, gbtBusy: false } }, './gbt-model': model,
+    './gbt-bridge': { bridge: async action => {
+      checks.push(action)
+      return { ready: false }
+    } },
+    '@tauri-apps/api/core': { invoke: (action, { track }) => new Promise((resolve, reject) => {
+      pending.push({ action, track, resolve, reject })
+    }) },
+  }, { document: { getElementById: () => host }, window })
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  async function advance(delay) {
+    assert.equal(timers.size, 1)
+    const [[id, job]] = timers
+    assert.equal(job.delay, delay)
+    timers.delete(id)
+    job.fn()
+    await settle()
+  }
+  async function fail() {
+    pending.at(-1).reject('[VODKA_CONTINUED_ZH_PENDING] 中文包尚未发布')
+    await settle()
+  }
+  return { api, current, tracks, pending, checks, timers, host, settle, advance, fail }
+}
+
+test('translation retries back off while the package is missing and stop after publication', async () => {
+  const { api, current, pending, timers, host, settle, advance, fail } = translationRetries()
+  const initial = api.prepareTranslation(current)
+  await settle()
+  for (const delay of [60_000, 300_000, 900_000, 1_800_000]) {
+    const count = pending.length
+    await fail()
+    await advance(delay)
+    assert.equal(pending.length, count + 1)
+    assert.equal(pending.at(-1).action, 'gbt_prepare_zh')
+    assert.equal(pending.at(-1).track, current.id)
+  }
+  pending.at(-1).resolve('已恢复中文')
+  await initial
+  await settle()
+  assert.equal(host.textContent, '已恢复中文')
+  api.retryTranslation()
+  await settle()
+  assert.equal(timers.size, 0)
+  assert.equal(pending.length, 5)
+})
+
+test('changing tracks or versions invalidates a pending translation retry', async () => {
+  for (const update of [false, true]) {
+    const { api, current, tracks, pending, checks, timers, settle, advance, fail } = translationRetries()
+    void api.prepareTranslation(current)
+    await settle()
+    await fail()
+    if (update) tracks.tracks[0] = { ...current, version: '1.1.2' }
+    else tracks.track = 'vodka'
+    await advance(60_000)
+    assert.deepEqual(checks, ['vodka-continued-zh-status'])
+    assert.equal(pending.length, 1)
+    assert.equal(timers.size, 0)
+  }
+})
+
+test('a new proxy during a download retries only after failure, then restores backoff', async () => {
+  const { api, current, pending, timers, settle, advance, fail } = translationRetries()
+  void api.prepareTranslation(current)
+  await settle()
+  api.retryTranslation()
+  await settle()
+  assert.equal(timers.size, 0)
+  assert.equal(pending.length, 1)
+  await fail()
+  await advance(0)
+  assert.equal(pending.length, 2)
+  await fail()
+  assert.equal(timers.size, 1)
+  assert.equal([...timers.values()][0].delay, 60_000)
+})
+
+test('changing proxies retries a failed translation immediately without overlapping attempts', async () => {
+  const { api, current, pending, timers, host, settle, fail } = translationRetries()
+  void api.prepareTranslation(current)
+  await settle()
+  await fail()
+  assert.equal(timers.size, 1)
+  api.retryTranslation()
+  api.retryTranslation()
+  await settle()
+  assert.equal(timers.size, 0)
+  assert.equal(pending.length, 2)
+  assert.equal(pending[1].track, current.id)
+  pending[1].resolve('中文已就绪')
+  await settle()
+  assert.equal(host.textContent, '中文已就绪')
+  assert.equal(timers.size, 0)
+})

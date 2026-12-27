@@ -12,6 +12,7 @@
 
 | 上游正式版 | 官方构建编号 | 官方 `vodka-continued.exe` 字节数 | 官方程序 SHA-256 |
 | --- | --- | ---: | --- |
+| [1.1.2](https://git.gtahub.st/ClemEsBot1/vodka-continued/releases/tag/vodka-continued-1.1.2) | `8d539d402e1c-20261227032149` | 41,742,336 | `1cea9e15cf47e930297e5386fab7e66aac7677a175269cd1683990597d12654f` |
 | [1.1.1](https://git.gtahub.st/ClemEsBot1/vodka-continued/releases/tag/vodka-continued-1.1.1) | `aeb1a96139ed-20261226011308` | 40,763,392 | `6f61e79bbba9353613f206ed05c78e200d4d56f3ad1a351ea3d859d420bea131` |
 | [1.0.2](https://git.gtahub.st/ClemEsBot1/vodka-continued/releases/tag/vodka-continued-1.0.2) | `b585238aa3ea-20261224215714` | 40,568,320 | `275ab512ab7f507ea26ed8a25ec9fa61727b102b6615cd6d3289751a6b6f2453` |
 
@@ -43,4 +44,4 @@ powershell.exe -NoProfile -File tools/launcher/vodka/launcher/tests/vodka-contin
 
 [Continued 工作流](../../../.github/workflows/vodka-continued-zh.yml) 必须位于 GitHub 默认分支，且当前只允许 `nodesire7/gta6-launcher` 的 `main` 分支运行。保持 `main` 为默认分支，并启用 GitHub Actions。若修改默认分支，需同步调整工作流的分支条件。
 
-工作流每小时第 8 和 38 分钟检查最新正式版，跳过草稿、预发布和已存在的中文发行标签。在 Actions 页面手动运行时可填完整标签，例如 `vodka-continued-1.1.1`。构建任务只有读取权限，发布任务需要 `contents: write`。中文包以预发布形式上传，设置 `--latest=false`，保留启动器正式版的 Latest 位置。
+工作流计划在每小时第 8 和 38 分钟检查最新正式版，跳过草稿、预发布和已存在的中文发行标签。实际执行时间可能延后。在 Actions 页面手动运行时可填完整标签，例如 `vodka-continued-1.1.2`。构建任务只有读取权限，发布任务需要 `contents: write`。中文包以预发布形式上传，设置 `--latest=false`，保留启动器正式版的 Latest 位置。

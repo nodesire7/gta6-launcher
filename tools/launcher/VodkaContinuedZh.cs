@@ -27,6 +27,15 @@ namespace LarpZhLauncher
         // reuse the localized executable left beside a different release.
         static readonly Pack[] Packs = {
             new Pack {
+                Version = "1.1.2",
+                OfficialSha = "1cea9e15cf47e930297e5386fab7e66aac7677a175269cd1683990597d12654f",
+                OfficialSize = 41742336,
+                RuntimeSha = "c83be6970e8507013c5f682e8183f55ce5c1de32dff4435a3820999f5e97cc15",
+                RuntimeSize = 41240064,
+                Resource = "VodkaContinuedZhRuntime112",
+                Commit = "8d539d402e1c"
+            },
+            new Pack {
                 Version = "1.1.1",
                 OfficialSha = "6f61e79bbba9353613f206ed05c78e200d4d56f3ad1a351ea3d859d420bea131",
                 OfficialSize = 40763392,
@@ -176,15 +185,37 @@ namespace LarpZhLauncher
             return false;
         }
 
+        // Record only HTTP codes or transport status, never a proxy URL or credentials.
+        static string LookupStatus(System.Net.WebException error)
+        {
+            using (var response = error.Response as System.Net.HttpWebResponse)
+            {
+                return response == null ? error.Status.ToString() : "HTTP " + (int)response.StatusCode;
+            }
+        }
+
         static void FetchRelease(Pack pack)
         {
             try {
                 ReadRelease(pack, Updater.GetText("https://api.github.com/repos/" + Repo +
                     "/releases/tags/vodka-continued-zh-" + pack.Version, 9000));
             }
-            catch (System.Net.WebException) {
-                ReadAssetPage(pack, Updater.GetText("https://github.com/" + Repo +
-                    "/releases/expanded_assets/vodka-continued-zh-" + pack.Version, 12000));
+            catch (System.Net.WebException apiError)
+            {
+                string api = LookupStatus(apiError);
+                try
+                {
+                    ReadAssetPage(pack, Updater.GetText("https://github.com/" + Repo +
+                        "/releases/expanded_assets/vodka-continued-zh-" + pack.Version, 12000));
+                }
+                catch (System.Net.WebException pageError)
+                {
+                    string page = LookupStatus(pageError);
+                    AppendLog("Continued " + pack.Version + " · GitHub API " + api + " · 发行页 " + page);
+                    string reason = page == "HTTP 404" ? " 的中文包尚未发布。"
+                        : " 暂时无法获取中文包信息，请检查线路统一代理或稍后再试。";
+                    throw new ZhRepairException("Vodka Continued " + pack.Version + reason);
+                }
             }
         }
 

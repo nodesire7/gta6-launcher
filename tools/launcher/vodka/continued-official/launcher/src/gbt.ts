@@ -11,7 +11,7 @@ import { activeTrack, displayVersion, type TrackState } from './gbt-model'
 import { openNetwork } from './gbt-network'
 import { resetUpdateCheck, setupSelfUpdate } from './gbt-self-update'
 import { trackSettingsPage } from './gbt-settings'
-import { checkTranslation, chooseDirectory, installTrack, prepareTranslation, renderTracks, rollback, translationProgress } from './gbt-tracks'
+import { checkTranslation, chooseDirectory, installTrack, prepareTranslation, renderTracks, retryTranslation, rollback, translationProgress } from './gbt-tracks'
 import { isBusyProcess } from './render'
 import { LAUNCHER_LANGUAGES, t } from './i18n'
 import { renderUiScaleControl } from './scale'
@@ -83,7 +83,7 @@ function showAbout(): void {
   dialog.className = 'save-confirm gbt-dialog'
   dialog.id = 'gbt-about'
   dialog.setAttribute('aria-label', '关于中文启动器')
-  dialog.innerHTML = `<h2>GTA6 中文启动器 v2.35.2</h2>
+  dialog.innerHTML = `<h2>GTA6 中文启动器 v2.35.3</h2>
     <p>汉化与整合 · A-FEI-</p>
     <img src="${qr}" alt="GBTGame 资源网盘二维码">
     <button class="btn sm" data-link="gbtgame">pan.gbtgame.me ${icons.external}</button>
@@ -185,6 +185,7 @@ async function run(button: HTMLButtonElement): Promise<void> {
     try {
       if (await openNetwork()) {
         resetUpdateCheck()
+        retryTranslation()
         setNotice('已保存线路统一代理。新请求会使用新设置，正在进行的下载不受影响。')
       }
     } finally {
@@ -282,7 +283,12 @@ export async function setupMultitrack(): Promise<void> {
       if (!next) return
       state.boot.tracks = payload
       if (!state.gbtBusy && old?.id !== next.id) reload()
-      else if (!state.gbtBusy) views.renderPane('Tracks', 'Extensions')
+      else if (!state.gbtBusy) {
+        views.renderPane('Tracks', 'Extensions')
+        if (old?.version !== next.version || old?.root !== next.root || old?.installed !== next.installed) {
+          void prepareTranslation(next)
+        }
+      }
     }),
     listen<string>('tracks://zh-unavailable', ({ payload }) => setNotice(payload, true)),
     listen<string>('tracks://zh-progress', ({ payload }) => translationProgress(payload)),
