@@ -27,7 +27,7 @@ export async function openNetwork(): Promise<boolean> {
   dialog.setAttribute('aria-labelledby', 'gbt-network-title')
   dialog.innerHTML = `
     <h2 id="gbt-network-title">线路统一代理</h2>
-    <p>中文启动器和所有线路的更新检查、更新包下载，以及组件和扩展下载共用此设置。保存后立即对新请求生效。</p>
+    <p>中文启动器和所有线路的更新检查、更新包下载，以及组件、修改器和其他扩展的下载共用此设置。保存后立即对新请求生效。</p>
     ${unreadable ? '<p role="alert" class="gbt-error">无法读取已保存的代理配置。请重新选择连接方式并保存以覆盖旧设置。取消将保留原文件。</p>' : ''}
     <fieldset>
       <label for="gbt-mode">连接方式</label>

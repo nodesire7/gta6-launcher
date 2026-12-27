@@ -2,7 +2,7 @@
 // Adapted from the Simplified Chinese catalog with OpenCC and Taiwan-specific wording.
 export default {
   "Tracks": "線路",
-  "Extensions": "擴充功能",
+  "Extensions": "修改器",
   "Simple": "簡潔",
   "Settings menu key": "設定選單按鍵",
   "First-person key": "第一人稱按鍵",

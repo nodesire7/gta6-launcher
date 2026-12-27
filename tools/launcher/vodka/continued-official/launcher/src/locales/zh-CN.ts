@@ -1,7 +1,7 @@
 // Simplified Chinese launcher translations — originally contributed by @megumiss (PR #137).
 export default {
   "Tracks": "线路",
-  "Extensions": "扩展",
+  "Extensions": "修改器",
   "Simple": "简洁",
   "Settings menu key": "设置菜单按键",
   "First-person key": "第一人称按键",

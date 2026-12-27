@@ -146,6 +146,23 @@ def main(out, binary):
                 for tab in ('Play', 'Settings', 'Saves', 'Mods', 'System', 'Extensions', 'Tracks'):
                     page.locator('#tab-' + tab).click()
                     shot(tab)
+                    if tab == 'Extensions':
+                        expect(page.locator('#tab-Extensions')).to_have_text('修改器')
+                        expect(page.locator('#page-Extensions .page-title')).to_have_text('修改器')
+                        expect(page.locator('#pane-Extensions h1')).to_have_text('Vodka Continued')
+                        groups = page.locator('#pane-Extensions .gbt-tool-group')
+                        expect(groups.locator('h2')).to_have_text(['游戏修改器', '配套工具', '脚本加载器与其他扩展'])
+                        expect(groups.first.locator('h3')).to_have_text([
+                            'Menyoo DX12 修改器', 'WorldSmith 修改器',
+                            'Kerosene 剧情修改器', 'GTA6Master-Vodka 剧情修改器'])
+                        expect(groups.locator('[data-tool]')).to_have_count(12)
+                        assert page.locator('.nav').evaluate('''nav => {
+                            const bounds = nav.getBoundingClientRect()
+                            return [...nav.querySelectorAll('[role=tab]')].every(tab => {
+                                const box = tab.getBoundingClientRect()
+                                return box.left >= bounds.left - 1 && box.right <= bounds.right + 1
+                            })
+                        }''')
                     if tab == 'System':
                         for sub in ('Runtimes', 'Benchmark', 'Logs'):
                             page.locator(f'[data-sub="{sub}"]').first.click()
@@ -162,7 +179,6 @@ def main(out, binary):
                     expect(page.locator(f'[data-track-id="{track_id}"] .gbt-recommendation')).to_have_text(label)
                 expect(page.locator('[data-track-id][aria-current=true] .gbt-current')).to_have_text('当前线路')
                 print('GPU recommendations', vendor, expected, flush=True)
-                assert page.locator('[data-tool]').count() >= 10
                 page.locator('#pane-Tracks [data-gbt=about]').click()
                 expect(page.locator('#gbt-about img')).to_be_visible()
                 shot('About')

@@ -4,19 +4,34 @@ import { state } from './state'
 import { esc } from './ui'
 import { views, type Page } from './views'
 
-const tools = [
-  ['menyoo', 'Menyoo DX12', '管理修改器、车库插件及独立 WorldSmith。'],
-  ['coop', 'Menyoo 联机组件', '选择修改器、联机或同时安装两种模式。'],
-  ['trainer', 'WorldSmith', '安装或更新到所有已安装的兼容线路。'],
-  ['trainer-hotfix', 'WorldSmith 数据修复', '修复车辆与模型列表，可随时撤销。'],
-  ['kerosene', 'Kerosene', '剧情修改器，依赖 ViceHook。按 F4 打开，VIctory 使用 F7。'],
-  ['vise', 'VISE', '加载 Luau 或 ASI 脚本插件。'],
-  ['modmee', 'Modmee Character Editor', '角色外观编辑器，按 F5 打开。需要 VISE。'],
-  ['gta6master', 'GTA6Master-Vodka', 'VODKA 系列剧情修改器，用 Insert 或 Home 打开。'],
-  ['vicehook', 'ViceHook', '加载 ASI、Lua 与 ViceMenu，按 F4 打开。'],
-  ['leonida', 'Leonida Map Tracker', '在地图中显示已收集与待收集的物品。需要 VISE。'],
-  ['nativequit', 'NativeQuit', '在暂停菜单中增加退出与存档确认窗口。需要 VISE。'],
-  ['x3gps', 'x3GPS', '调整小地图缩放、道路箭头与导航路线，按 Home 打开。'],
+const groups = [
+  {
+    name: '游戏修改器',
+    tools: [
+      ['menyoo', 'Menyoo DX12 修改器', '管理 Menyoo、车库插件和独立版 WorldSmith。'],
+      ['trainer', 'WorldSmith 修改器', '安装或更新到所有已安装的兼容线路。'],
+      ['kerosene', 'Kerosene 剧情修改器', '需要 ViceHook。按 F4 打开，VIctory 使用 F7。'],
+      ['gta6master', 'GTA6Master-Vodka 剧情修改器', '仅支持 VODKA 原版和 VODKA RDNA，按 Insert 或 Home 打开。'],
+    ],
+  },
+  {
+    name: '配套工具',
+    tools: [
+      ['coop', 'Menyoo 联机组件', '可选择仅修改器、仅联机或同时安装两者。'],
+      ['trainer-hotfix', 'WorldSmith 数据修复', '修复车辆与模型列表，可随时撤销。'],
+    ],
+  },
+  {
+    name: '脚本加载器与其他扩展',
+    tools: [
+      ['vise', 'VISE', '自带修改器菜单，可加载 Luau 或 ASI 脚本插件。'],
+      ['vicehook', 'ViceHook', '支持 ASI 和 Lua，按 F4 打开自带的 ViceMenu 修改器。'],
+      ['modmee', 'Modmee 角色外观编辑器', '需要 VISE，按 F5 打开。'],
+      ['leonida', 'Leonida Map Tracker', '在地图中显示已收集与待收集的物品。需要 VISE。'],
+      ['nativequit', 'NativeQuit', '在暂停菜单中增加退出与存档确认窗口。需要 VISE。'],
+      ['x3gps', 'x3GPS', '调整小地图缩放、道路箭头与导航路线，按 Home 打开。'],
+    ],
+  },
 ]
 
 type NativeResult = { message: string; mode?: string; actions?: string[] }
@@ -35,29 +50,32 @@ export const extensionsPage: Page = {
     if (!track) return ''
     return `<div class="page-main gbt-section"${statuses ? '' : ' id="gbt-unchecked"'}>
       <div class="page-head">
-        <div><h1>${esc(track.name)}</h1><p>修改器与模组按当前线路管理。安装前请退出游戏。</p></div>
+        <div><h1>${esc(track.name)}</h1><p>切换线路可查看对应的修改器与扩展。安装前请退出游戏。</p></div>
         <div class="gbt-inline">
           <button class="btn sm" data-tab="Tracks">选择线路</button>
           ${track.installed ? button('trainer-status', '刷新状态') : ''}
         </div>
       </div>
-      ${tools.map(([id, title, detail]) => {
-        const available = track.installed && statuses && Object.hasOwn(statuses, id)
-        return `<article class="gbt-row" data-tool="${id}">
-          <div><h3>${title}</h3><p>${detail}</p></div>
-          <div class="gbt-inline">
-            <span>${esc(!track.installed ? '请先安装线路' : statuses?.[id] ?? (statuses ? '当前线路不支持' : '等待检查'))}</span>
-            <button class="btn sm" data-gbt="tool" data-tool-id="${id}" aria-label="管理 ${title}"
-              ${available ? '' : 'disabled'}>管理</button>
-          </div>
-        </article>`
-      }).join('')}
+      ${groups.map(({ name, tools }) => `<section class="gbt-tool-group">
+        <h2>${name}</h2>
+        ${tools.map(([id, title, detail]) => {
+          const available = track.installed && statuses && Object.hasOwn(statuses, id)
+          return `<article class="gbt-row" data-tool="${id}">
+            <div><h3>${title}</h3><p>${detail}</p></div>
+            <div class="gbt-inline">
+              <span>${esc(!track.installed ? '请先安装线路' : statuses?.[id] ?? (statuses ? '当前线路不支持' : '等待检查'))}</span>
+              <button class="btn sm" data-gbt="tool" data-tool-id="${id}" aria-label="管理 ${title}"
+                ${available ? '' : 'disabled'}>管理</button>
+            </div>
+          </article>`
+        }).join('')}
+      </section>`).join('')}
     </div>`
   },
 }
 
 export async function manageExtension(track: LauncherTrack, id: string): Promise<string | undefined> {
-  const title = tools.find(([key]) => id === key)?.[1]
+  const title = groups.flatMap(group => group.tools).find(([key]) => id === key)?.[1]
   if (!title || !track.installed) return
   const request = <T>(op: string, value = '', key = '') => workspace<T>(track.id, op, value, key)
   if (id === 'menyoo') {
