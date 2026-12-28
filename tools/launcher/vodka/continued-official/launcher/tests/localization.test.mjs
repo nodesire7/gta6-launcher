@@ -30,6 +30,21 @@ const read = file => readFileSync(new URL(file, import.meta.url), 'utf8')
 const languages = LAUNCHER_LANGUAGES.map(([code]) => code).filter(code => !['en', 'auto'].includes(code))
 globalThis.document = { documentElement: {} }
 
+test('a persistent Continued TLS interruption suggests the shared proxy settings only for update requests', async () => {
+  const original = getLanguage()
+  try {
+    await setLanguage('zh-CN', null)
+    const detail = 'error sending request for url (https://git.gtahub.st/release): client error (Connect): tls handshake eof'
+    for (const step of ['Downloading SHA256SUMS.txt', 'Downloading vodka-continued-win64.zip', 'Checking git.gtahub.st for releases']) {
+      assert.match(backendText(step + ': ' + detail), /连接中断.*线路统一代理/)
+    }
+    assert.equal(backendText('Downloading SHA256SUMS.txt: invalid peer certificate'), 'Downloading SHA256SUMS.txt: invalid peer certificate')
+    assert.equal(backendText(detail), detail)
+  } finally {
+    await setLanguage(original, null)
+  }
+})
+
 test('the RTSS crash notice uses the translated Play card text', async () => {
   const lines = [
     'RivaTuner Statistics Server (RTSS) hooked into DLSS Frame Generation and caused the crash.',

@@ -17,6 +17,7 @@ param(
     [string]$VodkaZhRuntime091,
     [string]$VodkaContinuedZhRuntime111,
     [string]$VodkaContinuedZhRuntime112,
+    [string]$VodkaContinuedZhRuntime113,
     [switch]$UseInstalledDependencies,
     [switch]$ToolsOnly
 )
@@ -142,7 +143,8 @@ $cscArgs = @(
 )
 foreach ($pair in @(@('VodkaZhRuntime090', $VodkaZhRuntime090), @('VodkaZhRuntime091', $VodkaZhRuntime091),
                     @('VodkaContinuedZhRuntime111', $VodkaContinuedZhRuntime111),
-                    @('VodkaContinuedZhRuntime112', $VodkaContinuedZhRuntime112))) {
+                    @('VodkaContinuedZhRuntime112', $VodkaContinuedZhRuntime112),
+                    @('VodkaContinuedZhRuntime113', $VodkaContinuedZhRuntime113))) {
     if (!$pair[1]) { continue }
     $resource = $pair[0]
     if ($resource -eq 'VodkaContinuedZhRuntime111' -and
@@ -152,6 +154,10 @@ foreach ($pair in @(@('VodkaZhRuntime090', $VodkaZhRuntime090), @('VodkaZhRuntim
     if ($resource -eq 'VodkaContinuedZhRuntime112' -and
         (Get-FileHash -LiteralPath $pair[1] -Algorithm SHA256).Hash -ne 'c83be6970e8507013c5f682e8183f55ce5c1de32dff4435a3820999f5e97cc15') {
         throw 'Vodka Continued 1.1.2 中文程序校验失败'
+    }
+    if ($resource -eq 'VodkaContinuedZhRuntime113' -and
+        (Get-FileHash -LiteralPath $pair[1] -Algorithm SHA256).Hash -ne 'f05d1e69a2968919979ad1b8e165a4220e1bda169c9107beaca169b86586a95d') {
+        throw 'Vodka Continued 1.1.3 中文程序校验失败'
     }
     $zhRuntime = Get-Item -LiteralPath $pair[1] -ErrorAction Stop
     $compressed = Join-Path $here ("obj/" + $resource + ".gz")

@@ -66,7 +66,7 @@ export function renderTracks(): string {
           ${button('zh-repair', '修复中文', track.id)}` : ''}
         ${track.id === 'vodka' && track.installed ? button('history', '选择较早版本', track.id) : ''}
         <h2>中文启动器</h2>
-        <button class="btn sm" data-gbt-self-update>v2.35.3 · 检查更新</button>
+        <button class="btn sm" data-gbt-self-update>v2.35.4 · 检查更新</button>
         ${button('about', '关于与网盘二维码')}
       </aside>
     </div>

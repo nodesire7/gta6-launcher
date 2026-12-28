@@ -56,11 +56,12 @@ pub(super) fn response_text(response: reqwest::blocking::Response, limit: u64) -
 
 fn fetch<T: DeserializeOwned>(suffix: &str) -> Result<T> {
     let client = http_client(Duration::from_secs(20))?;
-    let request = client.get(format!("{RELEASE_API}{suffix}")).header("Accept", "application/json");
+    let url = format!("{RELEASE_API}{suffix}");
     let name = RELEASE_HOST;
-    let response = request
-        .send()
-        .with_context(|| format!("Checking {name} for releases"))?;
+    let response = retry_interrupted_get(|| {
+        client.get(&url).header("Accept", "application/json").send()
+    })
+    .with_context(|| format!("Checking {name} for releases"))?;
     ensure!(
         response.status().is_success(),
         "{name} returned HTTP {}",

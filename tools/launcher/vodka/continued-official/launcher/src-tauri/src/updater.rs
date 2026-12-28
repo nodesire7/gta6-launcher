@@ -359,29 +359,36 @@ fn retry_interrupted_get<T, E: std::error::Error + 'static>(
     retry_interrupted_get_with(send, std::thread::sleep)
 }
 
-fn retry_interrupted_get_with<T, E: std::error::Error + 'static>(
-    mut send: impl FnMut() -> Result<T, E>,
-    wait: impl FnOnce(Duration),
-) -> Result<T, E> {
-    use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset};
-    let error = match send() {
-        Ok(response) => return Ok(response),
-        Err(error) => error,
-    };
-    let mut cause: &(dyn std::error::Error + 'static) = &error;
+fn interrupted_connection(mut cause: &(dyn std::error::Error + 'static)) -> bool {
+    use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, UnexpectedEof};
     loop {
-        if let Some(io) = cause.downcast_ref::<std::io::Error>()
-            && matches!(io.kind(), BrokenPipe | ConnectionAborted | ConnectionReset)
-        {
-            // Back off once, then surface any further failure.
-            wait(Duration::from_millis(250));
-            return send();
+        if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+            if matches!(io.kind(), BrokenPipe | ConnectionAborted | ConnectionReset | UnexpectedEof) {
+                return true;
+            }
+            // hyper-rustls may wrap the TLS handshake EOF in io::Error::other.
+            // io::Error::source() skips the inner error itself.
+            if let Some(inner) = io.get_ref() {
+                cause = inner;
+                continue;
+            }
         }
-        let Some(next) = cause.source() else {
-            return Err(error);
-        };
+        let Some(next) = cause.source() else { return false };
         cause = next;
     }
+}
+
+fn retry_interrupted_get_with<T, E: std::error::Error + 'static>(
+    mut send: impl FnMut() -> Result<T, E>,
+    mut wait: impl FnMut(Duration),
+) -> Result<T, E> {
+    for delay in [250, 1000] {
+        match send() {
+            Err(error) if interrupted_connection(&error) => wait(Duration::from_millis(delay)),
+            result => return result,
+        }
+    }
+    send()
 }
 
 fn download_verified_zip(
@@ -894,17 +901,53 @@ mod tests {
         assert!(!allowed_redirect(&[url(RELEASE_API)], &url(RELEASE_PAGE)));
     }
 
+
     #[test]
-    fn retry_only_broken_download_connections_once() {
+    fn checksum_get_recovers_from_tls_handshake_eof() {
+        use std::net::{Shutdown, TcpListener};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("https://{}/SHA256SUMS.txt", listener.local_addr().unwrap());
+        let client = Client::builder().no_proxy().https_only(true)
+            .timeout(Duration::from_secs(5)).build().unwrap();
+        let peer = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            // Read the ClientHello before closing so Windows sends FIN, not a reset.
+            let mut header = [0; 5];
+            socket.read_exact(&mut header).unwrap();
+            assert_eq!(header[0], 22);
+            let size = u16::from_be_bytes([header[3], header[4]]) as usize;
+            socket.read_exact(&mut vec![0; size]).unwrap();
+            socket.shutdown(Shutdown::Write).unwrap();
+        });
+        let mut attempts = 0;
+        let result = retry_interrupted_get_with(
+            || {
+                attempts += 1;
+                if attempts == 1 {
+                    client.get(&url).send().map(|_| ())
+                } else {
+                    Ok(())
+                }
+            },
+            |_| {},
+        );
+        peer.join().unwrap();
+        result.context("Downloading SHA256SUMS.txt").unwrap();
+        assert_eq!(attempts, 2);
+    }
+
+    #[test]
+    fn only_broken_connections_retry_with_bounded_backoff() {
         use std::io::{Error, ErrorKind};
         for (kind, expected) in [
-            (ErrorKind::ConnectionReset, 2),
-            (ErrorKind::ConnectionAborted, 2),
-            (ErrorKind::BrokenPipe, 2),
+            (ErrorKind::ConnectionReset, 3),
+            (ErrorKind::ConnectionAborted, 3),
+            (ErrorKind::BrokenPipe, 3),
             (ErrorKind::TimedOut, 1),
             (ErrorKind::PermissionDenied, 1),
             (ErrorKind::ConnectionRefused, 1),
-            (ErrorKind::UnexpectedEof, 1),
+            (ErrorKind::UnexpectedEof, 3),
             (ErrorKind::InvalidData, 1),
         ] {
             let mut calls = 0;
@@ -918,14 +961,14 @@ mod tests {
             );
             assert_eq!(result.unwrap_err().kind(), kind);
             assert_eq!(calls, expected);
-            assert_eq!(waits, vec![Duration::from_millis(250); expected - 1]);
+            assert_eq!(waits, [Duration::from_millis(250), Duration::from_secs(1)][..expected - 1]);
         }
     }
 
     #[test]
-    fn interrupted_get_returns_the_second_result_without_retrying_again() {
+    fn interrupted_get_stops_at_success_or_non_retryable_error() {
         use std::io::{Error, ErrorKind};
-        for second in [Ok(42), Err(ErrorKind::BrokenPipe)] {
+        for second in [Ok(42), Err(ErrorKind::InvalidData)] {
             let mut attempts = [Err(ErrorKind::ConnectionReset), second].into_iter();
             let result = retry_interrupted_get_with(
                 || attempts.next().unwrap().map_err(Error::from),
@@ -942,6 +985,25 @@ mod tests {
             );
             assert_eq!(response.unwrap(), status);
         }
+    }
+
+    #[test]
+    fn tls_eof_inside_io_other_recovers_on_last_attempt() {
+        use std::io::{Error, ErrorKind};
+        let mut attempts = 0;
+        let result = retry_interrupted_get_with(
+            || {
+                attempts += 1;
+                if attempts < 3 {
+                    Err(Error::other(Error::new(ErrorKind::UnexpectedEof, "tls handshake eof")))
+                } else {
+                    Ok(42)
+                }
+            },
+            |_| {},
+        );
+        assert_eq!(result.unwrap(), 42);
+        assert_eq!(attempts, 3);
     }
 
     #[test]
@@ -962,12 +1024,12 @@ mod tests {
         }
         use std::io::{Error, ErrorKind};
         let nested = |kind| Wrapped(Box::new(Wrapped(Box::new(Error::from(kind)))));
-        for (kind, expected) in [(ErrorKind::ConnectionReset, 2), (ErrorKind::TimedOut, 1)] {
+        for (kind, expected) in [(ErrorKind::ConnectionReset, 3), (ErrorKind::UnexpectedEof, 3), (ErrorKind::TimedOut, 1)] {
             let mut calls = 0;
-            let result = retry_interrupted_get(|| {
+            let result = retry_interrupted_get_with(|| {
                 calls += 1;
                 Err::<(), _>(nested(kind))
-            });
+            }, |_| {});
             assert!(result.is_err());
             assert_eq!(calls, expected, "{kind:?}");
         }

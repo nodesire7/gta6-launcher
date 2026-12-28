@@ -74,6 +74,10 @@ export function backendText(source: string): string {
     return t('Scanning game shader archives (~1–2 min on first pass)…')
   }
   if (getLanguage() === 'en') return source
+  if (/^(?:Downloading (?:SHA256SUMS\.txt|vodka-continued-win64\.zip)|Checking git\.gtahub\.st for releases): .*tls handshake eof$/i.test(source)) {
+    if (getLanguage() === 'zh-CN') return 'Continued 更新时 TLS 连接中断，重试后仍未成功。请检查「线路 → 线路统一代理」或稍后重试。'
+    if (getLanguage() === 'zh-TW') return 'Continued 更新時 TLS 連線中斷，重試後仍未成功。請檢查「线路 → 线路统一代理」或稍後再試。'
+  }
   // These notices combine the same translated cause and steps as the Play card.
   if (/^(?:RivaTuner Statistics Server \(RTSS\) |At one point the game waited 20 seconds or longer for the graphics card\.|The game may have timed out waiting for a frame or shader compilation\.|The game crashed inside the NVIDIA driver\.).*\n/.test(source)) {
     return source.split('\n').map(line => t(line)).join('\n')
