@@ -1,4 +1,4 @@
-The v2.36.0 Windows GUI and launcher backend are adapted from
+The v2.37.0 Windows GUI and launcher backend are adapted from
 [Vodka Continued 1.1.4 by ClemEsBot1 and contributors](https://git.gtahub.st/ClemEsBot1/vodka-continued/src/commit/0209b943fd2b52faa66b208bb5c160a4d9d41fc4/launcher),
 built on VODKA by skuza and contributors, GPL-3.0-or-later.
 The import started at 1.0.2. Updates through 1.1.4 include the launcher, shared

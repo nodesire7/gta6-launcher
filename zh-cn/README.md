@@ -62,7 +62,7 @@ F10 → 语言 → 简体中文                    # 游戏内，立即生效
 
 <a id="routes"></a>
 
-### 八个线路入口与更新来源
+### 八条常规线路与四条独立线路
 
 NVIDIA 显卡首选 Vodka Continued，次选 More Better。AMD 显卡首选 VIctory Bogdy。手动切换后，启动器会记住你的选择。
 
@@ -72,12 +72,14 @@ NVIDIA 显卡首选 Vodka Continued，次选 More Better。AMD 显卡首选 VIct
 | Larp | [LarpCity](https://git.larpcity.xyz/larpcity/larp/releases) | `Larp` | 自动选择 Windows NVIDIA 包 |
 | Larp AMD | [GTA HUB 只读归档](https://git.gtahub.st/github/iceboerg00--larp-amd/releases/tag/amd-4.7.4) | `Larp-AMD` | iceboerg00 的 4.7.4 归档，保留本地更高版本 |
 | VODKA RDNA | [VGLALALA](https://git.gtahub.st/VGLALALA/vodka-rdna/releases) | `VODKA-RDNA` | AMD，优先稳定版 |
-| VIctory Bogdy | [VIctory](https://git.victorybogdy.com/victory-bogdy/victory-bogdy/releases) | `Larp-Victory` | AMD，按上游脚本启动 |
+| VIctory Bogdy | [VIctory](https://victorybogdy.xyz/git/victory-bogdy/victory-bogdy/releases) | `Larp-Victory` | AMD，按上游脚本启动 |
 | 低显存 | [Delusion 2](https://github.com/DelusionalWizard/Delusion/releases/tag/v2.0.0-rc.1) | `Delusion` | 解压后需手动运行 `Setup.cmd` 编译引擎。独立管理存档和设置，保留旧版 `Larp-Delusion` |
 | More Better | [larp-more-better](https://git.gtahub.st/larp-more-better/larp-more-better/releases) | `Larp-MoreBetter` | 自动合并并校验分卷。保留 0.7 中文版，手动安装 0.8.1 原版时使用独立目录 |
 | VODKA | [skuza](https://git.vodka.build/skuza/vodka/releases) · [备用站](https://git.gtahub.st/skuza/vodka/releases) | `VODKA` | RTX，v0.9.0 / v0.9.1 内置[独立中文运行时](../tools/launcher/vodka-zh/README.md) |
 
-[WorldSmith 修改器](https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI/releases)可从「扩展」页管理。
+在「线路 → 独立线路」可安装 EngineHook、Darner、Tequila 和 Suspect Native。[版本、安装目录和数据管理说明](../README.md#独立线路)
+
+[WorldSmith 修改器](https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI/releases)可从「修改器」页管理。
 
 <details>
 <summary>旧版启动器界面与操作记录</summary>

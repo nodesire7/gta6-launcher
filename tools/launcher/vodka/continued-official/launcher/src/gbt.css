@@ -118,3 +118,48 @@
   .gbt-row > :first-child { flex-basis: 100%; }
   .gbt-row .gbt-control { width: 100%; }
 }
+
+/* Native engines retain their own launchers, storage and mod loaders. */
+.gbt-groups {
+  display: inline-flex;
+  gap: 4px;
+  background: var(--surface);
+  border-radius: 24px;
+  padding: 4px;
+  margin: 4px 0 16px;
+}
+.gbt-groups .btn { background: transparent; }
+.gbt-groups .btn[aria-pressed=true], .gbt-editions .btn[aria-pressed=true] {
+  background: var(--fg);
+  color: var(--bg);
+}
+.gbt-native-layout { display: grid; grid-template-columns: minmax(188px, 25%) minmax(0, 1fr); gap: 24px; align-items: start; }
+.gbt-native-list { display: grid; gap: 6px; }
+.gbt-native-entry {
+  display: grid;
+  gap: 3px;
+  padding: 13px 16px;
+  text-align: start;
+  cursor: pointer;
+  color: var(--fg);
+  background: transparent;
+  border-radius: 16px;
+  border: 1px solid transparent;
+}
+.gbt-native-entry:is(:hover, [aria-pressed=true]) { background: var(--surface); }
+.gbt-native-entry[aria-pressed=true] { border-color: var(--accent); }
+.gbt-native-entry strong { font: 700 17px/1.35 var(--font-sans); }
+.gbt-native-entry span, .gbt-native-heading span, .gbt-native-info dt { color: var(--fg-muted); font: 500 14px/1.5 var(--font-sans); }
+.gbt-native-panel { min-width: 0; padding: 6px 0 24px; font: 500 15px/1.55 var(--font-sans); }
+.gbt-native-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 9px; }
+.gbt-native-heading .gbt-inline { margin-inline-start: auto; }
+.gbt-native-heading h2 { font: 700 24px/1.25 var(--font-sans); }
+.gbt-editions { margin-bottom: 12px; }
+.gbt-native-info { margin: 12px 0 18px; }
+.gbt-native-info div { display: grid; grid-template-columns: 80px 1fr; gap: 10px; padding: 9px 0; border-top: 1px solid var(--border); }
+.gbt-native-info dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
+@container (max-width: 680px) {
+  .gbt-native-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .gbt-native-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gbt-native-entry { padding: 10px; }
+}

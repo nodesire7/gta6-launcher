@@ -124,7 +124,7 @@ namespace LarpZhLauncher
 
         public static string WebBase(string repo)
         {
-            return IsHosted(repo) ? "https://" + repo + "/" : "https://github.com/" + repo + "/";
+            return (repo == VictoryRuntime.Repo || IsHosted(repo)) ? "https://" + repo + "/" : "https://github.com/" + repo + "/";
         }
 
         static List<UpstreamRelease> FetchHosted(string repo, int timeoutMs)
@@ -263,7 +263,6 @@ namespace LarpZhLauncher
 
         static Updater()
         {
-            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
             try { ServicePointManager.DefaultConnectionLimit = 16; } catch { }
         }
 

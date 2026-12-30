@@ -441,3 +441,44 @@ test('changing proxies retries a failed translation immediately without overlapp
   assert.equal(host.textContent, '中文已就绪')
   assert.equal(timers.size, 0)
 })
+
+test('standalone route controls preserve the active renderer and only pass a catalog key', async () => {
+  const calls = []
+  const data = {
+    tracks: [track('vodka-continued')], track: 'vodka-continued',
+    nativeRoutes: [{
+      id: 'enginehook', name: 'EngineHook', variants: [
+        { id: 'nvidia', label: 'NVIDIA', latest: '3.3', root: 'enginehook/nvidia', canInstall: true },
+        { id: 'zh', label: '中文包', latest: 'v3.3.1-zh', root: '<not HTML>', canInstall: true, space: '190 GB' },
+      ],
+    }, { id: 'tequila', name: 'Tequila', installed: true, canOpen: true, latest: 'v1.0.0' }],
+  }
+  const state = { boot: { tracks: data } }
+  let yes = false
+  const tab = module('gbt-native', {
+    './state': { state }, './ui': ui,
+    './views': { views: { renderPane() {} } }, './feedback': { setNotice() {} },
+    './confirm': { confirmAction: async () => yes },
+    './gbt-bridge': {
+      button: module('gbt-bridge', { './ui': ui }).button,
+      workspace: (...args) => { calls.push(args); return '' }, bridge: () => data,
+    },
+  })
+  assert.equal(tab.nativePage(data), '')
+  tab.switchGroup('routes-native', '', data)
+  tab.switchGroup('routes-edition', 'zh', data)
+  assert.match(tab.nativePage(data), /v3\.3\.1-zh/)
+  assert.match(tab.nativePage(data), /190 GB/)
+  assert.doesNotMatch(tab.nativePage(data), /<not HTML>/)
+  await tab.nativeOperation('native-install', data)
+  assert.deepEqual(calls, [])
+  yes = true
+  await tab.nativeOperation('native-install', data)
+  assert.deepEqual(calls, [['enginehook', 'native-install', 'zh']])
+  tab.switchGroup('routes-project', 'tequila', data)
+  await tab.nativeOperation('native-check', data)
+  assert.deepEqual(calls[1], ['tequila', 'native-check', ''])
+  assert.equal(data.track, 'vodka-continued')
+  tab.switchGroup('routes-shared', '', data)
+  assert.equal(tab.nativePage(data), '')
+})

@@ -9,7 +9,30 @@ export interface LauncherTrack {
   secondaryRecommended: boolean
 }
 
+export interface NativeVariant {
+  id: string
+  label?: string
+  root?: string
+  source?: string
+  version?: string
+  latest?: string
+  description?: string
+  mods?: string
+  space?: string
+  data?: string
+  installed: boolean
+  canInstall?: boolean
+  canOpen?: boolean
+  canFolder?: boolean
+  canOpenData?: boolean
+}
+export interface NativeRoute extends NativeVariant {
+  name: string
+  variants?: NativeVariant[]
+}
+
 export interface TrackState {
+  nativeRoutes?: NativeRoute[]
   track: string
   gpuVendor: string
   tracks: LauncherTrack[]

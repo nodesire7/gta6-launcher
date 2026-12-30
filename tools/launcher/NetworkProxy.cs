@@ -15,6 +15,16 @@ namespace LarpZhLauncher
     // affects the next operation; an ongoing download keeps its original transport.
     internal sealed class NetworkProxy
     {
+        // The .NET Framework helper can start a route before Updater is
+        // initialized. Some legacy runtimes default to SSL3/TLS 1.0. Keep
+        // Windows system defaults (zero) and existing modern policies intact.
+        static NetworkProxy()
+        {
+            var current = ServicePointManager.SecurityProtocol;
+            if (current != 0 && (current & (SecurityProtocolType.Tls12 | (SecurityProtocolType)12288)) == 0)
+                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+        }
+
         sealed class Input
         {
             public string mode { get; set; }
@@ -274,7 +284,6 @@ namespace LarpZhLauncher
         {
             try
             {
-                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
                 var timer = Stopwatch.StartNew();
                 var req = Request("https://github.com/nodesire7/gta6-launcher/releases/latest");
                 req.Method = "HEAD";

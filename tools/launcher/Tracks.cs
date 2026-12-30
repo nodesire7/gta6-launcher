@@ -253,8 +253,8 @@ namespace LarpZhLauncher
             },
             new TrackInfo
             {
-                Id = "victory", Project = "VIctory Bogdy", Name = "VIctory Bogdy（AMD）", Repo = "git.victorybogdy.com/victory-bogdy/victory-bogdy",
-                Folder = "Larp-Victory", Targets = GpuVendor.Amd, Blurb = "git.victorybogdy.com/victory-bogdy/victory-bogdy"
+                Id = "victory", Project = "VIctory Bogdy", Name = "VIctory Bogdy（AMD）", Repo = VictoryRuntime.Repo,
+                Folder = "Larp-Victory", Targets = GpuVendor.Amd, Blurb = VictoryRuntime.Repo
             },
             new TrackInfo
             {

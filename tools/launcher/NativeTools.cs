@@ -33,6 +33,8 @@ namespace LarpZhLauncher
         }
         object NativeTool(string json) {
             var q = new JavaScriptSerializer().Deserialize<ToolRequest>(json);
+            if (q.op != null && q.op.StartsWith("native-", StringComparison.Ordinal))
+                return NativeRoutes.Run(InstallBase(), _gameDir, q.track, q.op, q.value, NativeDownloadProgress);
             var track = Tracks.All.Single(t => t.Id == q.track && t.Id != "trainer");
             string root = TrackRoot(track);
             _trackId = track.Id;
@@ -104,7 +106,7 @@ namespace LarpZhLauncher
                                 if (manual) throw new IOException("无法获取 VIctory 最新版本");
                                 return "";
                             }
-                            if (isInstalled && HasTag(track, engine.Tag)) return "";
+                            if (isInstalled && !VictoryRuntime.IsNewer(engine.Tag, currentVersion)) return "";
                             if (!manual && SeenTag(track.Repo) == engine.Tag) return "";
                             return new { tag = engine.Tag, stamp = engine.Tag, title = engine.Name, notes = engine.Notes, installed = isInstalled, currentVersion };
                         }

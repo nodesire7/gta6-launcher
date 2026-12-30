@@ -4,6 +4,7 @@ import { confirmAction } from './confirm'
 import { icons } from './controls'
 import { bridge, button, choose, workspace } from './gbt-bridge'
 import { activeTrack, displayVersion, trackOrder, type LauncherTrack, type TrackState } from './gbt-model'
+import { groups, nativePage } from './gbt-native'
 import { state } from './state'
 import { esc } from './ui'
 
@@ -43,6 +44,8 @@ function row(track: LauncherTrack, data: TrackState): string {
 
 export function renderTracks(): string {
   const data = state.boot.tracks!
+  const standalone = data.nativeRoutes?.length ? nativePage(data) : ''
+  if (standalone) return standalone
   const track = activeTrack(data)!
   const zh = track.installed && ['vodka', 'vodka-continued'].includes(track.id)
   const save = state.config.paths.dataDir || data.save
@@ -53,6 +56,7 @@ export function renderTracks(): string {
         <p>已安装 ${data.tracks.filter(item => item.installed).length} / ${data.tracks.length} 条线路。切换时会保留各自的设置。</p></div>
       <div class="gbt-inline">${button('refresh', '重新扫描')}${button('network', '线路统一代理', '', true)}</div>
     </div>
+    ${data.nativeRoutes?.length ? groups(data) : ''}
     <div class="page-cols">
       <div class="page-main">${trackOrder(data).map(item => row(item, data)).join('')}</div>
       <aside class="side-card gbt-sidebar">
@@ -66,7 +70,7 @@ export function renderTracks(): string {
           ${button('zh-repair', '修复中文', track.id)}` : ''}
         ${track.id === 'vodka' && track.installed ? button('history', '选择较早版本', track.id) : ''}
         <h2>中文启动器</h2>
-        <button class="btn sm" data-gbt-self-update>v2.36.0 · 检查更新</button>
+        <button class="btn sm" data-gbt-self-update>v2.37.0 · 检查更新</button>
         ${button('about', '关于与网盘二维码')}
       </aside>
     </div>
@@ -196,7 +200,10 @@ export async function installTrack(track: LauncherTrack): Promise<string | undef
     return
   }
   const verb = track.installed ? '更新' : '安装'
-  const details = [offer.title, offer.notes].filter(Boolean).join('\n\n').slice(0, 5500)
+  const migration = track.id === 'victory' && /^v?3\.4\./i.test(offer.tag)
+    ? '适用于 AMD RX 6000 及更新显卡。首次运行可能需要约 12 GB 可用空间和 25 分钟准备时间。新版使用独立存档与缓存，请检查迁移结果和键位。'
+    : ''
+  const details = [migration, offer.title, offer.notes].filter(Boolean).join('\n\n').slice(0, 5500)
   if (!await confirmAction(`${verb} ${track.name}`,
     `<p>${esc(displayVersion(track))} → ${esc(offer.tag)}</p><p class="gbt-detail">${esc(details)}</p>`, verb)) return
   // Always take the language-preserving route. Do not silently switch to the upstream English binary.

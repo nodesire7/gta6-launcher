@@ -1,6 +1,6 @@
 # GTA6 中文启动器（独立仓库）
 
-本分支为 **GTA6 中文启动器 v2.36.0**。启动器使用 Vodka Continued 1.1.4 的官方界面与后端，保留多线路管理、独立汉化和 GBTGame 工具。各线路的发行包从自己的上游下载。
+本分支为 **GTA6 中文启动器 v2.37.0**。启动器使用 Vodka Continued 1.1.4 的官方界面与后端，保留多线路管理、独立汉化和 GBTGame 工具。各线路的发行包从自己的上游下载。
 
 [查看本次审查与验收记录](tools/launcher/vodka/GUI-REVIEW.md)
 
@@ -17,6 +17,27 @@
 | AMD | VIctory Bogdy | — |
 
 已手动选择的线路保持置顶。首次使用时，启动器按推荐顺序选择已安装的线路。推荐线路都未安装时，继续使用已检测到的其他线路。没有可用线路时，默认显示首选线路，安装由你确认。
+
+## 独立线路
+
+打开「线路 → 独立线路」，选定项目及版本后点击「独立安装」。安装完成后在同一页启动。底栏「开始游戏」继续使用当前常规线路。四条独立线路不参与常规线路的显卡推荐，也不自动导入其他引擎的存档、按键文件或模组。独立程序本身仍可能按各自规则迁移旧数据。
+
+| 项目与核验版本 | 安装目录 | 首次使用 |
+| --- | --- | --- |
+| [EngineHook 3.3](https://git.gtahub.st/SavageCore/EngineHook/releases/tag/3.3) 和 [3.3.1-zh](https://git.gtahub.st/Canglangzi/EngineHook_V2/releases/tag/v3.3.1-zh) | `EngineHook` 下的 `nvidia`、`amd`、`standard` 和 `zh` | 先确认磁盘空间，再打开 EngineHook 手动准备。选择不同版本时请分别确认缓存位置。 |
+| [Darner v2026.12.30.01](https://git.gtahub.st/TrustNo1/Darner/releases/tag/v2026.12.30.01) | `Darner` | 选择游戏目录后启动，在独立控制台确认运行库。 |
+| [Tequila v1.0.0](https://github.com/recompdev/tequila/releases/tag/v1.0.0) | `Tequila` | 在 Runtimes 安装运行库，在 Play 打开 Native PC renderer。默认使用 Classic。 |
+| [Suspect Native v3.2.0](https://github.com/DKSus17/Suspect/releases/tag/v3.2.0) | `Suspect-Native` | 官方启动器与 Native 引擎包一同下载。在 Library → Versions 选择 SUSPECT NATIVE 安装，保留同目录引擎包。 |
+
+EngineHook 为各变体分别管理 `data/cache`、`data/saves` 和 `data/mods`。首次完整转换约需 **190 GB**，可能超过 45 分钟。已有进度可在原变体继续。移动过缓存的用户请在 EngineHook 内核对实际位置。3.3 支持 VISE、ASI、DLL，请核对插件版本。NVIDIA 版为实验版。中文核心包需另行准备可选的画质和帧生成组件。仅有源码的版本不会作为可安装更新推荐。
+
+「检查新版」会核对上游正式包。安装和打开使用已收录的文件及 SHA-256 校验值。上游自行更新后如果摘要发生变化，可点击「安装目录」检查文件。启动器会保留已有目录，等待对应版本适配。Tequila 和 Suspect 支持从同一版本的 GTA HUB 镜像补取文件。
+
+## VIctory Bogdy
+
+[官方发行页](https://victorybogdy.xyz/git/victory-bogdy/victory-bogdy/releases/tag/v3.4.1)提供引擎及分卷，[Radicle 源码说明](https://radicle.network/nodes/oak.radicle.garden/rad%3AzAcnoYcDAjaT2pVwiEwrtdHZ2DRk)列出校验值。当前已适配 AMD 引擎 3.4.1 及上游启动器 2.11.0 对应的安装要求。首次运行可能需要约 12 GB 和 25 分钟准备，升级时保留旧目录为同级 `Larp-Victory.previous-…`。新版使用自己的存档和缓存，请先检查迁移结果和键位，再处理旧目录或安装模组。
+
+分卷下载会复用已验证的文件。网络缓慢时可将四个官方原名分卷 `.zip.001` 至 `.zip.004` 放入 `%LOCALAPPDATA%\GBTGame\Launcher\runtime-cache\victory`，再从线路页安装或更新。仍需联网读取目录和校验清单。切勿自行解压覆盖现有运行环境。
 
 ## 线路统一代理
 
@@ -45,7 +66,7 @@
 
 [Vodka Continued 的独立中文包](tools/launcher/vodka-continued-zh/README.md)按官方程序 SHA-256 和构建号配对。自定义译文可放在 %LOCALAPPDATA%\GBTGame\Launcher\vodka-continued-zh\zh-CN.user.tsv。
 
-v2.36.0 内置 Continued 1.1.1、1.1.2、1.1.3 和 1.1.4 的 Legacy 中文程序。1.1.4 在「开始游戏」选择 Native 时使用独立目录中的匹配组件，复用相同中文词库。原版 Native 目录保留，单独的 Native 快捷入口仍使用原版。组件不匹配时自动回退，未收录的词条保留原文。后续 Native 版本需要另行适配。
+v2.37.0 内置 Continued 1.1.1、1.1.2、1.1.3 和 1.1.4 的 Legacy 中文程序。1.1.4 在「开始游戏」选择 Native 时使用独立目录中的匹配组件，复用相同中文词库。原版 Native 目录保留，单独的 Native 快捷入口仍使用原版。组件不匹配时自动回退，未收录的词条保留原文。后续 Native 版本需要另行适配。
 
 检查版本、获取 SHA-256 校验文件或请求更新包时，若连接在收到响应前意外中断，启动器会按原代理设置最多重试两次。启动时只使用通过校验的本地文件。后续上游版本缺少对应中文包时，启动器在后台修复，在线路页显示进度。此时可先使用官方原版，中文包就绪后下次启动自动加载。同一版本的同一份官方程序不会并行重复下载中文包。
 
@@ -56,7 +77,7 @@ v2.36.0 内置 Continued 1.1.1、1.1.2、1.1.3 和 1.1.4 的 Legacy 中文程序
 ## 功能概览
 
 - 采用 Vodka Continued 官方整页滚动界面，支持命名配置、显存估算和 VIrage 性能测试。
-- 支持[八个线路入口](zh-cn/README.md#routes)。在「线路」页选择线路后，可直接打开对应的上游发行页。
+- 支持[八条常规线路](zh-cn/README.md#routes)和[四条独立线路](#独立线路)。在「线路」页选择线路后，可直接打开对应的上游发行页。
 - 图形与引擎设置（含 VODKA、More Better 各自的设置表），**每条线路的设置独立保存**，切换线路时设置页随之切换。
 - 运行库下载与 SHA-256 校验（DLSS / Frame Generation / DLSS 5 神经渲染 / Reflex 2 Frame Warp 等）。
 - 「修改器 → 游戏修改器」列出 Menyoo DX12、WorldSmith、Kerosene 和 GTA6Master-Vodka。各项会显示当前线路的支持情况。联机组件和数据修复放在「配套工具」，VISE、ViceHook 等放在「脚本加载器与其他扩展」。旧版 Steam 大厅和 GBT 联机页暂未迁移。

@@ -8,6 +8,7 @@ import { flushPendingWrites } from './flush'
 import { bridge, workspace } from './gbt-bridge'
 import { extensionsPage, manageExtension, refreshExtensions } from './gbt-extensions'
 import { activeTrack, displayVersion, type TrackState } from './gbt-model'
+import { nativeOperation, switchGroup } from './gbt-native'
 import { openNetwork } from './gbt-network'
 import { resetUpdateCheck, setupSelfUpdate } from './gbt-self-update'
 import { trackSettingsPage } from './gbt-settings'
@@ -85,7 +86,7 @@ function showAbout(): void {
   dialog.className = 'save-confirm gbt-dialog'
   dialog.id = 'gbt-about'
   dialog.setAttribute('aria-label', '关于中文启动器')
-  dialog.innerHTML = `<h2>GTA6 中文启动器 v2.36.0</h2>
+  dialog.innerHTML = `<h2>GTA6 中文启动器 v2.37.0</h2>
     <p>汉化与整合 · A-FEI-</p>
     <img src="${qr}" alt="GBTGame 资源网盘二维码">
     <button class="btn sm" data-link="gbtgame">pan.gbtgame.me ${icons.external}</button>
@@ -195,6 +196,10 @@ async function run(button: HTMLButtonElement): Promise<void> {
     }
     return
   }
+  if (action.startsWith('routes-')) {
+    switchGroup(action, button.dataset.key ?? '', data)
+    return
+  }
   if (action === 'zh-repair') {
     void prepareTranslation(track, true)
     return
@@ -211,6 +216,10 @@ async function run(button: HTMLButtonElement): Promise<void> {
     if (state.pendingPaths?.size && !(await Promise.all(state.pendingPaths)).every(Boolean)) return
     await flushPendingWrites()
     if (isBusyProcess() || state.updateInstalling) return
+    if (action.startsWith('native-')) {
+      await nativeOperation(action, data)
+      return
+    }
     switch (action) {
       case 'refresh': reload(); break
       case 'source': await workspace(track.id, 'track-source'); break
