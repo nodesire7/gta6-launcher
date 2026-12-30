@@ -1,6 +1,6 @@
-"""Live, opt-in Windows regression for Continued 1.1.2 -> 1.1.3 on a private desktop.
+"""Live, opt-in Windows regression for Continued 1.1.3 -> 1.1.4 on a private desktop.
 
-python -B tests/gbt_continued_update.py <1.1.2-win64.zip> [launcher.exe] [--proxy-port PORT]
+python -B tests/gbt_continued_update.py <1.1.3-win64.zip> [launcher.exe] [--proxy-port PORT]
 Pass the port of a local HTTP proxy to interrupt the first checksum handshake.
 The relay only handles HTTPS CONNECT. Neither TLS nor the checksum is bypassed.
 """
@@ -65,10 +65,14 @@ class InterruptHandshake(BaseRequestHandler):
             remote = upstream.sock
             while ready := select.select([client, remote], [], [], 30)[0]:
                 for source in ready:
-                    data = source.recv(65536)
-                    if not data:
+                    try:
+                        data = source.recv(65536)
+                        if not data:
+                            return
+                        (remote if source == client else client).sendall(data)
+                    except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+                        # Restarting the shell tears down pooled CONNECT sockets.
                         return
-                    (remote if source == client else client).sendall(data)
 
 
 def debugger_url(url):
@@ -96,20 +100,20 @@ def check_restart(pw, url, previous, root, exe, original):
     expect(page.locator('#tab-Tracks')).to_be_visible(timeout=45000)
     boot = invoke(page, 'bootstrap', {})
     assert Path(boot['configPath']).resolve().is_relative_to(root / 'profile')
-    assert boot['tracks']['track'] == 'vodka-continued' and boot['appVersion'] == '1.1.3'
+    assert boot['tracks']['track'] == 'vodka-continued' and boot['appVersion'] == '1.1.4'
     assert boot['config']['language'] == 'zh-CN' and not boot['config']['launch']['autoRuntimes']
     assert digest(exe) == original
     core = root / 'VODKA-CONTINUED'
-    assert digest(core / 'vodka-continued.exe') == 'ac3d36b67a41988170afa00452b36c09badc64d01a2bb0816cd497492b492c01'
-    assert digest(core / 'vodka-continued-launcher.exe') == 'cbc2767a832faaec8c48210cb96dc839481edccba5d8e3e77ed2e3baac88af03'
+    assert digest(core / 'vodka-continued.exe') == '59fa0bfb3f60358a9092093cff8f998de7a8219fa8295036833a3883dd54cbbd'
+    assert digest(core / 'vodka-continued-launcher.exe') == 'cf2be710f0bd36c6b4c6b97c86d521901f72528f05a5136a32f3cb90543b7c1a'
     page.locator('#tab-Tracks').click()
     localized = core / 'vodka-continued-zh.exe'
     for _ in range(180):
-        if localized.exists() and localized.stat().st_size == 41248256:
+        if localized.exists() and localized.stat().st_size == 44429312:
             break
         page.wait_for_timeout(500)
-    assert digest(localized) == 'f05d1e69a2968919979ad1b8e165a4220e1bda169c9107beaca169b86586a95d'
-    print('PASS Continued 1.1.3, original shell, settings and matching Chinese runtime', flush=True)
+    assert digest(localized) == 'be07d032fd18d9a69a130381ab2a029315e4d9442054a6667dd7d9194dbd71a6'
+    print('PASS Continued 1.1.4, original shell, settings and matching Chinese runtime', flush=True)
 
 
 def run(pw, root, binary, proxy):
@@ -128,7 +132,7 @@ def run(pw, root, binary, proxy):
     exe = Path(shutil.copyfile(binary, root / 'test-shell.exe'))
     original = digest(exe)
     with isolated_page(pw, root, exe, track='vodka-continued', ready='#tab-Tracks') as (page, _):
-        assert invoke(page, 'bootstrap', {})['appVersion'] == '1.1.2'
+        assert invoke(page, 'bootstrap', {})['appVersion'] == '1.1.3'
         process, = [p for p in psutil.process_iter(['exe']) if p.info['exe'] and Path(p.info['exe']) == exe]
         port = re.search(r'--remote-debugging-port=(\d+)', process.environ()['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'])[1]
         url = f'http://127.0.0.1:{port}'
@@ -140,7 +144,7 @@ def run(pw, root, binary, proxy):
         review = page.locator('#menu-update')
         for attempt in range(2):
             try:
-                expect(review).to_contain_text('1.1.3', timeout=27000)
+                expect(review).to_contain_text('1.1.4', timeout=27000)
                 break
             except AssertionError:
                 print('Initial version lookup', page.locator('#update-result').text_content(), flush=True)
@@ -158,8 +162,12 @@ def run(pw, root, binary, proxy):
             if not process.is_running():
                 break
             try:
-                if not page.is_closed() and page.locator('#notice.error:visible').count():
-                    raise AssertionError(page.locator('#notice').inner_text())
+                # System checks may post a transient notice during a download.
+                # An actual failed update unlocks the UI and hides its progress.
+                if not page.is_closed() and page.locator('#update-progress').is_hidden():
+                    errors = page.locator('#notice.error:visible').all_inner_texts()
+                    if errors:
+                        raise AssertionError(errors[0])
             except Error:
                 if not page.is_closed():
                     raise
@@ -167,7 +175,7 @@ def run(pw, root, binary, proxy):
         assert not process.is_running(), 'Update failed to restart the launcher'
         if proxy.upstream:
             assert proxy.interrupted.is_set() and proxy.connections >= 3, proxy.connections
-        print('Received and installed 1.1.3, waiting for the replacement window', flush=True)
+        print('Received and installed 1.1.4, waiting for the replacement window', flush=True)
         check_restart(pw, url, previous, root, exe, original)
         assert all(marker.read_bytes() == b'keep' for marker in markers)
         print('PASS mod and cache markers retained')
@@ -179,8 +187,8 @@ def main():
     parser.add_argument('launcher', type=Path, nargs='?', default=UI.parents[2] / 'bin/GTA6中文启动器.exe')
     parser.add_argument('--proxy-port', type=int)
     args = parser.parse_args()
-    if digest(args.archive) != '08af47d1971f2408592dcb91b93c2eef5326f344479b908a4c0bbff213cd7cb9':
-        parser.error('Expected the official Continued 1.1.2 Windows ZIP')
+    if digest(args.archive) != '1354c980b8685088cabe33ceeed6ee4e179333a92aef202f55e2f0b01c5bc964':
+        parser.error('Expected the official Continued 1.1.3 Windows ZIP')
     with tempfile.TemporaryDirectory(prefix='gbt-live-update-', ignore_cleanup_errors=True) as temp, \
             ThreadingTCPServer(('127.0.0.1', 0), InterruptHandshake) as proxy, sync_playwright() as pw:
         root = Path(temp).resolve()

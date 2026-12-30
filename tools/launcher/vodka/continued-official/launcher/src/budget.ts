@@ -1,3 +1,4 @@
+// VODKA Continued, 2026-12-29. Match Native texture cache estimates and observations.
 import { allowsNative, defaultUpscalerMode, outputSize } from './controls'
 import type { Config, Hardware, LaunchOptions, Values } from './types'
 import m from './vram-model.json' with { type: 'json' }
@@ -38,11 +39,32 @@ export interface ConfigFit {
   observed?: VramObserved
 }
 
+// Schema 1 reserves zero for Auto. Disabled retention must not match an Auto observation.
+function textureLimit(hw: Hardware | undefined, launch: LaunchOptions) {
+  if (launch.renderer === 'native') {
+    const raw = launch.customEnv?.split(';').find(entry => /^\s*LARP_KEPT_TEXTURES_MB\s*=/i.test(entry))
+    if (!raw && hw?.nativeKeptTexturesMb != null) return hw.nativeKeptTexturesMb || null
+    if (raw) {
+      const value = raw.slice(raw.indexOf('=') + 1).trim()
+      if (/^\+?\d+$/.test(value)) {
+        const mb = BigInt(value)
+        if (mb === 0n) return null
+        if (mb <= 2n ** 64n - 1n) return Math.min(Number(mb), 2 ** 44 - 1)
+      }
+    }
+  }
+  return launch.keptMipsMb ?? 0
+}
+
 function signatureFields(hw: Hardware | undefined, launch: LaunchOptions, v: Values) {
+  const native = launch.renderer === 'native'
+  const saved = Number(v.vram_limit)
+  const cardBudget = native && Number.isInteger(saved) && saved >= 512 && saved <= 131072
+    ? Math.min(saved, launch.cardBudget || saved) : launch.cardBudget ?? 0
   return {
     console: launch.console, resolution: outputSize(launch.console, launch.resolution, hw, launch.ultrawide),
     dlssPreset: launch.dlssPreset, rrPreset: launch.rrPreset, dlssInt8: launch.dlssInt8,
-    streamBudget: launch.streamBudget ?? 0, cardBudget: launch.cardBudget ?? 0, keptMipsMb: launch.keptMipsMb ?? 0,
+    streamBudget: launch.streamBudget ?? 0, cardBudget, keptMipsMb: textureLimit(hw, launch),
     upscaler: v.upscaler ?? 'default', upscalerMode: v.upscaler_mode ?? 'default', scalingMode: v.scaling_mode ?? 'default',
     rayReconstruction: v.ray_reconstruction ?? 'default', frameGeneration: v.frame_generation ?? 'default',
     frameGenerator: v.frame_generator ?? 'default', textureDetail: v.texture_detail ?? 'default',
@@ -56,7 +78,7 @@ function signatureFields(hw: Hardware | undefined, launch: LaunchOptions, v: Val
 }
 
 export type VramObserved = ReturnType<typeof signatureFields> & {
-  schema: number; gpu: string; driverVersion: string; windows: number
+  schema: number; native?: boolean; gpu: string; driverVersion: string; windows: number
   peakUsedMb: number; medianUsedMb: number; medianBudgetMb: number
   maxPressureLevel: number; overTargetSamples: number; totalSamples: number
 }
@@ -66,7 +88,7 @@ export function fitHardware(hw: Hardware | undefined) {
 }
 
 export function fitSignature(hw: Hardware | undefined, config: Config, values: Values): string {
-  return JSON.stringify([...fitHardware(hw),
+  return JSON.stringify([...fitHardware(hw), config.launch.renderer === 'native',
     signatureFields(hw, config.launch, { ...values, ...config.linux?.pins })])
 }
 
@@ -90,9 +112,9 @@ function measure(hw: Hardware | undefined, launch: LaunchOptions, values: Values
   const total = Math.round((hw?.vramBytes ?? 0) / 2 ** 20)
   const reserve = clamp(Math.floor(total * m.reserve_percent / 100), m.reserve_min, m.reserve_max)
   let budget = observedBudget > 0 ? observedBudget : Math.max(0, total - reserve)
-  if (launch.cardBudget && launch.cardBudget > 0) budget = Math.min(launch.cardBudget, budget)
-  const tier = budget < m.split ? 0 : 1
   const s = signatureFields(hw, launch, values)
+  if (s.cardBudget > 0) budget = Math.min(s.cardBudget, budget)
+  const tier = budget < m.split ? 0 : 1
   const x = s.console === 'series-x'
   const nvidia = hw?.vendorId === 0x10de || ['turing', 'ampere', 'ada', 'blackwell'].includes(arch)
   const amd = hw?.vendorId === 0x1002 || arch.startsWith('rdna')
@@ -121,9 +143,12 @@ function measure(hw: Hardware | undefined, launch: LaunchOptions, values: Values
     const auto = autoStreamMiB(hw?.vramBytes ?? 0, budget, linux && nvidia, x)
     base += clamp(round((s.streamBudget - auto) * m.stream_percent / 100), m.stream_min, m.stream_max)
   }
-  if (s.keptMipsMb > 0) {
-    const auto = clamp(Math.floor(budget / m.kept_divisor), m.kept_min, m.kept_max)
-    base += round((s.keptMipsMb - auto) * m.kept_percent / 100)
+  if (s.keptMipsMb !== 0) {
+    // Match Native files::trim without changing the requested size used for history.
+    const native = launch.renderer === 'native'
+    const room = native ? (budget > 0 ? Math.max(0, budget - 1024) : 1024) : Infinity
+    const auto = native ? Math.min(128, room) : clamp(Math.floor(budget / m.kept_divisor), m.kept_min, m.kept_max)
+    base += round((Math.min(s.keptMipsMb ?? 0, room) - auto) * m.kept_percent / 100)
   }
 
   const segments: Segment[] = []
@@ -194,6 +219,7 @@ export function ranShort(o: VramObserved): boolean {
 function observedCorrection(hw: Hardware | undefined, o: VramObserved | undefined, linux: boolean) {
   if (!o?.medianUsedMb) return 0
   const launch = {
+    renderer: o.native ? 'native' : 'normal',
     console: o.console, resolution: o.resolution, dlssPreset: o.dlssPreset, dlssInt8: o.dlssInt8,
     streamBudget: o.streamBudget, cardBudget: o.cardBudget, keptMipsMb: o.keptMipsMb,
   } as LaunchOptions
@@ -204,13 +230,16 @@ function observedCorrection(hw: Hardware | undefined, o: VramObserved | undefine
     neural_rendering_scale: o.neuralRenderingScale, neural_rendering_passes: o.neuralRenderingPasses ?? '1x',
     bvh_quality: o.bvhQuality, vehicle_max_texture_quality: o.vehicleMaxTextureQuality,
   }
-  return Math.max(0, o.medianUsedMb - round(measure(hw, launch, values, linux, o.medianBudgetMb).estimated_gb * 1024))
+  // The saved observation already includes its effective limit, regardless of today's environment.
+  const historical = hw && { ...hw, nativeKeptTexturesMb: undefined }
+  return Math.max(0, o.medianUsedMb - round(measure(historical, launch, values, linux, o.medianBudgetMb).estimated_gb * 1024))
 }
 
 export function evaluateConfigFit(hw: Hardware | undefined, config: Config, settings: Values, last?: VramObserved): ConfigFit {
   const launch = { ...config.launch }
   const values: Values = { ...settings, ...config.linux?.pins }
   const observed = last?.schema === 1 && last.windows >= 3 && last.gpu && last.gpu === hw?.gpu
+    && (last.native ?? false) === (launch.renderer === 'native')
     && last.driverVersion && last.driverVersion === hw.driverVersion ? last : undefined
   const correction = observedCorrection(hw, observed, !!config.linux)
   const measureCurrent = (pressured = false) =>

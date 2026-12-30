@@ -3,7 +3,7 @@
   padding-inline: 10px;
   gap: 5px;
 }
-.top.compact-links:has([data-gbt="about"]) .nv { padding-inline: 9px; }
+.top.compact-links:has([data-gbt="about"]) .nv { padding-inline: 7px; }
 .top.compact-links:has([data-gbt="about"]) .brand { gap: 8px; }
 /* Extend the upstream long page using the current palette and native heading/side-card styles. */
 .gbt-source {
@@ -107,7 +107,7 @@
   border-radius: 12px;
 }
 #gbt-about .version-actions { justify-content: center; }
-.gbt-foreign :is(#prepare-play, #fact-shaders, #fact-runtimes, #health-note,
+.gbt-foreign :is(#page-Multiplayer, [data-tab="Multiplayer"], #native-play, #prepare-play, #fact-shaders, #fact-runtimes, #health-note,
   [data-process="shaders"], [data-process="profile"], [data-jump-settings="game"]) { display: none !important; }
 @container (max-width: 760px) {
   .gbt-section .page-cols { grid-template-columns: minmax(0, 1fr); }

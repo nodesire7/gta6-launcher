@@ -36,6 +36,18 @@ try {
     $officialSha = Get-Sha $official
     $version = $runtime.GetMethod('Version').Invoke($null, @($root)).TrimStart('v')
     if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Not a stable version' }
+    if ([version]$version -ge [version]'1.1.4') {
+        [string]$stage = Join-Path $scratch 'release'
+        [string]$archivePath = (Resolve-Path -LiteralPath $OfficialZip).Path
+        $unpack = $runtime.GetMethod('Unpack', [Reflection.BindingFlags]'Static,NonPublic')
+        $unpack.Invoke($null, @($archivePath, $stage))
+        foreach ($item in 'vodka-native.exe', 'hustler_game.dll', 'hustler.exe', 'shadermaker.exe', 'packtool.exe') {
+            if (!(Test-Path -LiteralPath (Join-Path $stage "native\$item") -PathType Leaf)) { throw "Missing $item" }
+        }
+        [IO.File]::WriteAllText((Join-Path $stage 'CHANGELOG.md'), "## $version Beta 3")
+        if ($runtime.GetMethod('Version').Invoke($null, @($stage)) -ne "v$version-beta.3") { throw 'Beta misidentified as stable' }
+        Write-Output 'PASS Native release payload and Beta identification'
+    }
     $name = "vodka-continued-zh-$version-$officialSha.exe"
     if ([IO.Path]::GetFileName($Localized) -cne $name) { throw 'Incorrect release asset name' }
 

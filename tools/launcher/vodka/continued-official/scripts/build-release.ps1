@@ -25,6 +25,10 @@ Packages existing builds. Both must carry a build ID of the current commit, from
 of this script.
 .PARAMETER SkipManifestCheck
 For packaging tests with dummy executables only. Requires -SkipBuild.
+.PARAMETER NativeBuild
+Folder with the native renderer's five programs, built already from the native workspace.
+Without it this script builds them (Rust 1.98.1, see native/rust-toolchain.toml).
+
 .PARAMETER SkipInstaller
 Builds only portable packages and removes any previous installer from dist.
 .PARAMETER WithLinux
@@ -58,6 +62,7 @@ param(
     [switch]$AllowSlowToolchain,
     [string]$Toolchain,
     [switch]$SkipManifestCheck,
+    [string]$NativeBuild,
     [switch]$Help
 )
 
@@ -77,6 +82,8 @@ if ($PSBoundParameters.ContainsKey('Toolchain') -and $Toolchain -cnotmatch '\A[A
 }
 
 function Find-LlvmProfdata([string]$Sysroot) {
+    # A copy kept outside the toolchain, of the same LLVM version.
+    if ($env:LLVM_PROFDATA -and [IO.File]::Exists($env:LLVM_PROFDATA)) { return $env:LLVM_PROFDATA }
     $rustlib = Join-Path $Sysroot 'lib\rustlib'
     foreach ($dir in (Get-ChildItem -LiteralPath $rustlib -Directory -ErrorAction SilentlyContinue)) {
         $tool = Join-Path $dir.FullName 'bin\llvm-profdata.exe'
@@ -382,8 +389,8 @@ $versions = [ordered]@{
     'launcher/package.json' = (Get-Content -Raw -LiteralPath (Join-Path $launcherDir 'package.json') | ConvertFrom-Json).version
 }
 $mismatches = @($versions.Values | Where-Object { $_ -isnot [string] -or $_ -cne $version })
-$changelogOk = ($changelogVersion -ceq $version) -or ($version -cmatch '-(?:beta|rc)\.\d+$' -and $changelogVersion -ceq $baseVersion)
-if ($version -cnotmatch '^\d+\.\d+\.\d+(?:-(?:beta|rc)\.\d+)?$' -or $mismatches.Count -or -not $changelogOk) {
+$changelogOk = ($changelogVersion -ceq $version) -or ($version -cmatch '-(?:beta|rc|native)\.\d+$' -and $changelogVersion -ceq $baseVersion)
+if ($version -cnotmatch '^\d+\.\d+\.\d+(?:-(?:beta|rc|native)\.\d+)?$' -or $mismatches.Count -or -not $changelogOk) {
     $versions['CHANGELOG.md'] = $changelogVersion
     throw "Versions disagree: $(($versions.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', ')."
 }
@@ -442,6 +449,22 @@ if ($SkipBuild) {
     $dxc = Find-Dxc
     & $dxc -help | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "DXC failed to start at '$dxc'." }
+
+    # larp-gpu's build compiles FSR frame generation's fixed passes from FidelityFX SDK files
+    # and stops without them; it never fetches. Fetch them first unless LARP_FFX_DIR names them.
+    if (-not $env:LARP_FFX_DIR) {
+        $ffxStock = Join-Path $repo 'target\ffx-fg-v2.4.0\stock'
+        $ffxFiles = [regex]::Matches((Get-Content -Raw -LiteralPath (Join-Path $repo 'crates\larp-gpu\build.rs')),
+            '// sha256: [0-9a-f]{64}\s*\(\s*"([^"]+)"') | ForEach-Object { $_.Groups[1].Value }
+        if (@($ffxFiles).Count -eq 0) { throw 'crates\larp-gpu\build.rs: no FidelityFX SDK file list' }
+        $ffxMissing = @($ffxFiles | Where-Object {
+            -not (Test-Path -LiteralPath (Join-Path $ffxStock ($_ -replace '/', '\')) -PathType Leaf)
+        })
+        if ($ffxMissing.Count -gt 0) {
+            Write-Host "$($ffxMissing.Count) of $(@($ffxFiles).Count) FidelityFX SDK files missing: running scripts\fetch-ffx.ps1"
+            & (Join-Path $repo 'scripts\fetch-ffx.ps1')
+        }
+    }
 
     # Probe from the same folder and with the same non-interactive environment
     # as install/build. A pnpm shim on PATH can itself be backed by Corepack.
@@ -630,6 +653,22 @@ if ($actualShaderPack -cne $pinnedShaderPack) {
     throw "SHADER_PACK_SHA256 in '$pcsetupPath' ($pinnedShaderPack) disagrees with compiled shader-replace ($actualShaderPack). Update SHADER_PACK_SHA256 before packaging."
 }
 
+# The native renderer (native/README.md) is a workspace of its own with its own toolchain.
+# -NativeBuild names a folder where its programs were built already.
+$nativePrograms = @('vodka-native.exe', 'hustler.exe', 'hustler_game.dll', 'shadermaker.exe', 'packtool.exe')
+$nativeOut = if ($NativeBuild) { (Resolve-Path -LiteralPath $NativeBuild).ProviderPath } else { Join-Path $repo "native\target\$targetTriple\release" }
+if (-not $NativeBuild -and -not $SkipBuild) {
+    $trim = "/d1trimfile:$($repo.TrimEnd('\'))\"
+    Invoke-Build (Join-Path $repo 'native') @{
+        DXC = $dxc
+        RUSTFLAGS = $null
+        CARGO_ENCODED_RUSTFLAGS = (@(Get-PathRemapFlags) + '-Clink-arg=/PDBALTPATH:%_PDB%') -join [char]31
+        CARGO_TARGET_DIR = Join-Path $repo 'native\target'
+        CFLAGS_x86_64_pc_windows_msvc = $trim
+        CXXFLAGS_x86_64_pc_windows_msvc = $trim
+    } { cargo build --release --locked --target $targetTriple -p hustler-game -p hustler-shadermaker -p hustler-packtool -p vodka-native }
+}
+
 $package = 'vodka-continued-win64'
 $zipName = "$package.zip"
 $setupName = 'Vodka-Continued-Setup.exe'
@@ -645,6 +684,7 @@ $subfolders = @{
     'linux' = '^((setup|run|common)\.sh|README\.md)$'
     'scripts' = '^get-runtimes\.ps1$'
     'licenses' = '^(Outfit-OFL|D3D12MA-(LICENSE|NOTICES)|NIS-LICENSE|VI-Ultrawide-CREDITS)\.txt$'
+    'native' = '^(vodka-native\.exe|hustler\.exe|hustler_game\.dll|shadermaker\.exe|packtool\.exe|README\.md|NOTICE\.md|CREDITS\.md|THIRD-PARTY-LICENSES\.txt)$'
     'shader-replace' = '^[0-9a-f]{16}\.(compute|pixel|vertex|mesh)\.(dxil|views|interface|cbvs|srvs|tsrvs|tuavs)$'
 }
 $copies = [ordered]@{
@@ -661,6 +701,34 @@ $copies = [ordered]@{
     'licenses/D3D12MA-NOTICES.txt' = 'crates\larp-gpu\d3d12ma\NOTICES.txt'
     'licenses/NIS-LICENSE.txt' = 'crates\larp-gpu\src\nis\LICENSE.txt'
     'licenses/VI-Ultrawide-CREDITS.txt' = 'crates\larp-ultrawide\CREDITS.txt'
+    'native/README.md' = 'native\README.md'
+    'native/NOTICE.md' = 'native\NOTICE.md'
+    'native/CREDITS.md' = 'native\CREDITS.md'
+    'native/THIRD-PARTY-LICENSES.txt' = 'native\THIRD-PARTY-LICENSES.txt'
+}
+
+# Match MAX_RELEASE_MEMBER and MAX_RELEASE_ZIP in the desktop updater.
+$maxMember = 128MB
+$maxZip = 256MB
+function Assert-ReleaseSize($Length, $Entries) {
+    if ($Length -gt $maxZip) { throw 'Release ZIP exceeds the updater size limit.' }
+    $remaining = $maxZip
+    foreach ($entry in $Entries) {
+        if ($entry.Length -gt $maxMember -or $entry.Length -gt $remaining -or
+            ($entry.FullName -like 'native/*' -and !$entry.Length)) {
+            throw "Unexpected size for zipped '$($entry.FullName)'."
+        }
+        $remaining -= $entry.Length
+    }
+}
+
+foreach ($name in $nativePrograms + @($copies.Keys -like 'native/*')) {
+    $path = if ($copies.Contains($name)) { Join-Path $repo $copies[$name] } else { Join-Path $nativeOut $name }
+    $file = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+    if (!$file -or $file.PSIsContainer -or !$file.Length -or $file.Length -gt $maxMember -or
+        ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Missing or invalid native package file '$name'."
+    }
 }
 
 # A release folder where someone installed runtimes or copied personal data is in use.
@@ -707,6 +775,9 @@ try {
     foreach ($name in $copies.Keys) {
         Copy-Item -LiteralPath (Join-Path $repo $copies[$name]) -Destination (Join-Path $payload $name)
     }
+    foreach ($name in $nativePrograms) {
+        Copy-Item -LiteralPath (Join-Path $nativeOut $name) -Destination (Join-Path $payload "native/$name")
+    }
     # Updaters only install known notice filenames. Include every further
     # license in the notices file they already install.
     $notices = Join-Path $payload 'licenses/D3D12MA-NOTICES.txt'
@@ -732,6 +803,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = Join-Path $stage $zipName
     $entryNames = @('vodka-continued.exe', 'vodka-continued-launcher.exe') + @($copies.Keys) +
+        @($nativePrograms | ForEach-Object { "native/$_" }) +
         @($shaderFiles.Keys | ForEach-Object { "shader-replace/$_" })
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
     try {
@@ -747,6 +819,7 @@ try {
     # nothing naming this PC's user.
     $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     try {
+        Assert-ReleaseSize (Get-Item -LiteralPath $zip).Length $archive.Entries
         $entries = @{}
         foreach ($entry in $archive.Entries) { $entries[$entry.FullName] = $entry }
         $missing = @($entryNames | Where-Object { -not $entries.ContainsKey($_) })

@@ -4,6 +4,7 @@ import { Script } from 'node:vm'
 import ts from 'typescript'
 import { runtimeHighlights, segmentedTitleControls } from '../src/controls.ts'
 import { runtimePlan } from '../src/runtimePlan.ts'
+import { createRuntimeRate } from '../src/runtime-rate.ts'
 import { launcherScript, statements } from './launcher-source.mjs'
 
 // Exercise the real plan, scheduler, status/install IPC handlers and Play path.
@@ -29,7 +30,7 @@ function fixture(missing = ['streamline']) {
     packages: ['agility', 'sdl', 'dlss', 'dlss-rr', 'dlss-latewarp', 'dlss-int8', 'dlss-nr', 'dlss-nr-compat',
       'fsr', 'xess', 'streamline', 'mfg'].map(id => ({ id, title: id, status: missing.includes(id) ? 'Missing' : 'Verified' })),
     values: { frame_generation: '2x' }, pendingSettingWrites: {}, configQueue: Promise.resolve(), savingCount: 0,
-    structuredClone, updateSyncPill() {}, pathsReady: () => true, flushPendingWrites: async () => {}, telemetry: {},
+    structuredClone, updateSyncPill() {}, pathsReady: () => true, flushPendingWrites: async () => {}, startOnQuality: async () => {}, handOverServer: async () => {}, telemetry: {},
     updateChrome() { s.progress.push(s.runtimeProgress?.id) },
     renderPane() { s.updateChrome() }, drawSettingsTabContent() {}, refreshSettingsViewPreservingFocus() {},
     drawRuntimeProgress() {}, updateQuickGraphics() {}, updateFactsBar() {},
@@ -490,4 +491,53 @@ test('manual install all shares one manual deadline across IPC calls', async () 
   assert.deepEqual(s.calls, ['dlss', 'streamline'])
   assert.ok(batches[0] > 0)
   assert.equal(batches[0], batches[1])
+})
+
+test('runtime transfer speed uses received bytes only and resets on retry, rollback and package change', () => {
+  const rate = createRuntimeRate()
+  const data = { id: 'sdl', message: 'Downloading…', bytes: 500, total: 2000 }
+  assert.equal(rate(data, 0), undefined)
+  assert.equal(rate({ ...data, bytes: 600 }, 100), undefined)
+  assert.equal(rate({ ...data, bytes: 1050 }, 550), 1000)
+  assert.equal(rate({ ...data, bytes: 1100 }, 610), 1000)
+  assert.equal(rate({ ...data, message: 'Retrying download…', bytes: 1100 }, 900), undefined)
+  assert.equal(rate({ ...data, bytes: 1100 }, 1300), undefined)
+  assert.equal(rate({ ...data, bytes: 1200 }, 1800), 200)
+  assert.equal(rate(data, 2000), undefined)
+  assert.equal(rate({ ...data, id: 'fsr' }, 2600), undefined)
+})
+
+test('manual runtime batch continues after one download fails and reports only failed packages', async () => {
+  const s = fixture(['agility', 'sdl', 'dlss'])
+  const batches = []
+  s.download = ({ id, batch }) => {
+    batches.push(batch)
+    if (id !== 'sdl') throw 'Could not download ' + id + '. Connection timed out.'
+  }
+  await s.installRuntimeIds(['agility', 'sdl', 'dlss'])
+  assert.deepEqual(s.calls, ['agility', 'sdl', 'dlss', 'runtime_status'])
+  assert.ok(batches[0] > 0 && batches.every(batch => batch === batches[0]))
+  assert.equal(s.packages.find(pkg => pkg.id === 'sdl').status, 'Verified')
+  assert.equal(s.warnings.length, 1)
+  assert.match(s.warnings[0], /agility.*\n.*dlss/)
+  assert.doesNotMatch(s.warnings[0], /sdl/)
+  assert.equal(s.runtimeBusy, false)
+})
+
+test('contention, cancellation and path changes end the manual batch without another download', async () => {
+  for (const kind of ['busy', 'cancelled', 'changed', 'Runtime installation canceled', 'Connection timed out.']) {
+    const s = fixture(['agility', 'sdl'])
+    s.download = () => {
+      if (kind.includes(' ')) throw kind
+      if (kind === 'changed') {
+        s.config.paths.larpExe = 'other.exe'
+        throw 'superseded'
+      }
+      throw { kind }
+    }
+    await s.installRuntimeIds(['agility', 'sdl'])
+    assert.ok(!s.calls.includes('sdl'))
+    assert.equal(s.warnings.length, kind === 'cancelled' || kind === 'changed' ? 0 : 1)
+    assert.equal(s.runtimeBusy, false)
+  }
 })

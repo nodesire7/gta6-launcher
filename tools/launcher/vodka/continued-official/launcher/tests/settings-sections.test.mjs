@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { settingCopy } from '../src/pages/settings/copy.ts'
 import * as controls from '../src/controls.ts'
-import { launcherScript, statements } from './launcher-source.mjs'
+import { desktopSettings, launcherScript, statements } from './launcher-source.mjs'
 import {
   allRemapFields, autoPadLayoutControl, controllerGroups, dualsenseFields, edgeFields, flyingNote, friendlyDescriptions,
   launchFields, padActionOf, padActions, padKey, pathFields, percentageKeys, percentageSlider, remapFieldsOf,
@@ -22,15 +22,16 @@ registerHooks({
     return next(specifier.startsWith('.') && !specifier.endsWith('.ts') ? specifier + '.ts' : specifier, context)
   },
 })
-const { settingsSections, startOnly, parents } = await import('../src/pages/settings/sections.ts')
+const { settingsSections, startOnly, parents, groups } = await import('../src/pages/settings/sections.ts')
 const { renderChoices } = await import('../src/ui.ts')
 const { highlighted, matchesTerms, searchAliases, searchTerms } = await import('../src/pages/settings/search.ts')
 const rust = path => readFileSync(new URL(path, import.meta.url), 'utf8')
 const bindings = rust('../src-tauri/src/bindings.rs')
 const title = rust('../../crates/larp-game/src/settings.rs')
 const singles = JSON.parse(bindings.match(/const SINGLE_KEY_ACTIONS:[^=]+= &(\[[^;]+\]);/)[1].replace(/,\s*\]/, ']'))
-const regular = [...title.matchAll(/key: "([^"]+)"[\s\S]*?target: ([^,\n]+)[\s\S]*?when: When::(\w+)/g)]
-const raw = [...title.matchAll(/untested\("([^"]+)".*When::(\w+)/g)]
+const catalog = desktopSettings(title)
+const regular = [...catalog.matchAll(/key: "([^"]+)"[\s\S]*?target: ([^,\n]+)[\s\S]*?when: When::(\w+)/g)]
+const raw = [...catalog.matchAll(/untested\("([^"]+)".*When::(\w+)/g)]
 const definitions = [
   ...regular.map(([, key]) => ({ key, advanced: false })),
   ...raw.map(([, key]) => ({ key, advanced: true })),
@@ -43,8 +44,14 @@ function runHandlers(context, ...names) {
 }
 
 test('Resolution fallback matches the native catalog and prefers the live definitions', () => {
-  const native = title.split('key: "resolution"')[1].split('when: When::')[0]
-  const sizes = [...native.matchAll(/c\("(\d+x\d+)"/g)].map(m => m[1])
+  // VODKA Continued, 2026-12-28. Both renderers use one list of presets.
+  const native = rust('../../native/crates/larp-game/src/settings.rs')
+  for (const source of [title, native]) {
+    assert.match(source.split('key: "resolution"')[1].split('when: When::')[0], /choices: RESOLUTIONS,/)
+  }
+  assert.match(native, /pub use crate::normal::(?:RESOLUTIONS;|\{[^}]*\bRESOLUTIONS\b)/)
+  const presets = title.split('pub const RESOLUTIONS:')[1].split('];')[0]
+  const sizes = [...presets.matchAll(/c\("(\d+x\d+)"/g)].map(m => m[1])
   assert.equal(sizes.length, 24)
   assert.deepEqual(controls.resolutionChoices(new Map()), sizes)
   const definitions = new Map([['resolution', { choices: ['1920x1080'] }]])
@@ -74,6 +81,11 @@ test('Aspect edits persist only resolution, keep the toggle and update grouped c
   assert.match(select(), /<optgroup label="21:9">/)
   assert.equal(select().match(/<option /g).length, 25)
   assert.equal(app.getFieldDimState('ultrawide').disabled, false)
+  launch.renderer = 'native'
+  assert.equal(app.getFieldDimState('ultrawide').disabled, false)
+  assert.equal(app.getFieldDimState('resolution').disabled, false)
+  assert.match(select(), /5120x1440/)
+  delete launch.renderer
   change('16:9')
   assert.deepEqual(saves[0], { console: 'series-x', resolution: '2560x1440', ultrawide: true })
   assert.equal(app.getFieldDimState('ultrawide').disabled, true)
@@ -139,6 +151,13 @@ test('the search box advertises all three shortcuts', () => {
     profileLabel: String, renderProfileControls: () => '' }
   runHandlers(s, 'renderSettings')
   assert.match(s.renderSettings(), /id="setting-search"[^>]*aria-keyshortcuts="\/ Control\+k Control\+f"/)
+})
+
+test('desktop coverage includes every declared setting and leaves F10-only controls in the game', () => {
+  assert.match(title, /key: "menu_scale"/)
+  assert.doesNotMatch(catalog, /key: "menu_scale"/)
+  assert.equal(regular.length, [...catalog.matchAll(/\bSetting\s*\{/g)].length)
+  assert.throws(() => desktopSettings('pub const MENU_SETTINGS: &[Setting] = &[MENU_SCALE];'))
 })
 
 test('each editable launcher, title, path and binding setting has exactly one section', () => {
@@ -239,6 +258,18 @@ test('the Controller buttons page has the note before the first group and the sw
   // With a core that has no buttons' options, no rows.
   s.definitions.has = () => false
   assert.doesNotMatch(s.renderSection({ id: 'buttons' }, false), /\(pad:/)
+})
+
+test('the Graphics page shows every row of its first group but the presets, which sit above the list', () => {
+  const s = {
+    groups, hdrSliderFields: [], state: {}, definitions: { has: () => true }, tx: String, consoleField: {},
+    settingValue: () => 'default', unlockerRelevant: () => true, renderFieldByKey: key => `[${key}]`,
+    renderPresetRow: () => '[preset]', renderConsoleProfileControl: () => '', renderLaunchFieldRow: () => '[console]',
+  }
+  runHandlers(s, 'renderSection', 'group', 'fields')
+  const page = s.renderSection({ id: 'graphics' }, false)
+  assert.ok(page.startsWith('<div class="flat-rows">[console][renderer]</div>'), page.slice(0, 90))
+  assert.match(s.renderSection({ id: 'graphics' }, true), /\[preset\]\[console\]\[renderer\]/)
 })
 
 const stickKeys = ['left_stick_sensitivity', 'left_stick_curve', 'right_stick_sensitivity', 'right_stick_curve']
@@ -821,6 +852,70 @@ test('the light crash details are offered only where the launcher can record the
   }
 })
 
+test('the renderer is a choice under Graphics on Windows only, and its messages name that place in every language', async () => {
+  const s = {
+    boot: {}, config: { launch: {} }, hdrSliderFields: [], settingValue: () => 'default',
+    unlockerRelevant: () => false, renderFieldByKey: key => `[${key}]`,
+  }
+  runHandlers(s, 'fields')
+  for (const [platform, shown] of [[undefined, true], [{ profile: true }, true], [{ profile: false }, false]]) {
+    s.boot.platform = platform
+    for (const filtering of [false, true]) assert.equal(s.fields(['renderer'], filtering).includes('[renderer]'), shown)
+  }
+  const field = launchFields.find(field => field.key === 'renderer')
+  const allowed = JSON.parse(rust('../src-tauri/src/config.rs').match(/RENDERERS: &\[&str\] = &(\[[^;]+\]);/)[1])
+  assert.deepEqual(field.choices.map(([value]) => value).sort(), allowed.sort())
+  assert.ok(groups.graphics.find(([label]) => label === 'Preset')[1].includes('renderer'))
+  const { backendText } = await import('../src/backend-text.ts')
+  const native = rust('../src-tauri/src/process/native.rs').match(/"(The native renderer is missing[^"]+)"/)[1]
+  const backup = rust('../src-tauri/src/process/runner.rs').match(/"(Your saves could not be backed up[^"]+)"/)[1]
+  try {
+    for (const [lang] of LAUNCHER_LANGUAGES.filter(([code]) => code !== 'auto')) {
+      await setLanguage(lang)
+      const place = [t('Settings'), t('Graphics'), t('Renderer')].join(' → ')
+      for (const message of [backendText(native), backendText(`${backup}: The drive is full`)]) {
+        assert.ok(message.includes(place) && message.includes(t('Legacy')), `${lang}: ${message}`)
+        assert.ok(lang === 'en' || message !== native && !message.startsWith(backup), lang)
+      }
+    }
+  } finally { await setLanguage('en') }
+})
+
+test('native is closed to what it does not run on, in the launcher and at the start alike', async () => {
+  const { nativeBlocked, nvidiaDriver } = controls
+  const os = 'Windows 11 · 10.0.26300'
+  for (const arch of ['turing', 'ampere', 'ada', 'blackwell', 'rdna4', 'unknown']) assert.equal(nativeBlocked({ arch, os }), '', arch)
+  const card = nativeBlocked({ arch: 'rdna2', os })
+  const windows = nativeBlocked({ arch: 'ada', os: 'Windows 10 · 10.0.19044' })
+  assert.match(card, /Radeon/)
+  assert.equal(nativeBlocked({ arch: 'rdna3', os }), card)
+  for (const build of ['10.0.19045', '10.0.22631']) assert.equal(nativeBlocked({ arch: 'ada', os: `Windows · ${build}` }), '', build)
+  assert.equal(nativeBlocked({ arch: 'rdna2', os }, 'A=1; LARP_NATIVE_RADEON=1'), '')
+  assert.equal(nativeBlocked({ arch: 'rdna2', os }, 'LARP_NATIVE_RADEON=0'), card)
+  try {
+    for (const [lang] of LAUNCHER_LANGUAGES.filter(([id]) => id !== 'auto')) {
+      await setLanguage(lang)
+      assert.ok(t(card).includes(t('Legacy')) && (lang === 'en' || t(card) !== card), lang)
+    }
+  } finally { await setLanguage('en') }
+  assert.match(windows, /22H2/)
+  assert.equal(nativeBlocked({ arch: 'ada', os: 'Windows 11' }), '')
+  assert.equal(nativeBlocked(null), '')
+  const native = rust('../src-tauri/src/process/native.rs')
+  const step = rust('../src-tauri/src/process/crash.rs').match(/NATIVE_STEP: &str = "([^"]+)"/)[1]
+  for (const text of [card, windows]) assert.ok(native.includes(`"${text}"`), text)
+  assert.deepEqual(['32.0.16.2147', '32.0.16.1742', '32.0.15.9649', '32.0.21045.35002', undefined].map(v => nvidiaDriver(v)), [621.47, 617.42, 596.49, nvidiaDriver('32.0.21045.35002'), 0])
+  const { backendText } = await import('../src/backend-text.ts')
+  try {
+    for (const [lang] of LAUNCHER_LANGUAGES.filter(([code]) => !['auto', 'en'].includes(code))) {
+      await setLanguage(lang)
+      for (const text of [card, windows, step]) assert.notEqual(t(text), text, `${lang}: ${text}`)
+      assert.equal(backendText(card), t(card), lang)
+      assert.ok(t(step).includes([t('Settings'), t('Graphics'), t('Renderer')].join(' → ')), lang)
+    }
+  } finally { await setLanguage('en') }
+})
+
 test('frame generation disclaimers render in the right inspector instead of inline in the left list', () => {
   const renderSrc = rust('../src/render.ts')
   const rowsSrc = rust('../src/pages/settings/rows.ts')
@@ -990,4 +1085,35 @@ test('only zero keyboard gas rise displays Off', () => {
   for (const ms of [1, 100, 150, 300, 400]) assert.equal(nearestGasRamp(ms), '300')
   assert.equal(nearestGasRamp(401), '500')
   assert.equal(nearestGasRamp(5000), '1500')
+})
+
+test('path tracing is an experiment that says why it cannot be turned on, and can always be turned off', () => {
+  const field = launchFields.find(field => field.key === 'pathTracing')
+  assert.equal(field.control, 'toggle')
+  assert.ok(settingsSections([]).find(section => section.id === 'graphics').keys.includes('pathTracing'))
+  const render = readFileSync(new URL('../src/render.ts', import.meta.url), 'utf8')
+  const rules = render.slice(render.indexOf("if (key === 'pathTracing'"), render.indexOf('// Whoever has it on already can always go back.'))
+  const dim = new Function('key', 'state', 'isNvidiaGpu', 'settingValue', 't', rules + '\nreturn { disabled: false }')
+  const ask = (key, { on = false, linux, nvidia = true, renderer = 'normal', nr = 'off' } = {}) =>
+    dim(key, { config: { linux, launch: { pathTracing: on, renderer } } }, () => nvidia, () => nr, (text, ...args) => text.replace('{0}', args[0]))
+  assert.equal(ask('pathTracing').disabled, false)
+  assert.match(ask('pathTracing', { linux: {} }).offHint, /Linux/)
+  assert.match(ask('pathTracing', { nvidia: false }).offHint, /NVIDIA RTX/)
+  assert.match(ask('pathTracing', { renderer: 'native' }).offHint, /Legacy renderer/)
+  assert.equal(ask('pathTracing', { nr: 'on' }).offHint, 'Turn off Neural Rendering first.')
+  assert.equal(ask('pathTracing', { on: true, nvidia: false, renderer: 'native', nr: 'on' }).disabled, false)
+  assert.equal(ask('frame_generation').disabled, false)
+  assert.equal(ask('frame_generation', { on: true }).offHint, 'Turn off Path tracing first.')
+  assert.equal(ask('neural_rendering', { on: true }).disabled, true)
+  assert.equal(ask('neural_rendering', { on: true, nr: 'on' }).disabled, false)
+})
+
+test('Resizable BAR follows the firmware and keeps the saved choice', () => {
+  const field = launchFields.find(field => field.key === 'resizableBar')
+  assert.equal(field.control, 'toggle')
+  assert.ok(settingsSections([]).find(section => section.id === 'advanced').keys.includes('resizableBar'))
+  const render = readFileSync(new URL('../src/render.ts', import.meta.url), 'utf8')
+  // Only a known "off" dims the row: older Windows versions cannot say.
+  assert.match(render, /key === 'resizableBar' && state\.hardware\?\.resizableBar === false/)
+  assert.match(render, /\['useMfgUnlocker', 'resizableBar'\]\.includes\(field\.key\) && dim\.disabled/)
 })

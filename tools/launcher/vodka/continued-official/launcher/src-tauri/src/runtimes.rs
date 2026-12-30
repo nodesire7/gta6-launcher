@@ -13,6 +13,8 @@ use tauri::{AppHandle, Emitter};
 use tempfile::NamedTempFile;
 use zip::ZipArchive;
 
+use crate::transfer::download_error;
+
 const MAX_DOWNLOAD: u64 = 512 * 1024 * 1024;
 const MAX_MEMBER: u64 = 192 * 1024 * 1024;
 const NR_DLL: &str = "nvngx_dlssnr.dll";
@@ -60,6 +62,17 @@ enum Source {
     },
 }
 
+/// Files an earlier launcher installed. A newer version replaces them like a
+/// missing file; a file the player put there themselves is never one of these.
+const SUPERSEDED: &[&str] = &[
+    // MFGUnlocker.dll 1.7.3
+    "ae31d1d40ad47c017e7a61c94b40ee828475ebc544bf4a84711c70b7fa46db7c",
+];
+
+fn superseded(actual: &str) -> bool {
+    SUPERSEDED.iter().any(|old| old.eq_ignore_ascii_case(actual))
+}
+
 struct Package {
     id: &'static str,
     title: &'static str,
@@ -91,7 +104,7 @@ const PACKAGES: &[Package] = &[
         folder: "D3D12",
         source: Source::Archive {
             url: "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/1.620.2/microsoft.direct3d.d3d12.1.620.2.nupkg",
-            pin: None,
+            pin: Some("70489669c2bbeaf318b62d72b0ac3e753d521387bfc848c9763791c4e920bfcc"),
         },
         members: &[
             Member::new(
@@ -113,7 +126,7 @@ const PACKAGES: &[Package] = &[
         folder: "",
         source: Source::Archive {
             url: "https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20-win32-x64.zip",
-            pin: None,
+            pin: Some("368bed8b24e44ad9ea372990814f2343fcfb9e468abb7f8f4a3bc146c7304752"),
         },
         members: &[
             Member::new(
@@ -359,17 +372,17 @@ const PACKAGES: &[Package] = &[
     },
     Package {
         id: "mfg",
-        title: "Universal MFG-Unlocker 1.7.3",
+        title: "Universal MFG-Unlocker 1.8.1",
         detail: "Enables DLSS frame generation on RTX 20, 30 and 40 series cards.",
         folder: "mfg",
         source: Source::Archive {
-            url: "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.7.3/MFGUnlocker-v1.7.3.zip",
-            pin: Some("004a22747fd00aa0ea906b5d9a6f2f7ef35578631b7f3849da73cba811cd1222"),
+            url: "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.8.1/MFGUnlocker-v1.8.1.zip",
+            pin: Some("76c935760981f9870f63d5d0295ae75d4eeb69c97ccc6bdfc32fcdfab414fd1a"),
         },
         members: &[Member::new(
             "MFGUnlocker.dll",
             "MFGUnlocker.dll",
-            "ae31d1d40ad47c017e7a61c94b40ee828475ebc544bf4a84711c70b7fa46db7c",
+            "9e2173a119684b0352f3390cd762905239ffcc23ad52b1011949700c5d1e8fa7",
         )],
     },
 ];
@@ -468,12 +481,12 @@ fn status(root: &Path, package: &Package) -> Status {
         let file = dir.join(member.name);
         if !file.is_file() {
             missing.push(member.name);
-        } else if !File::open(file)
-            .ok()
-            .and_then(|file| hash(file, member.size_limit()).ok())
-            .is_some_and(|actual| actual.eq_ignore_ascii_case(member.sha256))
-        {
-            mismatched.push(member.name);
+            continue;
+        }
+        match File::open(file).ok().and_then(|file| hash(file, member.size_limit()).ok()) {
+            Some(actual) if actual.eq_ignore_ascii_case(member.sha256) => {}
+            Some(actual) if superseded(&actual) => missing.push(member.name),
+            _ => mismatched.push(member.name),
         }
     }
     // Nothing runs a license or notice. On its own it is no reason to call a
@@ -522,37 +535,6 @@ pub fn list(root: Option<&Path>) -> Vec<Status> {
         .collect()
 }
 
-// reqwest's outer display often contains only the URL. Classify the causes
-// without sending network details or URL parameters to the UI (#819).
-fn transfer_problem(error: &(dyn std::error::Error + 'static)) -> String {
-    let mut cause = Some(error);
-    let mut connection = false;
-    while let Some(err) = cause {
-        if let Some(request) = err.downcast_ref::<reqwest::Error>() {
-            if let Some(code) = request.status() {
-                return format!("HTTP error {}.", code.as_u16());
-            }
-            if request.is_timeout() {
-                return "Connection timed out.".into();
-            }
-            connection |= request.is_connect();
-        } else {
-            let text = err.to_string().to_ascii_lowercase();
-            if text.contains("certificate") || text.contains("unknownissuer") {
-                return "Certificate verification failed.".into();
-            }
-            if text.contains("dns") || text.contains("failed to lookup address") {
-                return "DNS lookup failed.".into();
-            }
-            if err.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::TimedOut) {
-                return "Connection timed out.".into();
-            }
-        }
-        cause = err.source();
-    }
-    if connection { "Connection failed." } else { "Network request failed." }.into()
-}
-
 #[derive(Debug)]
 pub(crate) struct InstallCancelled;
 
@@ -577,7 +559,7 @@ impl InstallBatch {
     pub(crate) fn new(automatic: bool) -> Self {
         Self {
             automatic,
-            deadline: Instant::now() + Duration::from_secs(if automatic { 300 } else { 900 }),
+            deadline: Instant::now() + Duration::from_secs(if automatic { 300 } else { 3600 }),
             cancel: Default::default(),
         }
     }
@@ -594,49 +576,8 @@ impl InstallBatch {
     }
 }
 
-fn download(
-    report: impl Fn(&str, u64, Option<u64>),
-    client: &Client,
-    package: &Package,
-    dir: &Path,
-    url: &str,
-    name: &str,
-    batch: &InstallBatch,
-) -> Result<NamedTempFile> {
-    let problem = |error: &reqwest::Error| {
-        anyhow::anyhow!("Could not download {}. {}", package.title, transfer_problem(error))
-    };
-    // Cancel even a stalled connection/read. Dropping the future also drops its
-    // temporary file. Disk work runs on the existing blocking installer thread.
-    let transfer = async {
-        let request = client.get(url).timeout(batch.remaining()?);
-        let mut response = request.send().await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(|error| problem(&error))?;
-        let total = response.content_length();
-        let limit = package.download_limit();
-        ensure!(total.is_none_or(|bytes| bytes <= limit), "{name} exceeds the download size limit");
-        let mut file = NamedTempFile::new_in(dir)?;
-        let mut bytes = 0;
-        let mut last = Instant::now();
-        report(name, 0, total);
-        while let Some(chunk) = response.chunk().await.map_err(|error| problem(&error))? {
-            batch.remaining()?;
-            bytes += chunk.len() as u64;
-            ensure!(bytes <= limit, "{name} exceeds the download size limit");
-            file.write_all(&chunk)?;
-            if last.elapsed() >= Duration::from_millis(100) {
-                report(name, bytes, total);
-                last = Instant::now();
-            }
-        }
-        report(name, bytes, total);
-        file.seek(SeekFrom::Start(0))?;
-        Ok(file)
-    };
-    tauri::async_runtime::block_on(batch.cancel.run_until_cancelled(transfer))
-        .context(InstallCancelled)?
-}
+mod network;
+use network::download;
 
 fn stage(mut source: impl Read, parent: &Path, member: &Member) -> Result<NamedTempFile> {
     // Stage on the runtime filesystem so persisting into a subdirectory is atomic.
@@ -716,7 +657,7 @@ fn install_member(
     let backup = match file.persist_noclobber(destination) {
         Ok(_) => None,
         Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
-            if automatic {
+            if automatic && !File::open(destination).ok().and_then(|f| hash(f, MAX_MEMBER).ok()).is_some_and(|h| superseded(&h)) {
                 return Ok(());
             }
             let metadata = fs::symlink_metadata(destination)?;
@@ -844,7 +785,6 @@ fn prepare_dir(root: &Path, package: &Package) -> Result<(PathBuf, Option<File>)
 
 fn install_one(
     app: &AppHandle,
-    client: &Client,
     root: &Path,
     package: &Package,
     current: &Status,
@@ -854,10 +794,19 @@ fn install_one(
     let report = |message: &str, bytes, total| progress(app, package, message, bytes, total);
     let missing = batch.automatic.then_some(current.missing.as_slice());
     let staged = match package.source {
-        Source::Archive { url, .. } => {
-            let file = download(
+        Source::Archive { url, pin } => {
+            let cached = pin.and_then(network::cached_archive);
+            if let Some(path) = cached.as_ref()
+                && let Some(files) = network::read_cached(path, &dir, package, missing)
+            {
+                batch.remaining()?;
+                progress(app, package, "Using verified cache", 0, None);
+                return guarded_commit(&dir, files, Some(batch));
+            }
+            let client = network::client(url, batch.automatic)?;
+            let mut file = download(
                 report,
-                client,
+                &client,
                 package,
                 &dir,
                 url,
@@ -869,14 +818,19 @@ fn install_one(
                 batch,
             )?;
             progress(app, package, "Verifying archive files", 0, None);
-            extract(file, &dir, package, missing)?
+            let files = extract(&mut file, &dir, package, missing)?;
+            if let Some(cache) = cached {
+                network::publish_cache(file, &cache);
+            }
+            files
         }
         Source::Files { base } => {
+            let client = network::client(base, batch.automatic)?;
             let mut staged = Vec::new();
             for member in package.members.iter().filter(|member| current.needs_file(member, batch.automatic)) {
                 let file = download(
                     report,
-                    client,
+                    &client,
                     package,
                     &dir,
                     &format!("{base}/{}", member.name),
@@ -901,20 +855,6 @@ fn bulk_packages() -> impl Iterator<Item = &'static Package> {
 pub fn install(app: &AppHandle, root: &Path, id: Option<&str>, batch: &InstallBatch) -> Result<()> {
     let automatic = batch.automatic;
     batch.remaining()?;
-    let client = |package: &Package| -> Result<Client> {
-        let url = match package.source {
-            Source::Archive { url, .. } => url,
-            Source::Files { base } => base,
-        };
-        Ok(crate::gbt_network::client(url)?
-            .https_only(true)
-            // Play waits for the DLL writer to release the install lock. These limit
-            // connecting and each stalled read; `deadline` bounds the whole transfer.
-            .connect_timeout(Duration::from_secs(if automatic { 5 } else { 15 }))
-            .read_timeout(Duration::from_secs(if automatic { 45 } else { 900 }))
-            .user_agent("VODKA Launcher/0.7.8")
-            .build()?)
-    };
     if let Some(id) = id {
         let package = lookup(id)?;
         let current = status(root, package);
@@ -924,7 +864,7 @@ pub fn install(app: &AppHandle, root: &Path, id: Option<&str>, batch: &InstallBa
             current.status.needs_explicit_install()
         };
         if needed {
-            install_one(app, &client(package)?, root, package, &current, batch)?;
+            install_one(app, root, package, &current, batch)?;
         }
         return Ok(());
     }
@@ -932,7 +872,7 @@ pub fn install(app: &AppHandle, root: &Path, id: Option<&str>, batch: &InstallBa
     for package in bulk_packages() {
         let current = status(root, package);
         if current.status.needs_bulk_install()
-            && let Err(error) = install_one(app, &client(package)?, root, package, &current, batch)
+            && let Err(error) = install_one(app, root, package, &current, batch)
         {
             if error.is::<InstallCancelled>() {
                 return Err(error);
@@ -1040,6 +980,20 @@ mod tests {
     }
 
     #[test]
+    fn the_unlockers_earlier_version_counts_as_missing_and_is_not_the_current_one() {
+        let mfg = lookup("mfg").unwrap();
+        for member in PACKAGES.iter().flat_map(|p| p.members) {
+            assert!(!superseded(member.sha256), "{} is current", member.name);
+        }
+        assert!(superseded("AE31D1D40AD47C017E7A61C94B40EE828475EBC544BF4A84711C70B7FA46DB7C"));
+        // Any other file is the player's own.
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir(temp.path().join("mfg")).unwrap();
+        fs::write(temp.path().join("mfg/MFGUnlocker.dll"), b"player").unwrap();
+        assert!(status(temp.path(), mfg).status == State::Installed);
+    }
+
+    #[test]
     fn a_dll_created_during_transfer_is_only_replaced_by_manual_repair() {
         let temp = tempfile::tempdir().unwrap();
         let member = &TEST_MEMBERS[1];
@@ -1115,7 +1069,7 @@ mod tests {
 
     #[test]
     fn manual_and_automatic_batches_share_one_deadline_across_members() {
-        for (automatic, seconds) in [(false, 900), (true, 300)] {
+        for (automatic, seconds) in [(false, 3600), (true, 300)] {
             let start = Instant::now();
             let batch = InstallBatch::new(automatic);
             assert!(batch.deadline >= start + Duration::from_secs(seconds));
@@ -1164,16 +1118,6 @@ mod tests {
         assert!(error.to_string().contains("canceled"));
         server.join().unwrap();
         assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 0);
-    }
-
-    #[test]
-    fn download_errors_show_a_stable_reason_without_network_details() {
-        use std::io::{Error, ErrorKind};
-        let tls = Error::other(Error::other("invalid peer certificate: UnknownIssuer"));
-        assert_eq!(transfer_problem(&tls), "Certificate verification failed.");
-        assert_eq!(transfer_problem(&Error::other("DNS error for private-host")), "DNS lookup failed.");
-        assert_eq!(transfer_problem(&Error::from(ErrorKind::TimedOut)), "Connection timed out.");
-        assert_eq!(transfer_problem(&Error::other("transport details")), "Network request failed.");
     }
 
     #[test]

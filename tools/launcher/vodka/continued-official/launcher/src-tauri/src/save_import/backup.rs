@@ -110,8 +110,14 @@ fn prepare(title: &Path, reason: Reason, slots: usize, copy: Option<&Path>) -> R
     };
     let staging = tempfile::tempdir_in(title)?;
     if let Some(current) = copy {
-        copy_tree(current, &staging.path().join("saves"))
+        let staged = staging.path().join("saves");
+        copy_tree(current, &staged)
             .with_context(|| format!("Backing up {}", current.display()))?;
+        // Restore requires the copied tree to match the recorded count.
+        ensure!(
+            story_slots(&staged).0 == slots,
+            "The number of save slots changed during backup. Please try again."
+        );
     }
     fs::write(staging.path().join(RECORD), serde_json::to_vec(&record)?)
         .with_context(|| format!("Writing backup record for {}", root.display()))?;
@@ -155,6 +161,50 @@ pub(crate) fn before_update(base: &Path, version: &str, selected: Option<&Path>)
             .map_err(|error| full_drive(error, &dir))?;
     }
     Ok(())
+}
+
+/// The native renderer plays with the same saves and is an experiment. They are
+/// copied before each start, unless the last such copy is the same.
+#[cfg(windows)]
+pub(crate) fn before_native(data_dir: &Path) -> Result<()> {
+    let title = crate::config::absolute(data_dir)?.join(TITLE);
+    let saves = title.join("saves");
+    if !regular_directory(&saves)? {
+        return Ok(());
+    }
+    let reason = Reason::Native.description();
+    let last = list(&title)?.into_iter().find(|b| b.reason == reason);
+    if last.is_some_and(|b| {
+        b.slots == story_slots(&b.path).0 && same_tree(&saves, &b.path).unwrap_or(false)
+    }) {
+        return Ok(());
+    }
+    snapshot(&title, Reason::Native)?;
+    Ok(())
+}
+
+/// Whether both folders hold the same files with the same bytes.
+#[cfg(windows)]
+fn same_tree(a: &Path, b: &Path) -> io::Result<bool> {
+    let names = |dir: &Path| -> io::Result<std::collections::BTreeMap<_, _>> {
+        fs::read_dir(dir)?.map(|e| e.and_then(|e| Ok((e.file_name(), e.file_type()?.is_dir())))).collect()
+    };
+    let all = names(a)?;
+    if all != names(b)? {
+        return Ok(false);
+    }
+    for (name, dir) in all {
+        let (a, b) = (a.join(&name), b.join(&name));
+        let same = if dir {
+            same_tree(&a, &b)?
+        } else {
+            fs::metadata(&a)?.len() == fs::metadata(&b)?.len() && fs::read(&a)? == fs::read(&b)?
+        };
+        if !same {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 pub(super) fn full_drive(error: anyhow::Error, dir: &Path) -> anyhow::Error {
@@ -238,4 +288,52 @@ pub(super) fn restore(title: &Path, id: &str) -> Result<Option<String>> {
     Ok(install(&staged, title, Reason::Restore)
         .with_context(|| format!("Restoring backup from {}", backup.path.display()))?
         .map(|b| b.id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_changed_slot_count_does_not_publish_an_incomplete_snapshot() {
+        let temp = tempfile::tempdir().unwrap();
+        let title = temp.path();
+        let saves = title.join("saves");
+        fs::create_dir(&saves).unwrap();
+        // The last slot disappeared between counting and copying.
+        assert!(prepare(title, Reason::Manual, 1, Some(&saves)).is_err());
+        assert!(list(title).unwrap().is_empty());
+        assert!(saves.is_dir());
+        assert_eq!(snapshot(title, Reason::Manual).unwrap().slots, 0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_unrestorable_record_cannot_suppress_a_native_backup() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path();
+        let title = data.join(TITLE);
+        let slot = title.join("saves/profile/game/SARC0001/save");
+        fs::create_dir_all(slot.parent().unwrap()).unwrap();
+        fs::write(&slot, b"original").unwrap();
+        before_native(data).unwrap();
+        let first = list(&title).unwrap().remove(0);
+        assert_eq!(first.slots, 1);
+        let file = title.join(&first.id).join(RECORD);
+        let mut record: Record = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        record.slots = 2;
+        fs::write(&file, serde_json::to_vec(&record).unwrap()).unwrap();
+        assert!(restore(&title, &first.id).is_err());
+        assert_eq!(fs::read(&slot).unwrap(), b"original");
+
+        before_native(data).unwrap();
+        before_native(data).unwrap();
+        let backups = list(&title).unwrap();
+        assert_eq!(backups.len(), 2);
+        assert_eq!(backups[1].id, first.id);
+        assert_eq!(backups[1].slots, 2);
+        fs::write(&slot, b"changed").unwrap();
+        restore(&title, &backups[0].id).unwrap();
+        assert_eq!(fs::read(&slot).unwrap(), b"original");
+    }
 }

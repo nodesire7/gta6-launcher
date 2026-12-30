@@ -3,6 +3,7 @@ import test from 'node:test'
 import { Script } from 'node:vm'
 import ts from 'typescript'
 import { launcherScript, statements } from './launcher-source.mjs'
+import { createRuntimeRate } from '../src/runtime-rate.ts'
 
 const names = ['main', 'listenForProcessStatus', 'handleProcessStatus', 'showProcessResult', 'refineFailureNotice']
 const handlers = statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text))
@@ -14,7 +15,7 @@ async function open(startupStatus, duringLoad = []) {
   const listeners = new Map(), notices = [], chrome = []
   let mounted = false
   const state = {
-    app: {}, installDropdowns() {},
+    app: {}, installDropdowns() {}, createRuntimeRate,
     async listen(name, handler) { listeners.set(name, handler) },
     async invoke(name) {
       assert.equal(name, 'bootstrap')
@@ -28,7 +29,7 @@ async function open(startupStatus, duringLoad = []) {
     mountShell() {}, startBootSplash() {}, playBrandIntro() {}, wireEvents() {}, applyThemeToDocument() {}, applyUiScale() {},
     renderPane() { mounted = true }, syncWindowMaxState() {}, drawUpdateUi() {},
     refreshReady() {}, refreshMods() {}, refreshSaveSources() {}, refreshSettings() {}, refreshBindings() {}, refreshSetup() {},
-    async detectHardware() {}, resetLiveMetrics() {},
+    async detectHardware() {}, resetLiveMetrics() {}, resetModSummary() {},
     setNotice(text, error, actions) { notices.push({ text, error, actions }) },
     updateChrome() {
       assert.ok(mounted && listeners.has('update-progress'))

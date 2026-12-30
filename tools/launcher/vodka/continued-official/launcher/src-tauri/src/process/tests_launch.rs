@@ -1,3 +1,4 @@
+// VODKA Continued, 2026-12-28. Match skuza-oss's XeSS startup overrides (8c65543e) in Native.
 use super::*;
 
 #[test]
@@ -411,7 +412,14 @@ fn balanced_respects_xess_and_tolerates_missing_play_only_files() {
     set_frame_generation(&cfg, "default", "2x");
     let prep = prepare_command_for_adapter(&cfg, root, Kind::Shaders, None).unwrap();
     assert!(child_env(&prep, "LARP_MFG_UNLOCKER").is_none());
-    assert!(prepare_command(&cfg, root, Kind::Play).is_err());
+    let play = prepare_command(&cfg, root, Kind::Play).unwrap();
+    assert!(child_env(&play, "LARP_MFG_UNLOCKER").is_none(), "a file that is gone is left out");
+    // A remembered shader folder that is gone gives way to the one beside the program.
+    let kept = child_env(&play, "LARP_SHADER_REPLACE").unwrap().to_owned();
+    cfg.paths.shader_replace = root.join("deleted installation/shader-replace");
+    let play = prepare_command(&cfg, root, Kind::Play).unwrap();
+    assert_eq!(child_env(&play, "LARP_SHADER_REPLACE"), Some(kept.as_os_str()));
+    cfg.paths.shader_replace.clear();
 
     fs::write(&cfg.launch.mfg_unlocker, b"marker").unwrap();
     let ini = settings::path(&cfg.paths.data_dir);
@@ -561,6 +569,25 @@ fn play_sets_dlss_int8_environment_only_when_enabled() {
         env[std::ffi::OsStr::new("LARP_DLSS_INT8_DIR")],
         Some(runtime.as_os_str())
     );
+}
+
+#[test]
+fn native_reads_saved_xess_without_an_environment_override() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut cfg = shader_config(root);
+    let normal = cfg.launch.renderer.clone();
+    for rate in ["2x", "3x", "4x", "off"] {
+        set_frame_generation(&cfg, "xess", rate);
+        cfg.launch.renderer = "native".into();
+        let child = prepare_command(&cfg, root, Kind::Play).unwrap();
+        assert_eq!(child_env(&child, "LARP_DATA_DIR"), Some(cfg.paths.data_dir.as_os_str()));
+        assert_eq!(child_env(&child, "LARP_XESS_FG"), None);
+        cfg.launch.renderer.clone_from(&normal);
+        let child = prepare_command(&cfg, root, Kind::Play).unwrap();
+        let expected = rate.strip_suffix('x').map(std::ffi::OsStr::new);
+        assert_eq!(child_env(&child, "LARP_XESS_FG"), expected);
+    }
 }
 
 #[test]
@@ -895,7 +922,10 @@ fn prepare_command_literal_keys() -> Vec<String> {
 
 #[test]
 fn every_key_prepare_command_sets_is_managed() {
-    let literals = prepare_command_literal_keys();
+    let mut literals = prepare_command_literal_keys();
+    let mut game = std::process::Command::new("unused");
+    super::environment::game_options(&mut game, &Default::default());
+    literals.extend(game.get_envs().map(|(key, _)| key.to_str().unwrap().to_owned()));
     // (a sanity check that the scan found the body: these are set on every launch)
     for key in [
         "LARP_LOG",
@@ -1150,4 +1180,47 @@ fn powershell_quoting_doubles_every_quote_powershell_reads_as_one() {
         ps_single_quote("\u{2018}a\u{201A}b\u{201B}"),
         "'\u{2018}\u{2018}a\u{201A}\u{201A}b\u{201B}\u{201B}'"
     );
+}
+
+#[test]
+fn path_tracing_starts_only_with_the_normal_renderer_on_nvidia() {
+    let temp = tempfile::tempdir().unwrap();
+    let (root, game) = (temp.path().join("runtime"), temp.path().join("game"));
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&game).unwrap();
+    fs::write(root.join("vodka-continued.exe"), b"exe").unwrap();
+    fs::write(game.join(GAME_EXE), b"exe").unwrap();
+    let mut config = Config {
+        paths: config::Paths {
+            game_dir: game,
+            larp_exe: root.join("vodka-continued.exe"),
+            data_dir: temp.path().join("data"),
+            cache_dir: temp.path().join("cache"),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let value = |config: &Config, kind, name: &str| {
+        let child = prepare_command(config, &root, kind).unwrap();
+        child.get_envs().find(|(key, _)| key.eq_ignore_ascii_case(name)).and_then(|(_, v)| v.map(|v| v.to_owned()))
+    };
+    assert_eq!(value(&config, Kind::Play, "VODKA_PT_FULL"), None);
+    assert!(!config.paths.data_dir.join("path-tracing").exists());
+
+    config.launch.path_tracing = true;
+    for (name, expected) in [("VODKA_PT_FULL", "1"), ("LARP_UPSCALER", "dlss"), ("LARP_FRAME_GENERATION", "off")] {
+        assert_eq!(value(&config, Kind::Play, name).unwrap(), expected, "{name}");
+    }
+    let folder = config.paths.data_dir.join("path-tracing");
+    assert_eq!(value(&config, Kind::Play, "VODKA_PT_OUT").unwrap(), folder.as_os_str());
+    assert!(folder.is_dir());
+    // It changes nothing about the shaders prepared for everyone.
+    assert_eq!(value(&config, Kind::Shaders, "VODKA_PT_FULL"), None);
+
+    let mut native = config.launch.clone();
+    native.renderer = "native".into();
+    assert!(traces_paths(&config.launch) && !traces_paths(&native));
+
+    configure_for_vendor(&mut config, Kind::Play, Some(0x1002)).unwrap();
+    assert_eq!(value(&config, Kind::Play, "VODKA_PT_FULL"), None);
 }

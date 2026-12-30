@@ -27,7 +27,7 @@ const tracksPage: Page = {
   mounted() { void checkTranslation() },
 }
 
-// The official shell supplies the five upstream pages. Register optional pages only on bridge builds.
+// Preserve the Continued tabs. Other tracks use their own launch and settings paths.
 export function registerTracks(pages: Record<string, Entry>, primary: Tab[]): void {
   if (!state.boot.tracks || primary.includes('Tracks')) return
   pages.Tracks = { label: 'Tracks', icon: icons.runtimes, page: tracksPage }
@@ -35,6 +35,8 @@ export function registerTracks(pages: Record<string, Entry>, primary: Tab[]): vo
   primary.splice(primary.indexOf('Settings'), 0, 'Tracks')
   primary.splice(primary.indexOf('System'), 0, 'Extensions')
   if (state.foreignTrack) {
+    const multiplayer = primary.indexOf('Multiplayer')
+    if (multiplayer >= 0) primary.splice(multiplayer, 1)
     pages.Settings = { ...pages.Settings, page: trackSettingsPage(launcherOptions) }
   }
 }
@@ -83,7 +85,7 @@ function showAbout(): void {
   dialog.className = 'save-confirm gbt-dialog'
   dialog.id = 'gbt-about'
   dialog.setAttribute('aria-label', '关于中文启动器')
-  dialog.innerHTML = `<h2>GTA6 中文启动器 v2.35.4</h2>
+  dialog.innerHTML = `<h2>GTA6 中文启动器 v2.36.0</h2>
     <p>汉化与整合 · A-FEI-</p>
     <img src="${qr}" alt="GBTGame 资源网盘二维码">
     <button class="btn sm" data-link="gbtgame">pan.gbtgame.me ${icons.external}</button>

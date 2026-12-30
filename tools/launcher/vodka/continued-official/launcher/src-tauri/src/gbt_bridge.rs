@@ -270,6 +270,20 @@ pub(crate) fn continued(state: &Launcher) -> bool {
         .is_none_or(|s| s.id == CONTINUED)
 }
 
+pub(crate) fn continued_core(state: &Launcher) -> Option<PathBuf> {
+    selected(state).ok().filter(|s| s.id == CONTINUED && s.installed).map(|s| s.core())
+}
+
+#[cfg(windows)]
+pub(crate) fn native_cli_core() -> std::io::Result<PathBuf> {
+    let snapshot = call("state", "", Path::new(""), "").map_err(std::io::Error::other)?;
+    let selected = Selection::read(&snapshot).map_err(std::io::Error::other)?;
+    if selected.id != CONTINUED || !selected.installed || !selected.core().is_file() {
+        return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "请先安装并选择 Vodka Continued"));
+    }
+    Ok(selected.core())
+}
+
 pub(crate) fn configured(state: &Launcher) -> bool {
     selected(state).is_ok_and(|s| {
         s.game.join(config::GAME_EXE).is_file() && (s.id == "victory" || s.data.is_dir())

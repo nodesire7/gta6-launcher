@@ -41,7 +41,7 @@ function fixture() {
   const canvas = { dataset: {} }
   const system = { classList: { toggle: (_, active) => { system.logs = active } } }
   const frame = { dataset: {} }
-  const panes = Object.fromEntries(['Play', 'Settings', 'Saves', 'Mods', 'System'].map(name => ['pane-' + name, { style: {} }]))
+  const panes = Object.fromEntries(['Play', 'Settings', 'Multiplayer', 'Saves', 'Mods', 'System'].map(name => ['pane-' + name, { style: {} }]))
   const page = label => ({ render: () => label })
   const state = {
     closeDropdown() {}, syncDropdowns() {}, dropdownTarget: field => field,
@@ -50,7 +50,7 @@ function fixture() {
     tab: 'Play', subTab: 'Health', icons: {}, canvas, system, panes, frame, calls,
     showPage: (name, smooth) => { state.shown = name + (smooth ? ' smoothly' : '') }, backToTop: () => calls.push('top'), positionProfileBar() {}, fixedPages: () => !!state.fixed, playPageOn: () => !state.noPlay, playEntry: { hidden: false }, playSheet: { hidden: false }, keepNews: () => false, noteNews() {}, positionMarks: () => calls.push('marks'),
     playPage: page('play'), settingsPage: page('settings'), benchmarkPage: page('benchmark'), savesPage: page('saves'),
-    modsPage: page('mods'), systemPage: page('system'), logsPage: page('logs'),
+    modsPage: page('mods'), multiplayerPage: page('multiplayer'), openMultiplayer: () => calls.push('multiplayer'), systemPage: page('system'), logsPage: page('logs'),
     pathStates: { dataDir: { state: 'ok' } },
     el(id) {
       if (id === 'canvas') return canvas
@@ -70,12 +70,12 @@ function fixture() {
     refreshSaveSources: () => calls.push('saves'), refreshMods: () => calls.push('mods'),
   }
   const ids = runInNewContext(script, state)
-  assert.deepEqual([...runInNewContext('primary', state)], ['Play', 'Settings', 'Saves', 'Mods', 'System'])
+  assert.deepEqual([...runInNewContext('primary', state)], ['Play', 'Settings', 'Multiplayer', 'Saves', 'Mods', 'System'])
   const original = state.el
   state.badge = {}
   state.tabSystem = { ...original('tab-System'), setAttribute(k, v) { this[k] = v }, removeAttribute(k) { delete this[k] } }
   state.el = id => id === 'nav-badge-system' ? state.badge : id === 'tab-System' ? state.tabSystem : original(id)
-  assert.deepEqual([...ids], ['Play', 'Settings', 'Benchmark', 'Saves', 'Mods', 'System', 'Logs'])
+  assert.deepEqual([...ids], ['Play', 'Settings', 'Benchmark', 'Multiplayer', 'Saves', 'Mods', 'System', 'Logs'])
   for (const id of ids) assert.equal(state.normalizeTab(id), id)
   return state
 }
@@ -121,11 +121,11 @@ test('all pages are drawn together, and first-run setup hides the view on Play',
   for (const firstRunPending of [false, true]) {
     const s = Object.assign(fixture(), { firstRunPending })
     s.renderPane()
-    assert.deepEqual(Object.values(s.panes).map(pane => pane.innerHTML), ['play', 'settings', 'saves', 'mods', 'system'])
+    assert.deepEqual(Object.values(s.panes).map(pane => pane.innerHTML), ['play', 'settings', 'multiplayer', 'saves', 'mods', 'system'])
     assert.equal(s.frame.dataset.home, String(!firstRunPending))
     for (const pane of Object.values(s.panes)) pane.innerHTML = ''
     s.renderPane('Saves', 'Logs')
-    assert.deepEqual(Object.values(s.panes).map(pane => pane.innerHTML), ['', '', 'saves', '', ''], 'only a page that is shown')
+    assert.deepEqual(Object.values(s.panes).map(pane => pane.innerHTML), ['', '', '', 'saves', '', ''], 'only a page that is shown')
   }
 })
 
@@ -138,9 +138,9 @@ test('a player can hide Play, but first-run setup brings it back', () => {
   assert.equal(s.tab, 'Settings')
   const press = key => s.navigate({ key, ctrlKey: true, preventDefault() {} })
   press('2')
-  assert.equal(s.tab, 'Saves', 'the shortcuts follow the menu')
-  press('5')
-  assert.equal(s.tab, 'Saves')
+  assert.equal(s.tab, 'Multiplayer', 'the shortcuts follow the menu')
+  press('6')
+  assert.equal(s.tab, 'Multiplayer')
   s.firstRunPending = true
   s.renderPane('Play')
   assert.deepEqual([s.playSheet.hidden, s.playEntry.hidden], [false, false])

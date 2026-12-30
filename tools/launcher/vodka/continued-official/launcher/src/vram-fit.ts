@@ -2,7 +2,7 @@ import { evaluateConfigFit, fitHardware, fitSignature, ranShort, trimEdits, type
 import { icons } from './controls'
 import {
   activeConsoleProfile, applyPreset, clearPresetHistory, consoleProfileEdit,
-  graphicsPresets, matchesPreset, presetUndo, type GraphicsPreset,
+  graphicsPresets, matchesPreset, presetUndo, testing, type GraphicsPreset,
 } from './graphics-presets'
 import { getLanguage, t } from './i18n'
 import { tx } from './render'
@@ -121,6 +121,7 @@ function lowerTier(fit: ConfigFit) {
   const active = presets.findIndex(matchesPreset)
   const profile = activeConsoleProfile()
   if (active < 0 && profile !== 'ps5-pro') return undefined // Custom: use granular trims.
+  if (testing()) return undefined // Less than the PortWatch test is no longer that test.
 
   const edit: GraphicsPreset = { launch: {}, settings: {} }
   const measure = () => evaluateConfigFit(state.hardware,

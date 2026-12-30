@@ -1,5 +1,16 @@
+// VODKA Continued, 2026-12-28. Use one VISE installation check for both launchers.
+// VODKA Continued, 2026-12-28. Adapt Sinkleberg's Native mod support from #446 (2b9d225b).
 //! Manage the core's two native search locations and VISE's independent loader.
 //! Only rename files discovered in a fresh scan. Never load a mod into the launcher.
+
+pub(crate) mod fastermp;
+mod installed;
+pub(crate) use installed::metadata;
+#[cfg(any(windows, test))]
+pub(crate) use installed::native_vise_identity;
+#[cfg(all(windows, test))]
+use installed::is_reparse_point;
+use installed::{PROXY, PROXY_DISABLED, PROXY_OFF, check_dir, read_optional, safe_name, verified_proxy};
 
 pub(crate) mod profiles;
 pub(crate) mod quit_game;
@@ -8,7 +19,7 @@ use std::{
     collections::{HashMap, HashSet},
     env, fs,
     io::{self, Read},
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 
 use anyhow::{Context, Result, bail, ensure};
@@ -27,6 +38,8 @@ pub struct ModList {
     pub vise: Option<Vise>,
     /// Not offered on Linux.
     pub quit_game: Option<quit_game::QuitGame>,
+    /// Not offered on Linux.
+    pub faster_mp: Option<fastermp::FasterMp>,
     pub no_mods: bool,
     pub warnings: Vec<String>,
     pub updates: HashMap<PathBuf, Option<updates::Source>>,
@@ -66,6 +79,20 @@ pub struct Vise {
     pub watch: bool,
     pub plugins: Vec<ViseItem>,
     pub scripts: Vec<ViseItem>,
+    /// Mods in one folder each. None when there is no such folder and the
+    /// installed VISE does not say that it loads them.
+    pub packages: Option<VisePackages>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisePackages {
+    pub dir: PathBuf,
+    /// The installed VISE says that it loads packages.
+    pub supported: bool,
+    pub items: Vec<ViseItem>,
+    /// Folders VISE would skip: no usable `vise.mod.json`.
+    pub unreadable: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -74,91 +101,16 @@ pub struct ViseItem {
     pub enabled: bool,
     pub size: u64,
     pub conflict: bool,
+    /// A package's own name and version.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    /// The program files a package loads.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub native: Vec<String>,
     path: PathBuf,
 }
 
-fn safe_name(name: &str) -> bool {
-    let stem = name
-        .split('.')
-        .next()
-        .unwrap_or_default()
-        .trim_end()
-        .to_ascii_uppercase();
-    !name.is_empty()
-        && !name.ends_with(['.', ' '])
-        && !name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
-        && !name.chars().any(char::is_control)
-        && !matches!(
-            stem.as_str(),
-            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
-        )
-        && !["COM", "LPT"].iter().any(|prefix| {
-            stem.strip_prefix(prefix).is_some_and(|rest| {
-                matches!(
-                    rest,
-                    "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
-                )
-            })
-        })
-}
-
-#[cfg(windows)]
-fn is_reparse_point(attributes: u32) -> bool {
-    attributes & 0x400 != 0 // FILE_ATTRIBUTE_REPARSE_POINT, including junctions
-}
-
-// symlink_metadata also sees dangling links, which must never count as free names.
-pub(crate) fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
-    let meta = match fs::symlink_metadata(path) {
-        Ok(meta) => meta,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e).with_context(|| format!("Checking {}", path.display())),
-    };
-    #[cfg(windows)]
-    let linked = {
-        use std::os::windows::fs::MetadataExt;
-        is_reparse_point(meta.file_attributes())
-    };
-    #[cfg(not(windows))]
-    let linked = meta.is_symlink();
-    ensure!(
-        !linked,
-        "Linked paths cannot be managed: {}",
-        path.display()
-    );
-    Ok(Some(meta))
-}
-
-/// Check each ancestor before descending. Missing directories are allowed only for
-/// the fixed default folder and safe relative VISE folders, which Open can create.
-fn check_dir(dir: &Path) -> Result<bool> {
-    ensure!(
-        dir.is_absolute() && dir.parent().is_some(),
-        "Choose a local folder, not a drive root"
-    );
-    #[cfg(windows)]
-    ensure!(
-        matches!(dir.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), std::path::Prefix::Disk(_))),
-        "Choose a local drive path"
-    );
-    for part in dir.components() {
-        match part {
-            Component::Prefix(_) | Component::RootDir => (),
-            Component::Normal(name) if name.to_str().is_some_and(safe_name) => (),
-            _ => bail!("Unsafe folder path: {}", dir.display()),
-        }
-    }
-    let ancestors: Vec<_> = dir.ancestors().collect();
-    for path in ancestors.into_iter().rev() {
-        let Some(meta) = metadata(path)? else {
-            return Ok(false);
-        };
-        ensure!(meta.is_dir(), "{} is not a directory", path.display());
-    }
-    Ok(true)
-}
-
-fn runner(config: &Config) -> Result<&Path> {
+pub(crate) fn runner(config: &Config) -> Result<&Path> {
     let exe = &config.paths.larp_exe;
     let dir = exe.parent().context("Choose the VODKA core in Settings → Launcher → Folders first.")?;
     ensure!(
@@ -367,6 +319,8 @@ fn scan(dir: &Path, vise_ext: Option<&str>) -> Result<Vec<ViseItem>> {
                 path,
                 size: meta.len(),
                 conflict: false,
+                title: String::new(),
+                native: Vec::new(),
             });
         }
     }
@@ -459,105 +413,8 @@ fn native_mods(folders: &[ModFolder], warnings: &mut Vec<String>) -> Vec<ModEntr
     mods
 }
 
-const PROXY: &str = "xinput1_4.dll";
-const PROXY_OFF: &str = "xinput1_4.dll.off";
-const PROXY_DISABLED: &str = "xinput1_4.dll.disabled";
-
-fn read_optional(path: &Path, limit: u64) -> Result<Option<Vec<u8>>> {
-    let Some(meta) = metadata(path)? else {
-        return Ok(None);
-    };
-    ensure!(
-        meta.is_file() && meta.len() <= limit,
-        "Invalid or oversized {}",
-        path.display()
-    );
-    let mut bytes = Vec::new();
-    fs::File::open(path)?
-        .take(limit + 1)
-        .read_to_end(&mut bytes)?;
-    ensure!(bytes.len() as u64 <= limit, "Oversized {}", path.display());
-    Ok(Some(bytes))
-}
-
-fn verify_proxy(dir: &Path, path: &Path) -> Result<()> {
-    // The Windows installer only tracks names, which outlive a replacement DLL.
-    // Identify the actual adapter via its bootstrap export lookup and environment
-    // flag (VISE adapters/xinput1_4/proxy.cpp), without executing it.
-    let bytes = read_optional(path, 16 * 1024 * 1024)?.context("VISE proxy is missing")?;
-    let bootstrap = b"vise_core_bootstrap\0";
-    let flag: Vec<u8> = "VISE_XINPUT_NO_BOOTSTRAP\0"
-        .encode_utf16()
-        .flat_map(u16::to_le_bytes)
-        .collect();
-    ensure!(
-        bytes.starts_with(b"MZ")
-            && bytes.windows(bootstrap.len()).any(|s| s == bootstrap)
-            && bytes.windows(flag.len()).any(|s| s == flag),
-        "Cannot verify {} as the VISE proxy. It was left untouched.",
-        path.display()
-    );
-    for (file, schema) in [
-        (".vise-install-manifest.json", "vise.installer_manifest.v1"),
-        (".vise-manage-manifest.json", "vise.manage-manifest.v1"),
-        (".vise-stage-manifest.json", "vise.stage-manifest.v1"),
-    ] {
-        let Some(json) = read_optional(&dir.join(file), 4 * 1024 * 1024)? else {
-            continue;
-        };
-        let manifest: serde_json::Value =
-            serde_json::from_slice(&json).with_context(|| format!("Reading {file}"))?;
-        ensure!(
-            manifest["schema"] == schema,
-            "Unexpected VISE manifest format in {file}"
-        );
-        if schema == "vise.installer_manifest.v1" {
-            let tracked = manifest["installed_files"]
-                .as_array()
-                .context("Missing VISE installer file list")?;
-            ensure!(
-                tracked
-                    .iter()
-                    .any(|p| p.as_str().is_some_and(|p| p.eq_ignore_ascii_case(PROXY))),
-                "The VISE installer does not claim this proxy"
-            );
-            continue;
-        }
-        let files = manifest["files"]
-            .as_array()
-            .context("Missing VISE file list")?;
-        let expected = files
-            .iter()
-            .find(|entry| {
-                entry["path"]
-                    .as_str()
-                    .is_some_and(|p| p.eq_ignore_ascii_case(PROXY))
-            })
-            .and_then(|entry| entry["sha256"].as_str())
-            .context("Missing VISE proxy hash")?;
-        ensure!(
-            expected.eq_ignore_ascii_case(&format!("{:x}", Sha256::digest(&bytes))),
-            "VISE proxy differs from {file}"
-        );
-    }
-    Ok(())
-}
-
 fn proxy(dir: &Path) -> Result<PathBuf> {
-    let mut found = None;
-    for name in [PROXY, PROXY_OFF, PROXY_DISABLED] {
-        let path = dir.join(name);
-        if metadata(&path)?.is_some() {
-            ensure!(
-                found.is_none(),
-                "Multiple xinput1_4 proxies are present. Resolve the conflict first."
-            );
-            found = Some(path);
-        }
-    }
-    let path = found.context("VISE proxy is missing")?;
-    verify_proxy(dir, &path)?;
-    Ok(path)
+    verified_proxy(dir).map(|(path, _)| path)
 }
 
 fn vise_root(config: &Config) -> Result<Option<&Path>> {
@@ -571,6 +428,13 @@ struct ViseConfig {
     plugins: PathBuf,
     scripts: PathBuf,
     watch: bool,
+}
+
+impl ViseConfig {
+    /// VISE looks for packages beside its scripts folder.
+    fn packages(&self) -> PathBuf {
+        self.scripts.with_file_name("packages")
+    }
 }
 
 fn relative_dir(root: &Path, value: &str) -> Result<PathBuf> {
@@ -592,6 +456,107 @@ fn relative_dir(root: &Path, value: &str) -> Result<PathBuf> {
     ensure!(path != root, "VISE needs a subfolder");
     check_dir(&path)?;
     Ok(path)
+}
+
+/// `vise.mod.json`, as far as the list needs it (VISE's modding guide).
+#[derive(serde::Deserialize)]
+struct Manifest {
+    schema: String,
+    id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    plugins: Vec<String>,
+}
+
+/// VISE's rule for a package's id, which is also its folder's name.
+fn package_id(id: &str) -> bool {
+    let reserved = ["lib", "examples", ".data", ".disabled"];
+    safe_name(id)
+        && id.len() <= 64
+        && id.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        && !id.contains("..")
+        && !reserved.iter().any(|name| id.eq_ignore_ascii_case(name))
+}
+
+fn manifest(dir: &Path, id: &str) -> Result<Manifest> {
+    let bytes = read_optional(&dir.join("vise.mod.json"), 256 * 1024)?.context("No vise.mod.json")?;
+    let text = std::str::from_utf8(&bytes)?.trim_start_matches('\u{feff}');
+    let manifest: Manifest = serde_json::from_str(text)?;
+    ensure!(manifest.schema == "vise.mod.v1" && manifest.id == id && package_id(id), "Not a package");
+    Ok(manifest)
+}
+
+/// Whether the installed VISE lists packages among its features. Its guide
+/// asks launchers to read that, not the version.
+fn loads_packages(dir: &Path) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Bundle {
+        #[serde(default)]
+        features: Vec<String>,
+    }
+    read_optional(&dir.join("vise-bundle.json"), 256 * 1024)
+        .ok()
+        .flatten()
+        .and_then(|bytes| {
+            let text = std::str::from_utf8(&bytes).ok()?;
+            serde_json::from_str::<Bundle>(text.trim_start_matches('\u{feff}')).ok()
+        })
+        .is_some_and(|bundle| bundle.features.iter().any(|f| f == "packages"))
+}
+
+/// The mods in `packages`, one folder each, and in its `.disabled`.
+fn packages(dir: &Path, supported: bool) -> Result<Option<VisePackages>> {
+    if !check_dir(dir)? {
+        return Ok(supported.then(|| VisePackages {
+            dir: dir.to_owned(),
+            supported,
+            items: Vec::new(),
+            unreadable: Vec::new(),
+        }));
+    }
+    let (mut items, mut unreadable) = (Vec::<ViseItem>::new(), Vec::new());
+    for enabled in [true, false] {
+        let folder = if enabled { dir.to_owned() } else { dir.join(".disabled") };
+        if !check_dir(&folder)? {
+            continue;
+        }
+        for entry in fs::read_dir(&folder)? {
+            let entry = entry?;
+            let Ok(id) = entry.file_name().into_string() else {
+                continue;
+            };
+            if id.starts_with('.') || !entry.file_type()?.is_dir() {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(manifest) = manifest(&path, &id) else {
+                unreadable.push(id);
+                continue;
+            };
+            let name = if manifest.name.trim().is_empty() { &id } else { manifest.name.trim() };
+            items.push(ViseItem {
+                title: format!("{name} {}", manifest.version.trim()).trim_end().to_owned(),
+                native: manifest.plugins,
+                name: id,
+                enabled,
+                size: 0,
+                conflict: false,
+                path,
+            });
+        }
+    }
+    let ids: Vec<_> = items.iter().map(|item| item.name.to_lowercase()).collect();
+    for item in &mut items {
+        let id = item.name.to_lowercase();
+        item.conflict = ids.iter().filter(|other| **other == id).count() > 1;
+    }
+    items.sort_by_key(|item| item.title.to_lowercase());
+    unreadable.sort();
+    Ok(Some(VisePackages { dir: dir.to_owned(), supported, items, unreadable }))
 }
 
 // Mirror the relevant core_config.cpp keys, BOM, case and inline comment rules.
@@ -656,16 +621,26 @@ fn vise(config: &Config, warnings: &mut Vec<String>) -> Result<Option<Vise>> {
             Vec::new()
         }
     };
+    let (plugins, scripts) = (read(&settings.plugins, "asi"), read(&settings.scripts, "luau"));
+    let packages = packages(&settings.packages(), loads_packages(dir)).unwrap_or_else(|e| {
+        warnings.push(format!("{}: {e:#}", settings.packages().display()));
+        None
+    });
     Ok(Some(Vise {
         dir: dir.to_owned(),
         enabled,
         can_toggle,
         watch: settings.watch,
-        plugins: read(&settings.plugins, "asi"),
-        scripts: read(&settings.scripts, "luau"),
+        plugins,
+        scripts,
+        packages,
         plugins_dir: settings.plugins,
         scripts_dir: settings.scripts,
     }))
+}
+
+pub(crate) fn inherited_mod_opt_out() -> bool {
+    env::var("LARP_NO_MODS").is_ok_and(|s| s.trim() == "1")
 }
 
 pub fn list(config: &Config) -> ModList {
@@ -682,12 +657,13 @@ pub fn list(config: &Config) -> ModList {
     };
     ModList {
         folders,
-        mods,
+        faster_mp: fastermp::status(&mods),
+        mods: mods.into_iter().filter(|m| !fastermp::owns(&m.name)).collect(),
         quit_game: quit_game::status(vise.as_ref()),
         vise,
         warnings,
         updates: HashMap::new(),
-        no_mods: env::var("LARP_NO_MODS").is_ok_and(|s| s.trim() == "1"),
+        no_mods: inherited_mod_opt_out(),
     }
 }
 
@@ -713,12 +689,12 @@ pub fn open_target(config: &Config, kind: &str) -> Result<PathBuf> {
     let dir = match kind {
         "default" => runner(config)?.join("mods"),
         "extra" => return extra_dir(config)?.context("No extra mods folder selected"),
-        "plugins" | "scripts" => {
+        "plugins" | "scripts" | "packages" => {
             let settings = vise_config(vise_root(config)?.context("VISE is not installed")?)?;
-            if kind == "plugins" {
-                settings.plugins
-            } else {
-                settings.scripts
+            match kind {
+                "plugins" => settings.plugins,
+                "scripts" => settings.scripts,
+                _ => settings.packages(),
             }
         }
         _ => bail!("Unknown mods folder"),
@@ -780,7 +756,8 @@ fn move_file(from: &Path, to: &Path) -> Result<()> {
         );
     }
     ensure!(
-        metadata(from)?.is_some_and(|m| m.is_file()),
+        // A package moves as a whole folder.
+        metadata(from)?.is_some_and(|m| m.is_file() || m.is_dir()),
         "File disappeared. Refresh and try again."
     );
     ensure!(metadata(to)?.is_none(), "{} already exists", to.display());
@@ -833,16 +810,25 @@ pub fn set_vise_enabled(config: &Config, enabled: bool) -> Result<()> {
 
 pub fn set_vise_item_enabled(config: &Config, kind: &str, name: &str, enabled: bool) -> Result<()> {
     let settings = vise_config(vise_root(config)?.context("VISE is not installed")?)?;
-    let (folder, ext) = match kind {
-        "plugin" => (settings.plugins, "asi"),
-        "script" => (settings.scripts, "luau"),
-        _ => bail!("Unknown VISE item kind"),
+    let (folder, items) = if kind == "package" {
+        ensure!(package_id(name), "Invalid VISE {kind} name");
+        let dir = settings.packages();
+        let found = packages(&dir, false)?.map_or_else(Vec::new, |found| found.items);
+        (dir, found)
+    } else {
+        let (folder, ext) = match kind {
+            "plugin" => (settings.plugins, "asi"),
+            "script" => (settings.scripts, "luau"),
+            _ => bail!("Unknown VISE item kind"),
+        };
+        ensure!(
+            safe_name(name) && ext_is(name, ext),
+            "Invalid VISE {kind} name"
+        );
+        let found = scan(&folder, Some(ext))?;
+        (folder, found)
     };
-    ensure!(
-        safe_name(name) && ext_is(name, ext),
-        "Invalid VISE {kind} name"
-    );
-    let item = scan(&folder, Some(ext))?
+    let item = items
         .into_iter()
         .find(|i| i.name == name)
         .context("VISE item no longer listed. Refresh and try again.")?;
@@ -903,6 +889,23 @@ mod tests {
     }
 
     #[test]
+    fn native_play_only_uses_the_verified_active_adapter() {
+        let f = Fixture::new();
+        assert!(native_vise_identity(&f.root).is_none());
+        f.install_vise();
+        let identity = native_vise_identity(&f.root).unwrap();
+        assert_eq!(identity.len(), 129);
+        fs::write(f.root.join("vise_core.dll"), b"replacement").unwrap();
+        assert_ne!(native_vise_identity(&f.root).unwrap(), identity);
+        fs::rename(f.root.join(PROXY), f.root.join(PROXY_OFF)).unwrap();
+        assert!(native_vise_identity(&f.root).is_none());
+        fs::write(f.root.join(PROXY), b"MZ other adapter").unwrap();
+        assert!(native_vise_identity(&f.root).is_none());
+        fs::remove_file(f.root.join(PROXY_OFF)).unwrap();
+        assert!(native_vise_identity(&f.root).is_none());
+    }
+
+    #[test]
     fn profiles_restore_native_vise_and_script_choices_after_restart() -> Result<()> {
         use profiles::{Action, edit};
         let f = Fixture::new();
@@ -957,6 +960,60 @@ mod tests {
         edit(base, config, Action::Delete)?;
         assert_eq!(profiles::summary(base)?.active, "Default");
         assert!(default_file.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn packages_are_listed_toggled_as_one_folder_and_kept_in_profiles() -> Result<()> {
+        use profiles::{Action, edit};
+        let f = Fixture::new();
+        f.install_vise();
+        let dir = f.root.join("packages");
+        let shown = |config: &Config| list(config).vise.unwrap().packages;
+        // Neither a folder nor a VISE that loads packages: nothing to show.
+        assert!(shown(&f.config).is_none());
+        fs::write(f.root.join("vise-bundle.json"), br#"{"features":["later","packages"]}"#)?;
+        assert!(shown(&f.config).is_some_and(|p| p.supported && p.items.is_empty()));
+        let add = |id: &str, text: &str| -> Result<()> {
+            fs::create_dir_all(dir.join(id).join("scripts"))?;
+            fs::write(dir.join(id).join("scripts/main.luau"), b"print(1)")?;
+            Ok(fs::write(dir.join(id).join("vise.mod.json"), text)?)
+        };
+        add("deliveries", "\u{feff}{\"schema\":\"vise.mod.v1\",\"id\":\"deliveries\",\"name\":\"Night Deliveries\",\"version\":\"1.2\",\"plugins\":[\"plugins/a.asi\"],\"new\":1}")?;
+        add("plain", r#"{"schema":"vise.mod.v1","id":"plain"}"#)?;
+        add("renamed", r#"{"schema":"vise.mod.v1","id":"original"}"#)?;
+        add("broken", "{")?;
+        fs::create_dir(dir.join("no manifest"))?;
+        fs::write(dir.join("readme.txt"), [])?;
+        let found = shown(&f.config).unwrap();
+        let titles: Vec<_> = found.items.iter().map(|i| (i.title.as_str(), i.enabled, i.native.len())).collect();
+        assert_eq!(titles, [("Night Deliveries 1.2", true, 1), ("plain", true, 0)]);
+        assert_eq!(found.unreadable, ["broken", "no manifest", "renamed"]);
+        assert!(list(&f.config).warnings.is_empty(), "a broken package does not lock the profiles");
+
+        set_vise_item_enabled(&f.config, "package", "deliveries", false)?;
+        assert!(dir.join(".disabled/deliveries/scripts/main.luau").exists() && !dir.join("deliveries").exists());
+        assert!(set_vise_item_enabled(&f.config, "package", "deliveries", false).is_err());
+        for name in ["../plain", "renamed", ".disabled", ""] {
+            assert!(set_vise_item_enabled(&f.config, "package", name, false).is_err(), "{name}");
+        }
+        let base = f._temp.path();
+        let config = edit(base, f.config, Action::Create("Free".into()))?;
+        assert!(shown(&config).unwrap().items.iter().all(|i| !i.enabled));
+        set_vise_item_enabled(&config, "package", "deliveries", true)?;
+        let config = edit(base, config, Action::Select("Default".into()))?;
+        let enabled = |config: &Config| -> Vec<_> {
+            shown(config).unwrap().items.into_iter().filter(|i| i.enabled).map(|i| i.name).collect()
+        };
+        assert_eq!(enabled(&config), ["plain"]);
+        let config = edit(base, config, Action::Select("Free".into()))?;
+        assert_eq!(enabled(&config), ["deliveries"]);
+
+        // Two copies leave no clear switch, and nothing is overwritten.
+        fs::create_dir_all(dir.join(".disabled/deliveries"))?;
+        fs::copy(dir.join("deliveries/vise.mod.json"), dir.join(".disabled/deliveries/vise.mod.json"))?;
+        assert!(shown(&config).unwrap().items.iter().filter(|i| i.conflict).count() == 2);
+        assert!(set_vise_item_enabled(&config, "package", "deliveries", false).is_err());
         Ok(())
     }
 

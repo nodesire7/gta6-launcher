@@ -37,7 +37,7 @@ function fixture() {
     drawSettingsTabContent() { button.isConnected = false },
     updateChrome() {}, renderPane() {}, updateFactsBar() {}, setNotice(message) { state.notice = message },
     started: [], starting: false, runtimeBusy: false, modsBusy: false, telemetry: {},
-    setPlayWhenDone() {}, resetLiveMetrics() {}, isBusyProcess: () => state.starting, flushPendingWrites: () => state.configQueue,
+    setPlayWhenDone() {}, resetLiveMetrics() {}, isBusyProcess: () => state.starting, flushPendingWrites: () => state.configQueue, startOnQuality: async () => {}, handOverServer: async () => {},
     cacheWrite: undefined, structuredClone, configQueue: Promise.resolve(), savingCount: 0,
     updateSyncPill() {}, flashSaved() {}, reportSaveFailure(error) { state.notice = error },
     open: () => state.pick,

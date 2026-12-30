@@ -11,6 +11,14 @@ pub(super) const SWITCH: &str = "LARP_D3D12_DRED";
 /// Clean runs in a row after which the details go off again.
 const CLEAN_RUNS: u8 = 3;
 
+#[cfg(windows)]
+pub(super) fn requested(child: &Command) -> Option<std::ffi::OsString> {
+    match child.get_envs().find(|(key, _)| key.eq_ignore_ascii_case(SWITCH)) {
+        Some((_, value)) => value.map(OsStr::to_owned),
+        None => std::env::var_os(SWITCH),
+    }
+}
+
 fn file(base: &Path) -> PathBuf {
     base.join("gpu-details.txt")
 }

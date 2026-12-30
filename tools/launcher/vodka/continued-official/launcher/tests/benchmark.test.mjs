@@ -14,7 +14,7 @@ function load(file, bindings, result) {
 
 function fixture(overrides = {}) {
   const calls = []
-  const idle = { active: false, cacheReady: false, downloading: false, virageInstalled: false, virageVersion: '0.7.3', runs: [] }
+  const idle = { active: false, cacheReady: false, downloading: false, virageInstalled: false, virageVersion: '1.0.0', runs: [] }
   const options = modules.find(module => module.fileName === 'render.ts').statements
     .find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'resolutionOptions')
   const resolutionOptions = runInNewContext(launcherScript(options.getText() + '\n;resolutionOptions'), {
@@ -31,7 +31,7 @@ function fixture(overrides = {}) {
     benchmarkHistory: async () => idle, updateChrome() {}, definitions: new Map(),
     flushPendingWrites: async () => calls.push('flush'), startBenchmark: async () => calls.push('start'),
     ...overrides,
-  }, '({ page, renderBenchmark, renderDetail, manageRun, refresh, start })')
+  }, '({ page, renderBenchmark, renderDetail, manageRun, refresh, start, selectable, unavailableReason, reportRuns })')
   api.page.history = { ...idle }
   return { ...api, calls }
 }
@@ -56,6 +56,46 @@ test('Benchmark explains the initial download and distinguishes it from running 
   assert.match(renderBenchmark(), /Running…/)
   page.stopping = true
   assert.match(renderBenchmark(), /Stopping…/)
+})
+
+test('Native needs its own preparation and labels runs independently of the current selection', async () => {
+  const config = {
+    paths: { gameDir: 'game', larpExe: 'core', dataDir: 'data', cacheDir: 'cache' },
+    launch: { console: 'series-x', renderer: 'native' },
+  }
+  const process = { kind: 'shaders', active: false, failed: false, cancelled: false }
+  const storage = new Map()
+  const bindings = {
+    config, values: {}, process, shaderStats: { newlyTranslated: null },
+    hardware: { gpu: 'fixture' }, boot: { appVersion: '1' }, pathStates: { cacheDir: { state: 'ready' } },
+    localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) },
+  }
+  const prepare = () => load('preparation.ts', { ...bindings }, '({ beginPreparation, finishPreparation, shadersReady })')
+  const preparation = prepare()
+  const { page, refresh, renderBenchmark, renderDetail } = fixture({
+    config, shadersReady: preparation.shadersReady,
+    benchmarkHistory: async () => ({ active: false, cacheReady: true, runs: [] }),
+  })
+  await refresh()
+  assert.match(renderBenchmark(), /Benchmark · Native/)
+  assert.match(renderBenchmark(), /data-bench-start disabled/)
+  for (const reason of ['failed', 'cancelled']) {
+    preparation.beginPreparation()
+    process[reason] = true
+    preparation.finishPreparation()
+    process[reason] = false
+    assert.match(renderBenchmark(), /data-bench-start disabled/)
+  }
+  preparation.beginPreparation()
+  preparation.finishPreparation()
+  assert.doesNotMatch(renderBenchmark(), /data-bench-start disabled/)
+  assert.equal(prepare().shadersReady(), true)
+  const run = { id: 'run-2', started: 2, variant: 0, repeat: 1, track: 'atlantic', passes: [], settings: { renderer: 'native' } }
+  page.history.runs = [run]
+  config.launch.renderer = 'normal'
+  assert.match(renderBenchmark(), /Native · Current settings/)
+  assert.match(renderDetail(run), /Native · /)
+  assert.match(renderDetail({ ...run, settings: {} }), /Legacy · /)
 })
 
 test('A populated cache unlocks a restarted launcher and profile changes only add a hint', async () => {
@@ -132,10 +172,11 @@ test('PNG report uses its translated heading and finite chart coordinates for in
   for (const ms of [0, -1, Infinity, NaN, Number.MIN_VALUE]) assert.equal(fpsAt(ms), 0)
   assert.equal(fpsAt(20), 50)
   await renderReport([{ summary: { fps_mean: 60, frametime_p95_ms: 0, frametime_p99_ms: -1 } }], {
-    title: 'Rapport', credit: 'Avec VIrage', track: 'Atlantic', name: () => 'A', number: String, vram: () => 'VRAM  5.8 GB', settings: () => [],
+    title: 'Rapport', credit: 'Avec VIrage', track: 'Atlantic', name: () => 'A', renderer: () => 'Native', number: String, vram: () => 'VRAM  5.8 GB', settings: () => [],
     metrics: ['FPS', 'p95', 'p99'],
   })
   assert.ok(labels.includes('Rapport · Atlantic'))
+  assert.ok(labels.some(label => label.includes('Native')))
   assert.ok(labels.includes('VRAM  5.8 GB'))
   assert.ok(labels.some(label => label.startsWith('Avec VIrage')))
 })
@@ -153,6 +194,23 @@ test('Runs show their peak video memory, and older ones without a record a dash'
   assert.doesNotMatch(renderDetail(page.history.runs[1]), /Peak VRAM/)
   page.history.runs = [run('b', null)]
   assert.doesNotMatch(renderBenchmark(), / GB<\/td>/)
+})
+
+test('Runs are compared only if the same generation of VIrage measured them', () => {
+  const { page, selectable, unavailableReason, reportRuns } = fixture()
+  const run = (id, virage) => ({
+    id, virage, batch: 'b', variant: 0, repeat: 1, warmup: false, started: 1, track: 'atlantic', trackHash: 't', status: 'complete',
+    passes: [], settings: {}, summary: { fps_mean: 60, frametime_p95_ms: 20, frametime_p99_ms: 25 },
+  })
+  const [old, one, next] = page.history.runs = [run('a', '0.7.3'), run('b', '1.0.0'), run('c', '1.0.1')]
+  page.selected = ['b']
+  assert.equal(selectable(next), true)
+  assert.equal(selectable(old), false)
+  assert.match(unavailableReason(old), /another version of VIrage/)
+  page.selected = ['b', 'c']
+  assert.equal(reportRuns().length, 2)
+  page.selected = ['a', one.id]
+  assert.equal(reportRuns(), undefined)
 })
 
 test('Missing load counters explain how to rebuild them, other failures do not', () => {

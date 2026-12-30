@@ -1,3 +1,4 @@
+// VODKA Continued, 2026-12-28. Apply the desktop's NVIDIA package policy to Play native (ciborg900 #448).
 use super::*;
 
 pub fn runtime_dir(exe: &Path) -> Result<PathBuf> {
@@ -92,6 +93,26 @@ impl<'a> FrameGenChoice<'a> {
     }
 }
 
+// The separate Play native process reads its own settings after the
+// launcher chooses the card. Share the same eligibility rules, then
+// decide whether to load the unlocker once the effective rate is known.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum NvidiaHook {
+    None,
+    Int8,
+    MfgFrom2x,
+    MfgFrom3x,
+}
+
+pub(super) fn nvidia_hook(launch: &config::LaunchOptions, arch: Option<&str>) -> NvidiaHook {
+    match arch {
+        Some("turing" | "ampere") if launch.dlss_int8 != "off" => NvidiaHook::Int8,
+        Some("turing" | "ampere") if launch.use_mfg_unlocker => NvidiaHook::MfgFrom2x,
+        Some("ada") if launch.use_mfg_unlocker => NvidiaHook::MfgFrom3x,
+        _ => NvidiaHook::None,
+    }
+}
+
 /// Load the unlocker only for an active DLSS choice. Selecting it later
 /// needs a device restart. Keep in step with launchHook in runtimePlan.ts.
 pub(super) fn dlss_fg_runtime(
@@ -105,15 +126,11 @@ pub(super) fn dlss_fg_runtime(
     if !streamline_present || choice.xess.is_some() || !(int8 || launch.use_mfg_unlocker) {
         return DlssFg::NoPlugin;
     }
-    match nvidia_arch().as_deref() {
-        Some("turing" | "ampere") if int8 => DlssFg::Int8,
-        Some("turing" | "ampere") if launch.use_mfg_unlocker && choice.starts_dlss() => DlssFg::Unlocker,
+    match nvidia_hook(launch, nvidia_arch().as_deref()) {
+        NvidiaHook::Int8 => DlssFg::Int8,
+        NvidiaHook::MfgFrom2x if choice.starts_dlss() => DlssFg::Unlocker,
         // Native 2x is ready without a plugin (#3798).
-        Some("ada")
-            if launch.use_mfg_unlocker && choice.starts_dlss() && choice.multiplier != "2x" =>
-        {
-            DlssFg::Unlocker
-        }
+        NvidiaHook::MfgFrom3x if choice.starts_dlss() && choice.multiplier != "2x" => DlssFg::Unlocker,
         _ => DlssFg::NoPlugin,
     }
 }
@@ -127,7 +144,8 @@ pub(super) fn resolve_mfg_unlocker(
     if runtime != DlssFg::Unlocker {
         return Ok(None);
     }
-    if !launch.mfg_unlocker.as_os_str().is_empty() {
+    // A file that is gone does not stop the game: the installed one is used, or none.
+    if launch.mfg_unlocker.is_file() {
         config::validate_path("mfgUnlocker", &launch.mfg_unlocker)?;
         return Ok(Some(launch.mfg_unlocker.clone()));
     }
@@ -139,69 +157,8 @@ pub(super) fn resolve_mfg_unlocker(
     .find(|file| file.is_file()))
 }
 
-/// The MFG Unlocker's overlay settings, beside the working directory.
-pub(super) const MFG_UI_INI: &str = "RTX40MFG-UI.ini";
-
-/// `text` (an `RTX40MFG-UI.ini`) with `[Overlay] FirstLaunchMenuShown=1`, so
-/// the unlocker does not open its menu over the game on the first start, or
-/// `None` when it already says so. Users still open it with its hotkey.
-pub(super) fn mfg_menu_marked_seen(text: &str) -> Option<String> {
-    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
-    let mut section = String::new();
-    let mut overlay_end = None;
-    for (i, line) in lines.iter_mut().enumerate() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') {
-            section = trimmed.to_ascii_lowercase();
-            continue;
-        }
-        if section == "[overlay]" {
-            overlay_end = Some(i + 1);
-            if let Some((key, value)) = trimmed.split_once('=')
-                && key.trim().eq_ignore_ascii_case("FirstLaunchMenuShown")
-            {
-                if value.trim() == "1" {
-                    return None;
-                }
-                *line = "FirstLaunchMenuShown=1".to_owned();
-                return Some(lines.join("\r\n") + "\r\n");
-            }
-        }
-    }
-    match overlay_end.or_else(|| {
-        lines
-            .iter()
-            .position(|l| l.trim().eq_ignore_ascii_case("[overlay]"))
-            .map(|i| i + 1)
-    }) {
-        Some(at) => lines.insert(at, "FirstLaunchMenuShown=1".to_owned()),
-        None => {
-            if lines.last().is_some_and(|l| !l.trim().is_empty()) {
-                lines.push(String::new());
-            }
-            lines.push("[Overlay]".to_owned());
-            lines.push("FirstLaunchMenuShown=1".to_owned());
-        }
-    }
-    Some(lines.join("\r\n") + "\r\n")
-}
-
-pub(super) fn mark_mfg_menu_seen(root: &Path) {
-    // VODKA already configures the unlocker: keep its first-launch menu closed.
-    let ini = root.join(MFG_UI_INI);
-    // Only a missing file is an empty one: a file that cannot be read as
-    // text keeps the user's settings instead of being replaced.
-    let text = match fs::read_to_string(&ini) {
-        Ok(text) => Some(text),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(String::new()),
-        Err(error) => {
-            eprintln!("could not read {}: {error}", ini.display());
-            None
-        }
-    };
-    if let Some(seen) = text.as_deref().and_then(mfg_menu_marked_seen)
-        && let Err(error) = fs::write(&ini, seen)
-    {
-        eprintln!("could not write {}: {error}", ini.display());
-    }
-}
+#[path = "../../../../native/mfg_menu.rs"]
+mod mfg_menu;
+pub(super) use mfg_menu::mark_mfg_menu_seen;
+#[cfg(test)]
+pub(super) use mfg_menu::{MFG_UI_INI, mfg_menu_marked_seen};

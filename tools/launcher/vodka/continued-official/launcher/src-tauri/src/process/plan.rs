@@ -62,6 +62,7 @@ pub(super) fn configure_for_vendor(
         config.launch.dlss_int8 = "off".into();
         config.launch.dlss_preset = DEFAULT.into();
         config.launch.rr_preset = "auto".into();
+        config.launch.path_tracing = false;
     }
     Ok(nvidia)
 }
@@ -76,7 +77,7 @@ pub(super) fn planned(
     planned_with_writes(ctx, config, root, kind, translate, true)
 }
 
-fn planned_with_writes(
+pub(super) fn planned_with_writes(
     ctx: &LaunchContext,
     config: &Config,
     root: &Path,
@@ -89,6 +90,18 @@ fn planned_with_writes(
     let create = |write| -> Result<Command> {
         let mut child = build(ctx, config, root, kind, warp.as_deref(), write, display)?;
         append_action_args(&mut child, config, kind, translate);
+        #[cfg(windows)]
+        if native::chosen(config, kind) {
+            if write {
+                return native::localized_command(&child, config, root, kind);
+            }
+            return native::command(&child, config, root, kind);
+        }
+        // XeSS uses a separate swap chain. Its saved multiplier would
+        // otherwise override the general frame generation Off setting.
+        if kind == Kind::Play && traces_paths(&config.launch) {
+            child.env_remove("LARP_XESS_FG");
+        }
         Ok(child)
     };
     if crate::platform::WRAPPED {
@@ -159,6 +172,37 @@ pub(crate) fn export_playtest_plan() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn path_tracing_suppresses_saved_xess_generation_for_this_launch_only() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let mut config = Config::default();
+        config.paths.game_dir = root.join("game");
+        config.paths.larp_exe = root.join("larp.exe");
+        config.paths.data_dir = root.join("data");
+        config.paths.cache_dir = root.join("cache");
+        fs::create_dir_all(&config.paths.game_dir).unwrap();
+        fs::write(config.paths.game_dir.join(GAME_EXE), b"fixture").unwrap();
+        let saved = Values::from([
+            ("frame_generator".into(), "xess".into()),
+            ("frame_generation".into(), "2x".into()),
+        ]);
+        settings::save(&config.paths.data_dir, &saved).unwrap();
+
+        for tracing in [false, true, false] {
+            config.launch.path_tracing = tracing;
+            let child = planned(&LaunchContext, &config, root, Kind::Play, false).unwrap();
+            let value = |key: &str| {
+                child.get_envs().find(|(k, _)| *k == key).and_then(|(_, v)| v?.to_str())
+            };
+            assert_eq!(value("VODKA_PT_FULL"), tracing.then_some("1"));
+            assert_eq!(value("LARP_FRAME_GENERATION"), tracing.then_some("off"));
+            assert_eq!(value("LARP_XESS_FG"), (!tracing).then_some("2"));
+        }
+        assert_eq!(settings::load(&config.paths.data_dir).unwrap(), saved);
+    }
 
     #[test]
     fn prepare_uses_the_gameplay_console_in_every_mode() {

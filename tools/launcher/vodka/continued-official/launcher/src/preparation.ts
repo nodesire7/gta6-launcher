@@ -12,10 +12,10 @@ function preparationInputs(profile = state.config.launch.console): string {
   const { launch } = state.config
   // Balanced and Full prepare pipelines for one console (`--console`). Fast has none.
   return JSON.stringify([preparationPaths(), launch.prepareMode, launch.prepareMode === 'fast' ? null : profile,
-    ...effects.map(key => state.values[key])])
+    ...effects.map(key => state.values[key]), ...(launch.renderer === 'native' ? ['native'] : [])])
 }
 
-let activeInputs: { paths: string; settings: string; profile: string } | undefined
+let activeInputs: { paths: string; settings: string; profile: string; native: boolean } | undefined
 // Benchmark variants can use a different profile from the one currently selected.
 const preparedProfiles = new Map<string, string>()
 let preparedInputs: string | undefined
@@ -62,7 +62,10 @@ function setPlayWhenDone(value: boolean): void {
 }
 
 function beginPreparation(): void {
-  activeInputs = { paths: preparationPaths(), settings: preparationInputs(), profile: state.config.launch.console }
+  activeInputs = {
+    paths: preparationPaths(), settings: preparationInputs(), profile: state.config.launch.console,
+    native: state.config.launch.renderer === 'native',
+  }
   preparedProfiles.delete(activeInputs.profile)
   keepPreparation(activeInputs.profile)
   preparedInputs = undefined
@@ -79,9 +82,11 @@ function finishPreparation(): boolean {
       status.failed || state.stopping || state.shaderStats.compatibility ||
       status.message === 'Shader translation finished in compatibility mode') return false
   const { done, total } = state.shaderStats
-  if (total != null && (!total || done == null || done < total)) return false
+  // A successful Native prepare publishes a checked generation without
+  // printing Normal's translation totals.
+  if (!inputs.native && total != null && (!total || done == null || done < total)) return false
   if (inputs.paths !== preparationPaths()) return false
-  if (state.shaderStats.newlyTranslated != null) {
+  if (inputs.native || state.shaderStats.newlyTranslated != null) {
     preparedInputs = inputs.settings
     preparedProfiles.set(inputs.profile, inputs.settings)
     keepPreparation(inputs.profile, inputs.settings)

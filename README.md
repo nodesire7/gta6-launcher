@@ -1,6 +1,6 @@
 # GTA6 中文启动器（独立仓库）
 
-本分支为 **GTA6 中文启动器 v2.35.4**。启动器使用 Vodka Continued 1.1.1 的官方界面与后端，保留多线路管理、独立汉化和 GBTGame 工具。各线路的发行包从自己的上游下载。
+本分支为 **GTA6 中文启动器 v2.36.0**。启动器使用 Vodka Continued 1.1.4 的官方界面与后端，保留多线路管理、独立汉化和 GBTGame 工具。各线路的发行包从自己的上游下载。
 
 [查看本次审查与验收记录](tools/launcher/vodka/GUI-REVIEW.md)
 
@@ -34,11 +34,20 @@
 
 「测试连接」只测试草稿。保存后新请求使用新配置，进行中的下载沿用原配置。检查失败会提示重试。浏览器外链和游戏联网沿用各自的设置。
 
+## Continued 1.1.4
+
+- 在「设置 → 图形 → 渲染器」选择 Native 或 Legacy。已使用 Legacy 的玩家可保留当前选择。Native 首次使用或组件变化时可能重新准备着色器，启动前会备份存档。路径追踪需用 Legacy。
+- 「多人游戏」提供 FasterMP 的安装和启用选项。需要玩家主动操作。版本菜单提供稳定版和测试版渠道，首次安装使用稳定版。1.1.4 的安装及修复包含配套的 Native 工具。
+- 「系统 → 运行库」可直接打开「线路统一代理」。运行库下载沿用系统、自定义、FastGitHub 或直连设置。已知大小且支持分段的 16 MiB 以上文件最多使用三路连接。单次任务中断流可继续，临时网络错误最多重试两次。不支持分段时回退为整包下载。手动批量安装时单项失败会继续处理其余组件，最后汇总。
+- 有固定 SHA-256 的官方压缩包经校验后保存在 `%LOCALAPPDATA%\GBTGame\Launcher\runtime-cache`，复用时再次校验。首次安装和后续修复共享 Direct3D 12 SDK 缓存。缓存占用磁盘空间，可在退出启动器后清理。取消或退出后不保留未下载完的分段。
+
 ## VODKA 游戏内中文
 
 [Vodka Continued 的独立中文包](tools/launcher/vodka-continued-zh/README.md)按官方程序 SHA-256 和构建号配对。自定义译文可放在 %LOCALAPPDATA%\GBTGame\Launcher\vodka-continued-zh\zh-CN.user.tsv。
 
-v2.35.4 内置 Continued 1.1.1、1.1.2 和 1.1.3 的中文程序。检查版本、获取 SHA-256 校验文件或请求更新包时，若连接在收到响应前意外中断，启动器会按原代理设置最多重试两次。启动时只使用通过校验的本地文件。后续上游版本缺少对应中文包时，启动器在后台修复，在线路页显示进度。此时可先使用官方原版，中文包就绪后下次启动自动加载。同一版本的同一份官方程序不会并行重复下载中文包。
+v2.36.0 内置 Continued 1.1.1、1.1.2、1.1.3 和 1.1.4 的 Legacy 中文程序。1.1.4 在「开始游戏」选择 Native 时使用独立目录中的匹配组件，复用相同中文词库。原版 Native 目录保留，单独的 Native 快捷入口仍使用原版。组件不匹配时自动回退，未收录的词条保留原文。后续 Native 版本需要另行适配。
+
+检查版本、获取 SHA-256 校验文件或请求更新包时，若连接在收到响应前意外中断，启动器会按原代理设置最多重试两次。启动时只使用通过校验的本地文件。后续上游版本缺少对应中文包时，启动器在后台修复，在线路页显示进度。此时可先使用官方原版，中文包就绪后下次启动自动加载。同一版本的同一份官方程序不会并行重复下载中文包。
 
 若中文包晚于上游发布或临时断网，保持启动器打开即可。首次失败后会在 1 分钟后重试，之后间隔为 5 分钟、15 分钟，再每 30 分钟重试。配套文件通过校验后停止。也可以在「线路」页点击「修复中文」立即重试，或保存新的代理设置触发检查。
 
@@ -70,6 +79,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\launcher\build.ps1
 产物：`tools\launcher\bin\GTA6中文启动器.exe`。
 要在离线时使用 VODKA v0.9.0 和 v0.9.1 游戏内中文，请按[中文运行时构建说明](tools/launcher/vodka-zh/README.md)准备文件，并将 `-VodkaZhRuntime090 <文件路径>` 和 `-VodkaZhRuntime091 <文件路径>` 传给构建脚本。
 
-若要内置 Continued 1.1.1 中文程序，将[与上游文件匹配的独立中文 EXE](../../releases/tag/vodka-continued-zh-1.1.1)通过 `-VodkaContinuedZhRuntime111 <文件路径>` 传给构建脚本。要内置 [Continued 1.1.2 中文程序](../../releases/tag/vodka-continued-zh-1.1.2)，请使用 `-VodkaContinuedZhRuntime112 <文件路径>`。[Continued 1.1.3 中文程序](../../releases/tag/vodka-continued-zh-1.1.3) 使用 `-VodkaContinuedZhRuntime113 <文件路径>`。三个参数可以同时传入，脚本会校验 SHA-256。
+若要内置 Continued 1.1.1 中文程序，将[与上游文件匹配的独立中文 EXE](../../releases/tag/vodka-continued-zh-1.1.1)通过 `-VodkaContinuedZhRuntime111 <文件路径>` 传给构建脚本。要内置 [Continued 1.1.2 中文程序](../../releases/tag/vodka-continued-zh-1.1.2)，请使用 `-VodkaContinuedZhRuntime112 <文件路径>`。[Continued 1.1.3 中文程序](../../releases/tag/vodka-continued-zh-1.1.3) 使用 `-VodkaContinuedZhRuntime113 <文件路径>`。[Continued 1.1.4 中文程序](../../releases/tag/vodka-continued-zh-1.1.4) 使用 `-VodkaContinuedZhRuntime114 <文件路径>`，另可传入 `-VodkaContinuedNativeZh114 <文件路径>` 内置[独立 Native 中文组件](tools/launcher/vodka-zh/continued-native-1.1.4.md)。这些参数可以同时传入，脚本会校验 SHA-256。
 
 构建过程会从上游下载 GPL 源码与校验过的运行库（SDL、WorldSmith 热修数据等），请保持网络可用。

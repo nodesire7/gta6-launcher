@@ -6,13 +6,21 @@ type ModFile = { name: string; path: string; enabled: boolean; conflict: boolean
 export type ModSource = { repo: string; version: string }
 export type ModUpdate = { source: ModSource; tag: string; available: boolean | null }
 export type ModChecks = Map<string, { source: ModSource; result: ModUpdate | string }>
+type Package = Omit<ModFile, 'path'> & { title?: string; native?: string[] }
 type NativeMod = ModFile & { folder: string; shadowed: boolean; viaViceHook: boolean }
 type Vise = {
   enabled: boolean; canToggle: boolean; pluginsDir: string; scriptsDir: string
   watch: boolean; plugins: ModFile[]; scripts: ModFile[]
+  /** Mods in one folder each, which newer VISE versions load. */
+  packages?: { dir: string; supported: boolean; items: Package[]; unreadable: string[] } | null
 }
 /** Quit Game in the pause menu, an optional download. */
-export type QuitGame = { installed: boolean; enabled: boolean; ownVise: boolean }
+export type QuitGame = {
+  installed: boolean; enabled: boolean; ownVise: boolean
+  viseVersion?: string | null; nativeQuitVersion?: string | null
+}
+/** FasterMP, a multiplayer mod, an optional download. */
+export type FasterMp = { installed: boolean; enabled: boolean; changing?: boolean } // Not enabled: a mod profile parked it.
 export interface ModList {
   profiles?: ModProfiles | null
   folders: { path: string; exists: boolean; default: boolean; fromEnv: boolean }[]
@@ -22,6 +30,8 @@ export interface ModList {
   vise: Vise | null
   /** Missing on Linux. */
   quitGame?: QuitGame | null
+  /** Missing on Linux. */
+  fasterMp?: FasterMp | null
   updates: Record<string, ModSource | null>
 }
 
@@ -30,7 +40,7 @@ export interface ModList {
 export type ModChange =
   | { kind: 'native' | 'vise' }
   | { kind: 'file'; path: string }
-  | { kind: 'plugin' | 'script'; name: string }
+  | { kind: 'plugin' | 'script' | 'package'; name: string }
 
 export function renderMods(list: ModList | undefined, extra: string, nativeOff: boolean, busy: boolean,
   { checks, progress }: { checks?: ModChecks; progress?: string } = {}) {
@@ -86,19 +96,35 @@ export function renderMods(list: ModList | undefined, extra: string, nativeOff: 
     }).join('')
   }).join('')
   const vise = list.vise
+  const quit = list.quitGame
+  const viseLabel = quit?.viseVersion ? `VISE ${quit.viseVersion}` : 'VISE'
   function group(kind: 'plugin' | 'script', path: string, files: ModFile[]) {
     const title = kind === 'plugin' ? t('Plugins') : t('Scripts')
     const inactive = !vise?.enabled || (kind === 'script' &&
       !vise.plugins.some(file => file.enabled && file.name.toLowerCase() === 'vise-luau.asi'))
-    return folder(kind + 's', path, title) + files.map(file =>
-      entry(file, row(file.name, { kind, name: file.name }, file.enabled, file.conflict ? conflict : inactive ? paused : '', file.conflict)),
-    ).join('')
+    return folder(kind + 's', path, title) + files.map(file => {
+      const version = kind === 'plugin' && !file.conflict && file.name.toLowerCase() === 'nativequit.asi'
+        && quit?.nativeQuitVersion
+      const label = version ? `${file.name} ${version}` : file.name
+      return entry(file, row(label, { kind, name: file.name }, file.enabled, file.conflict ? conflict : inactive ? paused : '', file.conflict))
+    }).join('')
+  }
+  function packageGroup() {
+    const found = vise?.packages
+    if (!found) return ''
+    return folder('packages', found.dir, t('Packages')) + found.items.map(item => {
+      const note = item.conflict ? conflict : !found.supported ? t('Needs a newer VISE') : !vise.enabled ? paused
+        : item.native?.length ? t('Contains program files: {0}', item.native.join(', ')) : ''
+      return row(item.title || item.name, { kind: 'package', name: item.name }, item.enabled, note, item.conflict)
+    }).join('') + (found.unreadable.length
+      ? `<p class="mod-note">${esc(t('VISE cannot read these folders: {0}', found.unreadable.join(', ')))}</p>` : '')
   }
   const visePanel = vise ? `
     <section class="mod-group">
-      ${row('VISE', { kind: 'vise' }, vise.enabled, vise.canToggle ? '' : t('Check the VISE installation.'), !vise.canToggle)}
+      ${row(viseLabel, { kind: 'vise' }, vise.enabled, vise.canToggle ? '' : t('Check the VISE installation.'), !vise.canToggle)}
       ${group('plugin', vise.pluginsDir, vise.plugins)}
       ${group('script', vise.scriptsDir, vise.scripts)}
+      ${packageGroup()}
       ${vise.scripts.length ? `<p class="mod-note">${esc(t('Scripts require vise-luau.asi.'))} ${vise.watch ? '' : esc(t('Live reload is off.'))}</p>` : ''}
     </section>` : ''
   const on = list.mods.filter(file => file.enabled && !file.conflict && !file.shadowed).length

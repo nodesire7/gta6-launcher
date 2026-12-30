@@ -3,6 +3,7 @@ import type { ImportResult } from '../api/saves'
 import { backendText } from '../backend-text'
 import { icons } from '../controls'
 import { renderNoticeActions, setNotice } from '../feedback'
+import { startOnQuality } from '../graphics-presets'
 import { t } from '../i18n'
 import { saveConfig } from '../persistence'
 import { shadersReady } from '../preparation'
@@ -237,6 +238,7 @@ async function finishSetup(): Promise<void> {
   finishing = true
   views.updateChrome()
   try {
+    await startOnQuality()
     // A fully auto-detected installation may never have needed a config write.
     if (state.boot.firstRun) await saveConfig()
     state.firstRunPending = false

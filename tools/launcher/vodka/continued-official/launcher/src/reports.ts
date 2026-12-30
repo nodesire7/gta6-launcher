@@ -67,7 +67,7 @@ function open(html: string): HTMLDialogElement {
   return dialog
 }
 
-const CONTENT = 'It contains your graphics card, processor, memory, Windows version, settings and the last lines of the log. User names, folder paths and network addresses are removed. Saves, screenshots and mod files are never sent.'
+const CONTENT = 'It contains your graphics card, processor, memory, Windows version, settings, frame rate and the last lines of the log. User names, folder paths and network addresses are removed. Saves, screenshots and mod files are never sent.'
 
 /** Asks once, at the first start of a version that can send reports. Closing the question is a no. */
 export function askForReports(): void {

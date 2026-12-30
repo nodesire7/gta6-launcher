@@ -26,6 +26,28 @@ function fixture() {
 }
 const inputs = html => html.match(/<input[^>]*>/g) ?? []
 
+test('verified versions follow the VISE and NativeQuit rows without changing their toggle keys', () => {
+  const list = fixture()
+  const plugin = { name: 'nativeQUIT.asi', enabled: false, conflict: false }
+  list.vise.plugins.push(plugin)
+  list.quitGame = { installed: true, enabled: false, ownVise: false, viseVersion: '0.9.9', nativeQuitVersion: '0.4.3' }
+  const render = () => renderMods(list, '', false, false)
+  const html = render()
+  assert.match(html, /<bdi>VISE 0\.9\.9<\/bdi>/)
+  assert.match(html, /<bdi>nativeQUIT\.asi 0\.4\.3<\/bdi>/)
+  assert.match(html, /<bdi>vise-luau\.asi<\/bdi>/)
+  assert.ok(html.includes(encodeURIComponent(JSON.stringify({ kind: 'plugin', name: plugin.name }))))
+  list.quitGame.viseVersion = null
+  assert.match(render(), /<bdi>VISE<\/bdi>/)
+  assert.match(render(), /nativeQUIT\.asi 0\.4\.3/)
+  plugin.conflict = true
+  assert.doesNotMatch(render(), /0\.4\.3/)
+  plugin.conflict = false
+  list.quitGame.nativeQuitVersion = null
+  assert.match(render(), /<bdi>nativeQUIT\.asi<\/bdi>/)
+  assert.doesNotMatch(render(), /VISE \d|nativeQUIT\.asi \d/)
+})
+
 test('GitHub actions are separate from switches and only available on managed files', () => {
   const list = fixture()
   const path = list.mods[0].path
@@ -159,6 +181,24 @@ test('busy state prevents changes but leaves browsing and refresh available', ()
   assert.match(html, /data-action="mods-browse" disabled/)
   assert.match(html, /data-action="mods-refresh">/)
   assert.match(renderMods({ ...list, vise: null, mods: [] }, '', false, false), /No native mods found/)
+})
+
+test('packages show their own name, program files and folders VISE cannot read', () => {
+  const list = fixture()
+  assert.doesNotMatch(renderMods(list, '', false, false), /mods-open-packages/)
+  const items = [
+    { name: 'deliveries', title: 'Night <b>Deliveries</b> 1.2', enabled: true, conflict: false, native: ['plugins/a.asi'] },
+    { name: 'plain', enabled: false, conflict: false },
+  ]
+  list.vise.packages = { dir: 'packages', supported: true, items, unreadable: ['<old>'] }
+  const html = renderMods(list, '', false, false)
+  assert.match(html, /id="mods-open-packages"/)
+  assert.match(html, /Night &lt;b&gt;Deliveries&lt;\/b&gt; 1\.2/)
+  assert.match(html, /Contains program files: plugins\/a\.asi/)
+  assert.match(html, /cannot read these folders: &lt;old&gt;/)
+  assert.ok(html.includes(encodeURIComponent(JSON.stringify({ kind: 'package', name: 'plain' }))))
+  list.vise.packages.supported = false
+  assert.match(renderMods(list, '', false, false), /Needs a newer VISE/)
 })
 
 test('mod profile buttons escape names, highlight one selection and respect locks', () => {

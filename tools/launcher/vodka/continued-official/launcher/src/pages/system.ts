@@ -86,6 +86,7 @@ function renderRuntimes(): string {
   return `<div id="runtime-section" class="runtimes-stack">
     <div class="card-head">
       <h2 class="card-title">${tx('Runtimes')}</h2>
+      ${state.boot?.tracks ? '<button type="button" class="btn sm" data-gbt="network">线路统一代理</button>' : ''}
       <button type="button" class="btn sm" id="verify-runtimes" data-action="refresh-runtimes"${!root || state.runtimeBusy || !!state.runtimeAuto?.active || state.runtimeLoading ? ' disabled' : ''}>${icons.shieldCheck}${tx('Verify all runtimes')}</button>
     </div>
     ${recommended.length ? `<section aria-labelledby="recommended-heading">
@@ -169,7 +170,8 @@ function drawRuntimeProgress(): void {
           ? formatBytes(update.bytes)
           : ''
       const message = backendText(update.message)
-      if (labelEl) labelEl.textContent = sizeText ? `${message} · ${sizeText}` : message
+      const speed = update.bytesPerSecond == null ? '' : formatBytes(update.bytesPerSecond) + '/s'
+      if (labelEl) labelEl.textContent = [message, sizeText, speed].filter(Boolean).join(' · ')
 
       const hasTotal = update.total != null && update.total > 0
       const pct = hasTotal ? Math.min(100, Math.round((Math.min(update.bytes, update.total!) / update.total!) * 100)) : null
@@ -236,6 +238,7 @@ async function installRuntimeIds(ids: string[], trigger?: import('../runtime-aut
   }
   const request = ++state.runtimeRequest
   state.runtimeLoading = false
+  const failures: string[] = []
   try {
     if (!trigger && ids.length > 1) batch = await invoke<number>('begin_runtime_batch', { automatic: false })
     for (const id of ids) {
@@ -251,17 +254,39 @@ async function installRuntimeIds(ids: string[], trigger?: import('../runtime-aut
         views.refreshSettingsViewPreservingFocus()
       } else views.updateChrome()
       drawRuntimeProgress()
-      const packages = await invoke<Package[]>('install_runtimes', { larpExe, id, automatic: !!trigger, batch })
+      let packages: Package[]
+      try {
+        packages = await invoke<Package[]>('install_runtimes', { larpExe, id, automatic: !!trigger, batch })
+      } catch (error) {
+        // One unavailable component must not block unrelated manual downloads.
+        // Cancellation and contention are structured errors that end the batch.
+        if (trigger || ids.length === 1 || typeof error !== 'string' ||
+            error.includes('Runtime installation canceled') || error === 'Connection timed out.' ||
+            error === 'Another installation or update is already in progress') throw error
+        if (request !== state.runtimeRequest || larpExe !== state.config.paths.larpExe) return
+        failures.push(t(title) + ' · ' + backendText(error, failures.length ? undefined : 'runtime'))
+        continue
+      }
       if (request !== state.runtimeRequest || larpExe !== state.config.paths.larpExe) return
       state.packages = packages
       state.runtimesChecked = true
       state.runtimeAuto?.settled()
     }
-    if (!trigger) setNotice(t('Runtime installation complete.'))
+    if (failures.length) {
+      await refreshRuntimes(false)
+      if (request + 1 === state.runtimeRequest && larpExe === state.config.paths.larpExe) setNotice(failures.join('\n'), true)
+    } else if (!trigger) setNotice(t('Runtime installation complete.'))
   } catch (error) {
     if (trigger) throw error
-    if (request === state.runtimeRequest) await refreshRuntimes(false)
-    setNotice(error, true)
+    if (request !== state.runtimeRequest || larpExe !== state.config.paths.larpExe) return
+    await refreshRuntimes(false)
+    if (request + 1 !== state.runtimeRequest || larpExe !== state.config.paths.larpExe) return
+    if (typeof error === 'object' && error && 'kind' in error) {
+      if (error.kind === 'busy') failures.push(t('Another launcher operation is in progress'))
+      if (failures.length) setNotice(failures.join('\n'), true)
+      return
+    }
+    setNotice([...failures, backendText(String(error), 'runtime')].join('\n'), true)
   } finally {
     if (!trigger) finishRuntimeInstall()
   }

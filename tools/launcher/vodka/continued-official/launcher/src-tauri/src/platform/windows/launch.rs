@@ -61,6 +61,8 @@ pub(crate) fn validate_runtime(_: &Path) -> Result<()> {
 pub(crate) struct RunningChild {
     pub(crate) child: std::process::Child,
     stop_deadline: Option<Instant>,
+    /// The native renderer: the child only starts the game, which is a process of its own.
+    native: bool,
 }
 impl RunningChild {
     pub(crate) fn spawn(
@@ -68,9 +70,11 @@ impl RunningChild {
         installation: &mut crate::instance::Installation,
     ) -> Result<Self> {
         use anyhow::Context;
+        let native = Path::new(cmd.get_program()).file_name() == Some(OsStr::new(crate::process::NATIVE_EXE));
         Ok(Self {
-            child: installation.spawn(cmd).context("Starting vodka-continued.exe")?,
+            child: installation.spawn(cmd).context(if native { "Starting vodka-native.exe" } else { "Starting vodka-continued.exe" })?,
             stop_deadline: None,
+            native,
         })
     }
     pub(crate) fn poll(&mut self, cancel: bool) -> Result<Option<std::process::ExitStatus>> {
@@ -81,7 +85,13 @@ impl RunningChild {
         // The open child handle keeps this PID from being recycled.
         let pid = self.child.id();
         if force_stop(&mut self.stop_deadline, Instant::now(), || {
-            request_close(pid)
+            if self.native {
+                // Without a window it is still preparing, which can stop at any time.
+                let closed: Vec<_> = descendants(pid).into_iter().map(|pid| request_close(pid, true)).collect();
+                closed.contains(&true)
+            } else {
+                request_close(pid, false)
+            }
         }) {
             self.child.kill()?;
             return Ok(self.child.try_wait()?);
@@ -119,9 +129,49 @@ fn game_window(hooked: bool, class: &[u16]) -> Option<GameWindow> {
     }
 }
 
+/// The processes `root` started, and those they started. Its end takes all of
+/// them along (`native/apps/launcher/src/family.rs`).
+fn descendants(root: u32) -> Vec<u32> {
+    use ::windows::Win32::{
+        Foundation::CloseHandle,
+        System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+        },
+    };
+    let mut all = Vec::new();
+    // SAFETY: the entry has its size, and the snapshot is closed once.
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return Vec::new() };
+        let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(snapshot, &mut entry).is_ok();
+        while more {
+            all.push((entry.th32ProcessID, entry.th32ParentProcessID));
+            more = Process32NextW(snapshot, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    family(root, &all)
+}
+
+fn family(root: u32, all: &[(u32, u32)]) -> Vec<u32> {
+    let mut found = vec![root];
+    let mut at = 0;
+    while let Some(&parent) = found.get(at) {
+        at += 1;
+        for &(pid, of) in all {
+            if of == parent && pid != 0 && !found.contains(&pid) {
+                found.push(pid);
+            }
+        }
+    }
+    found.remove(0);
+    found
+}
+
 /// Posts one WM_CLOSE to the game window of `pid`. Nothing here waits for
 /// that window's thread. False without a window or if the post failed.
-fn request_close(pid: u32) -> bool {
+/// `any`: the native renderer's game window has none of our marks.
+fn request_close(pid: u32, any: bool) -> bool {
     use ::windows::{
         Win32::{
             Foundation::{HWND, LPARAM, WPARAM},
@@ -134,6 +184,7 @@ fn request_close(pid: u32) -> bool {
     };
     struct Target {
         pid: u32,
+        any: bool,
         window: Option<HWND>,
     }
     extern "system" fn visit(hwnd: HWND, param: LPARAM) -> BOOL {
@@ -151,7 +202,7 @@ fn request_close(pid: u32) -> bool {
             }
             let mut class = [0; 32];
             let len = GetClassNameW(hwnd, &mut class).max(0) as usize;
-            let hooked = !GetPropW(hwnd, w!("larp.wndproc")).0.is_null();
+            let hooked = target.any || !GetPropW(hwnd, w!("larp.wndproc")).0.is_null();
             match game_window(hooked, &class[..len]) {
                 Some(GameWindow::Presenter) => {
                     target.window = Some(hwnd);
@@ -163,7 +214,7 @@ fn request_close(pid: u32) -> bool {
             true.into()
         }
     }
-    let mut target = Target { pid, window: None };
+    let mut target = Target { pid, any, window: None };
     // SAFETY: the callback borrows target only during this enumeration. The
     // message carries no pointers and Windows validates the handle.
     unsafe {
@@ -207,6 +258,15 @@ mod stop_tests {
     }
 
     #[test]
+    fn the_native_renderers_processes_are_found_through_each_other() {
+        // The game (3) was started by the starter (2) and began anew (5). 7 is somebody else's, 0 is Windows' own.
+        let all = [(0, 0), (1, 0), (2, 1), (3, 2), (5, 3), (7, 1), (9, 9)];
+        assert_eq!(family(2, &all), [3, 5]);
+        assert!(family(7, &all).is_empty());
+        assert!(family(9, &all).is_empty());
+    }
+
+    #[test]
     fn no_window_or_failed_post_keeps_immediate_stop() {
         assert!(force_stop(&mut None, Instant::now(), || false));
     }
@@ -236,6 +296,7 @@ mod stop_tests {
         RunningChild {
             child,
             stop_deadline: None,
+            native: false,
         }
     }
 
@@ -255,7 +316,9 @@ mod stop_tests {
         let mut running = windowless();
         assert!(running.poll(false).unwrap().is_none());
         assert!(running.stop_deadline.is_none());
-        assert!(!request_close(running.child.id()));
+        assert!(!request_close(running.child.id(), false));
+        assert!(!request_close(running.child.id(), true));
+        assert!(descendants(std::process::id()).contains(&running.child.id()));
         assert!(!stopped(&mut running).success());
         // Later polls report the same exit and kill nothing.
         assert!(running.poll(true).unwrap().is_some());

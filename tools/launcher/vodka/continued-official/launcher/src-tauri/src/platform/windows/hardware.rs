@@ -11,6 +11,25 @@ pub(super) struct Adapter {
     pub umd: Option<u64>,
 }
 
+// EnumAdapterByGpuPreference can yield the same physical LUID multiple times across
+// multi-output paths on Windows. Keep first-seen DXGI preference order while leaving
+// synthetic zero-LUID test fixtures distinct.
+fn dedup_by_luid(adapters: Vec<Adapter>) -> Vec<Adapter> {
+    let mut seen = Vec::<(i32, u32)>::new();
+    let mut unique = Vec::with_capacity(adapters.len());
+    for card in adapters {
+        let key = (card.luid.HighPart, card.luid.LowPart);
+        if key != (0, 0) {
+            if seen.contains(&key) {
+                continue;
+            }
+            seen.push(key);
+        }
+        unique.push(card);
+    }
+    unique
+}
+
 // Keep setup, launch and diagnostics in the same DXGI preference order.
 pub(super) fn adapters() -> Vec<Adapter> {
     use windows::{
@@ -27,7 +46,7 @@ pub(super) fn adapters() -> Vec<Adapter> {
             return Vec::new();
         };
         let preferred = factory.cast::<IDXGIFactory6>().ok();
-        (0..)
+        let raw = (0..)
             .map_while(|index| {
                 match &preferred {
                     Some(f) => f.EnumAdapterByGpuPreference::<IDXGIAdapter1>(
@@ -62,8 +81,21 @@ pub(super) fn adapters() -> Vec<Adapter> {
                     umd,
                 })
             })
-            .collect()
+            .collect::<Vec<_>>();
+        dedup_by_luid(raw)
     }
+}
+
+static RESIZABLE_BAR: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+
+/// Asks the first card once whether programs can write straight into its memory,
+/// for [`detect`]. The firmware cannot change that while the PC runs. A Windows
+/// that does not know the question leaves it open.
+pub(crate) fn ask_resizable_bar() {
+    RESIZABLE_BAR.get_or_init(|| {
+        let card = adapters().into_iter().next()?;
+        super::dxr::resizable_bar(card.luid)
+    });
 }
 
 pub fn detect() -> Hardware {
@@ -91,6 +123,7 @@ pub fn detect() -> Hardware {
     };
     let mut hw = describe(adapters(), os);
     (hw.display_width, hw.display_height) = super::primary_display().unzip();
+    hw.resizable_bar = RESIZABLE_BAR.get().copied().flatten();
     hw
 }
 
@@ -116,6 +149,7 @@ fn describe(adapters: Vec<Adapter>, os: String) -> Hardware {
         gpu: primary.map(|card| card.gpu),
         display_width: None,
         display_height: None,
+        resizable_bar: None,
         logical_cores: std::thread::available_parallelism().map_or(1, usize::from),
         os,
     }
@@ -205,5 +239,24 @@ mod tests {
         assert!(hw.additional_adapters[1].driver_version.is_none());
         let empty = describe(vec![], "Windows".into());
         assert!(empty.gpu.is_none() && empty.driver_version.is_none());
+    }
+
+    #[test]
+    fn duplicate_nonzero_adapter_luids_collapse_to_first_preference_entry() {
+        use windows::Win32::Foundation::LUID;
+        let mut a1 = card(0x10de, Some((32u64 << 48) | (16 << 16) | 2147));
+        a1.luid = LUID { LowPart: 0x9679, HighPart: 0 };
+        let mut a2 = card(0x10de, Some((32u64 << 48) | (16 << 16) | 2147));
+        a2.luid = LUID { LowPart: 0x9679, HighPart: 0 };
+        let mut a3 = card(0x10de, Some((32u64 << 48) | (16 << 16) | 2147));
+        a3.luid = LUID { LowPart: 0x9679, HighPart: 0 };
+        let mut igpu = card(0x1002, None);
+        igpu.luid = LUID { LowPart: 0xe588, HighPart: 0 };
+
+        let deduped = dedup_by_luid(vec![a1, a2, a3, igpu]);
+        let hw = describe(deduped, "Windows 11".into());
+        assert_eq!(hw.gpu.as_deref(), Some("GPU 10de"));
+        assert_eq!(hw.additional_adapters.len(), 1);
+        assert_eq!(hw.additional_adapters[0].gpu, "GPU 1002");
     }
 }

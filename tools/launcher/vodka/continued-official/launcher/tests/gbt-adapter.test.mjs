@@ -120,16 +120,18 @@ test('tracks and extensions join the original page registry once, and Continued 
   const { registerTracks } = module('gbt', {
     './state': { state }, './controls': { icons: {} }, './gbt-settings': { trackSettingsPage: () => 'other' },
   })
-  const primary = ['Play', 'Settings', 'Saves', 'Mods', 'System']
+  const primary = ['Play', 'Settings', 'Multiplayer', 'Saves', 'Mods', 'System']
   registerTracks(pages, primary)
-  assert.equal(primary.length, 5)
+  assert.equal(primary.length, 6)
   state.boot.tracks = { track: 'vodka-continued' }
   registerTracks(pages, primary)
   registerTracks(pages, primary)
-  assert.deepEqual(primary, ['Play', 'Tracks', 'Settings', 'Saves', 'Mods', 'Extensions', 'System'])
+  assert.deepEqual(primary, ['Play', 'Tracks', 'Settings', 'Multiplayer', 'Saves', 'Mods', 'Extensions', 'System'])
   assert.equal(pages.Settings.page, 'official')
   state.foreignTrack = true
-  registerTracks(pages, ['Play', 'Settings', 'Saves', 'Mods', 'System'])
+  const foreign = ['Play', 'Settings', 'Multiplayer', 'Saves', 'Mods', 'System']
+  registerTracks(pages, foreign)
+  assert.deepEqual(foreign, ['Play', 'Tracks', 'Settings', 'Saves', 'Mods', 'Extensions', 'System'])
   assert.equal(pages.Settings.page, 'other')
 })
 

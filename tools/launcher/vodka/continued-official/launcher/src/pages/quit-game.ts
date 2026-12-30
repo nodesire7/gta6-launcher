@@ -6,11 +6,11 @@ import { flashSaved, setNotice } from '../feedback'
 import { t } from '../i18n'
 import { el, profileEditBlocked, tx } from '../render'
 import { state } from '../state'
-import { renderSwitch } from '../ui'
+import { esc, renderSwitch } from '../ui'
 import { views } from '../views'
 
-/** The versions in src-tauri/src/mods/quit_game.rs. */
-const VISE = '0.9.10', NATIVE_QUIT = '0.4.4'
+/** Only the download offer. Installed versions come from the latest scan. */
+const VISE_DOWNLOAD = '0.9.10', NATIVE_QUIT_DOWNLOAD = '0.4.4'
 
 /** What the switch is being set to. */
 let changing: boolean | undefined
@@ -20,11 +20,14 @@ export function renderQuitGameRow(): string {
   const quit = state.mods?.quitGame
   if (!quit) return ''
   const label = 'Quit Game in the pause menu'
+  const versionTag = (name: string, version?: string | null) => quit.installed && version
+    ? `<bdi class="row-tag" dir="ltr">${name}&nbsp;${esc(version)}</bdi>` : ''
   return `<div class="setting-row" data-row-key="quitGame">
       <div class="setting-info">
         <label class="setting-label" for="launcher-quitGame">${tx(label)}</label>
+        ${versionTag('VISE', quit.viseVersion)}
+        ${versionTag('NativeQuit', quit.nativeQuitVersion)}
         <p class="setting-desc">${tx('Optional download. Saves, then closes the game.')}</p>
-        ${quit.installed ? `<p class="setting-desc"><bdi>${quit.ownVise ? '' : `VISE ${VISE}, `}NativeQuit ${NATIVE_QUIT}</bdi></p>` : ''}
       </div>
       <div class="setting-control-cell">
         ${changing && !quit.installed ? `<span class="runtime-detail" role="status">${tx('Downloading…')}</span>` : ''}
@@ -43,9 +46,12 @@ export function redrawQuitGame(): void {
 }
 
 function question(ownVise: boolean): string {
-  return `<p>${tx('This adds Quit Game to the game’s own pause menu. It needs two add-ons by other authors, which the launcher downloads from their GitHub pages:')}</p>
-    <p>${ownVise ? '' : `<bdi>${tx('VISE {0} by letilav0, a mod loader (18 MB)', VISE)}</bdi><br>`}
-      <bdi>${tx('NativeQuit {0} by 0xAuro, the menu entry (0.3 MB)', NATIVE_QUIT)}</bdi></p>
+  // A managed or legacy VISE can still be present after NativeQuit was removed.
+  const hasVise = ownVise || !!state.mods?.vise
+  const intro = hasVise ? '' : `<p>${tx('This adds Quit Game to the game’s own pause menu. It needs two add-ons by other authors, which the launcher downloads from their GitHub pages:')}</p>`
+  return `${intro}
+    <p>${hasVise ? '' : `<bdi>${tx('VISE {0} by letilav0, a mod loader (18 MB)', VISE_DOWNLOAD)}</bdi><br>`}
+      <bdi>${tx('NativeQuit {0} by 0xAuro, the menu entry (0.3 MB)', NATIVE_QUIT_DOWNLOAD)}</bdi></p>
     <p>${ownVise
       ? tx('VISE is already installed, so its settings stay as they are. Frame generation stays off with them, unless frame_gen_compat is set to safe in vise.ini.')
       : tx('Quit Game saves and closes the game right away, without asking again. If the game cannot save, for example during a mission, it stays open. Choose Quit Game again to quit without saving.')}</p>`

@@ -266,7 +266,7 @@ function frameGeneratorNotes(key: string): { info: string[]; warn: string[] } {
 const raisesFps = ['frame_generation', 'upscaler', 'dlssInt8']
 // Higher is not always slower here, so name the effect without a direction.
 const affectsFps = ['upscaler_mode', 'frame_rate', 'asyncCompute', 'subrenderWorkers']
-const lowersLag = ['reflex', 'frame_warp']
+const lowersLag = ['reflex', 'anti_lag', 'frame_warp']
 
 function renderCosts(key: string, impact: NonNullable<SettingCopy['impact']>): string {
   const level = (n: number) => t(['No', 'A little', 'Somewhat', 'A lot'][n])

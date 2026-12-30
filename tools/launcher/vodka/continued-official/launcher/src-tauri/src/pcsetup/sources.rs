@@ -205,6 +205,49 @@ mod tests {
     use super::*;
     use crate::save_import::story_slots;
 
+    #[cfg(windows)]
+    #[test]
+    fn appdata_saves_appear_once_and_the_current_folder_is_excluded() {
+        let temp = tempfile::tempdir().unwrap();
+        let local = temp.path().join("Local");
+        let roaming = temp.path().join("Roaming");
+        let native = local.join("vOdKaCoNtInUeD/Native/data");
+        let legacy = roaming.join("app.skuza.vodka/data");
+        for data in [&native, &legacy] {
+            let slot = data
+                .join(TITLE)
+                .join("saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0001");
+            fs::create_dir_all(&slot).unwrap();
+            fs::write(slot.join("save"), b"story").unwrap();
+        }
+        fs::create_dir_all(local.join("vodka-empty/data")).unwrap();
+
+        let find = |current: &Path, extra: Option<&Path>| {
+            let mut candidates =
+                crate::platform::appdata_save_candidates(Some(&local), Some(&roaming));
+            candidates.extend(
+                [&native, &legacy]
+                    .map(|dir| (dir.clone(), "Another VODKA folder".into())),
+            );
+            collect_sources(current, candidates, extra)
+        };
+        let current = temp.path().join("integrated/data");
+        let found = find(&current, None);
+        assert_eq!(found.len(), 2);
+        assert!(found.iter().all(|source| source.slots == 1 && source.importable));
+        assert!(found.iter().any(|source| source.label == "Native Renderer (AppData)"));
+        assert!(found.iter().any(|source| {
+            source.data_dir == legacy && source.label == "Legacy Launcher (AppData)"
+        }));
+
+        let chosen = find(&current, Some(&native.join(TITLE).join("saves")));
+        assert_eq!(chosen.len(), 2);
+        assert!(chosen.iter().any(|source| source.data_dir == native && source.chosen));
+        let from_native = find(&native, None);
+        assert_eq!(from_native.len(), 1);
+        assert_eq!(from_native[0].data_dir, legacy);
+    }
+
     #[test]
     fn chosen_save_folders_resolve_to_the_data_root() {
         let temp = tempfile::tempdir().unwrap();

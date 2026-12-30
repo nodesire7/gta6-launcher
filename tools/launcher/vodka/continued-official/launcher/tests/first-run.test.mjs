@@ -26,6 +26,7 @@ function fixture() {
     saveSources: [{ label: 'Source <1>', dataDir: '/source', newest: 42, slots: 2, importable: true }],
     configQueue: Promise.resolve(), savingCount: 0, updateRevision: 0, structuredClone,
     t: (key, ...args) => key.replace(/\{(\d+)\}/g, (_, pos) => String(args[pos])),
+    startOnQuality: async () => { state.qualityAsked = (state.qualityAsked ?? 0) + 1 },
     backendText: String, saveDate: String, shadersReady: () => false, el: id => elements[id], updateChrome() {}, renderPane() {},
     updateFactsBar() {}, refreshSettingsViewPreservingFocus() {}, refreshSettings() {},
     settingsQueue: Promise.resolve(), pendingSettingWrites: {}, settingsRequest: 0,
@@ -64,7 +65,9 @@ test('first install keeps optional steps on Play without blocking it or requirin
   s.prepare = async kind => { s.process = { kind, active: true } }
   await s.click('prepare')
   assert.match(s.renderFirstRunSetup(), /Preparation continues after setup/)
+  assert.equal(s.qualityAsked, undefined)
   await s.click('finish')
+  assert.equal(s.qualityAsked, 1)
   assert.equal(s.showFirstRun(), false)
   assert.equal(s.process.active, true)
   assert.deepEqual(s.calls.map(([command]) => command), ['save_config'])

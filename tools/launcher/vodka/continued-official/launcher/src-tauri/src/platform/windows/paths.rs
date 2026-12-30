@@ -1,6 +1,8 @@
 use crate::config::{Config, GAME_EXE, Paths};
 use std::{
+    collections::HashSet,
     env,
+    fs,
     path::{Path, PathBuf},
 };
 /// Use the Windows display language, which may differ from the regional format.
@@ -105,30 +107,136 @@ pub(crate) fn fixed_drive(path: &Path) -> bool {
 }
 
 pub(crate) fn save_candidates() -> Vec<(PathBuf, String)> {
-    use std::fs;
-    let mut candidates: Vec<(PathBuf, String)> = Vec::new();
-    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-        candidates.push((local.join("larp").join("data"), "LarpCity (AppData)".into()));
-        for entry in fs::read_dir(&local).into_iter().flatten().flatten() {
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            if !(name.contains("larp") || name.contains("americas") || name.contains("gta")) {
+    let local = env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let roaming = env::var_os("APPDATA").map(PathBuf::from);
+    appdata_save_candidates(
+        local.as_deref().filter(|dir| fixed_drive(dir)),
+        roaming.as_deref().filter(|dir| fixed_drive(dir)),
+    )
+}
+
+pub(crate) fn appdata_save_candidates(
+    local_appdata: Option<&Path>,
+    roaming_appdata: Option<&Path>,
+) -> Vec<(PathBuf, String)> {
+    let mut candidates = Vec::new();
+    let mut seen = HashSet::new();
+    let mut add = |dir: PathBuf, label: &str| {
+        if !dir.is_dir() {
+            return;
+        }
+        if let Ok(identity) = same_file::Handle::from_path(&dir)
+            && seen.insert(identity)
+        {
+            candidates.push((dir, label.to_owned()));
+        }
+    };
+    if let Some(roaming) = roaming_appdata {
+        add(
+            roaming.join("app.skuza.vodka").join("data"),
+            "Legacy Launcher (AppData)",
+        );
+    }
+    if let Some(local) = local_appdata {
+        add(
+            local.join("VodkaContinued").join("Native").join("data"),
+            "Native Renderer (AppData)",
+        );
+        add(local.join("larp").join("data"), "LarpCity (AppData)");
+        for entry in appdata_subdirs(local) {
+            let label = entry.file_name();
+            let label = label.to_string_lossy();
+            let name = label.to_ascii_lowercase();
+            if !["vodka", "larp", "americas", "gta"]
+                .iter()
+                .any(|part| name.contains(part))
+            {
                 continue;
             }
-            for sub in fs::read_dir(entry.path()).into_iter().flatten().flatten() {
-                candidates.push((
-                    sub.path().join("data"),
-                    entry.file_name().to_string_lossy().into_owned(),
-                ));
-                for deeper in fs::read_dir(sub.path()).into_iter().flatten().flatten() {
-                    candidates.push((
-                        deeper.path().join("data"),
-                        entry.file_name().to_string_lossy().into_owned(),
-                    ));
+            let entry = entry.path();
+            add(entry.join("data"), &label);
+            for sub in appdata_subdirs(&entry) {
+                let sub = sub.path();
+                add(sub.join("data"), &label);
+                for deeper in appdata_subdirs(&sub) {
+                    add(deeper.path().join("data"), &label);
                 }
             }
         }
     }
     candidates
+}
+
+fn appdata_subdirs(dir: &Path) -> impl Iterator<Item = fs::DirEntry> {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_type()
+                .is_ok_and(|kind| kind.is_dir() || kind.is_symlink())
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discovers_known_appdata_roots_once_with_their_specific_labels() {
+        let temp = tempfile::tempdir().unwrap();
+        let local = temp.path().join("Local");
+        let roaming = temp.path().join("Roaming");
+        let native = local.join("VodkaContinued/Native/data");
+        let legacy = roaming.join("app.skuza.vodka/data");
+        let larp = local.join("larp/data");
+        for dir in [&native, &legacy, &larp] {
+            fs::create_dir_all(dir).unwrap();
+        }
+
+        let found = appdata_save_candidates(Some(&local), Some(&roaming));
+        assert_eq!(found.len(), 3);
+        assert!(found.contains(&(native, "Native Renderer (AppData)".into())));
+        assert!(found.contains(&(larp, "LarpCity (AppData)".into())));
+        let only_roaming = vec![(legacy, "Legacy Launcher (AppData)".into())];
+        assert!(found.contains(&only_roaming[0]));
+        assert_eq!(appdata_save_candidates(None, Some(&roaming)), only_roaming);
+        assert_eq!(
+            appdata_save_candidates(Some(&roaming), Some(&roaming)),
+            only_roaming
+        );
+        assert_eq!(appdata_save_candidates(Some(&local), None).len(), 2);
+        assert!(appdata_save_candidates(None, None).is_empty());
+    }
+
+    #[test]
+    fn searches_matching_local_directories_to_three_levels() {
+        let temp = tempfile::tempdir().unwrap();
+        let local = temp.path();
+        let matches = [
+            ("VoDkA-test/data", "VoDkA-test"),
+            ("VoDkA-test/one/data", "VoDkA-test"),
+            ("VoDkA-test/one/two/data", "VoDkA-test"),
+            ("Americas-old/one/data", "Americas-old"),
+            ("GTA-old/one/two/data", "GTA-old"),
+            ("larp-test/data", "larp-test"),
+        ];
+        for path in matches.map(|(path, _)| path).into_iter().chain([
+            "VoDkA-test/one/two/three/data",
+            "unrelated/larp-test/data",
+        ]) {
+            fs::create_dir_all(local.join(path)).unwrap();
+        }
+        fs::create_dir(local.join("vodka-file")).unwrap();
+        fs::write(local.join("vodka-file/data"), b"not a directory").unwrap();
+
+        let found = appdata_save_candidates(Some(local), None);
+        assert_eq!(found.len(), matches.len());
+        for (path, label) in matches {
+            assert!(found.contains(&(local.join(path), label.into())), "{path}");
+        }
+    }
 }
 
 pub(crate) fn base_dir(

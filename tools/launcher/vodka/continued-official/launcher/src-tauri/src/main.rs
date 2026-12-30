@@ -1,3 +1,4 @@
+// VODKA Continued, 2026-12-28. Require all Native programs for separate play.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod benchmark;
@@ -26,6 +27,7 @@ mod runtimes;
 mod save_import;
 mod settings;
 mod shortcut;
+mod transfer;
 mod updater;
 mod window_state;
 
@@ -132,6 +134,7 @@ fn reply<T>(result: Result<T>) -> Reply<T> {
 #[serde(rename_all = "camelCase")]
 struct Bootstrap {
     tracks: serde_json::Value,
+    native_play: bool,
     platform: platform::Capabilities,
     first_run: bool,
     app_version: String,
@@ -186,6 +189,7 @@ fn load_when_available(state: &Launcher, waiting: impl FnOnce()) -> Reply<Bootst
         tracks,
         platform,
         first_run: first_run && notice.is_none() && !gbt_bridge::configured(state),
+        native_play: native_available(state),
         system_language: config::system_language(),
         config,
         config_path,
@@ -198,9 +202,27 @@ fn load_when_available(state: &Launcher, waiting: impl FnOnce()) -> Reply<Bootst
     })
 }
 
+// Keep the inherited cache setting local to the launcher's budget view.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LauncherHardware {
+    #[serde(flatten)]
+    hardware: hardware::Hardware,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    native_kept_textures_mb: Option<u64>,
+}
+
 #[tauri::command]
-async fn hardware_info() -> Reply<hardware::Hardware> {
-    async_runtime::spawn_blocking(hardware::detect).await.map_err(|e|e.to_string())
+async fn hardware_info() -> Reply<LauncherHardware> {
+    async_runtime::spawn_blocking(|| {
+        #[cfg(windows)]
+        platform::ask_resizable_bar();
+        LauncherHardware {
+            hardware: hardware::detect(),
+            native_kept_textures_mb: budget::inherited_texture_limit(),
+        }
+    })
+    .await.map_err(|e|e.to_string())
 }
 
 #[tauri::command]
@@ -550,14 +572,64 @@ async fn reset_bindings(
     }).await
 }
 
+fn native_helper(launcher: &Path) -> Option<PathBuf> {
+    let folder = launcher.parent()?.join("native");
+    updater::native_binaries_present(&folder).then(|| folder.join("vodka-native.exe"))
+}
+
+fn native_available(state: &Launcher) -> bool {
+    cfg!(windows) && gbt_bridge::continued_core(state).and_then(|exe| native_helper(&exe)).is_some()
+}
+
+#[tauri::command]
+fn native_play_available(state: State<'_, Launcher>) -> bool {
+    native_available(&state)
+}
+
+#[tauri::command]
+fn native_menu_key(state: State<'_, Launcher>) -> Option<String> {
+    #[cfg(windows)]
+    {
+        state.runner.native_menu_key()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = state;
+        None
+    }
+}
+
+#[tauri::command]
+async fn play_native(
+    app: AppHandle, state: State<'_, Launcher>, config: Config, shared_bindings: Option<bindings::Source>,
+) -> Reply<()> {
+    #[cfg(not(windows))]
+    {
+        let _ = (app, state, config, shared_bindings);
+        Err("Native play requires Windows".into())
+    }
+    #[cfg(windows)]
+    {
+        gbt_bridge::require_continued(&state)?;
+        let state = state.inner().clone();
+        async_runtime::spawn_blocking(move || {
+            guarded_start(&state, Some(config), |config| {
+                reply(state.runner.start_native(app, &state.base, config, shared_bindings.as_ref()))
+            })
+        }).await.map_err(|e| e.to_string())?
+    }
+}
+
 #[tauri::command]
 async fn start_process(
     app: AppHandle,
     state: State<'_, Launcher>,
-    config: Config,
+    mut config: Config,
     kind: process::Kind,
     changes: Values,
+    online: bool,
 ) -> Reply<()> {
+    config.online = online && kind == process::Kind::Play;
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || launch_process(app, &state, Some(config), kind, changes))
         .await.map_err(|e| e.to_string())?
@@ -800,19 +872,38 @@ async fn import_runtime(
 }
 
 #[tauri::command]
-async fn check_update() -> Reply<updater::UpdateInfo> {
+fn get_update_channel(state: State<'_, Launcher>) -> Reply<updater::UpdateChannel> {
     platform::authorize_update()?;
-    async_runtime::spawn_blocking(|| reply(updater::check()))
-        .await
-        .map_err(|error| error.to_string())?
+    Ok(updater::get_update_channel(&state.base))
 }
 
 #[tauri::command]
-async fn previous_releases() -> Reply<Vec<updater::UpdateInfo>> {
+fn set_update_channel(state: State<'_, Launcher>, channel: updater::UpdateChannel) -> Reply<updater::UpdateChannel> {
     platform::authorize_update()?;
-    async_runtime::spawn_blocking(|| reply(updater::previous_releases()))
-        .await
-        .map_err(|error| error.to_string())?
+    let _settings = settings_write(&state.settings_io)?;
+    reply(updater::set_update_channel(&state.base, channel))
+}
+
+#[tauri::command]
+async fn check_update(state: State<'_, Launcher>) -> Reply<updater::UpdateInfo> {
+    platform::authorize_update()?;
+    let base = state.base.clone();
+    async_runtime::spawn_blocking(move || {
+        reply(updater::check_for_channel(updater::get_update_channel(&base)))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn previous_releases(state: State<'_, Launcher>) -> Reply<Vec<updater::UpdateInfo>> {
+    platform::authorize_update()?;
+    let base = state.base.clone();
+    async_runtime::spawn_blocking(move || {
+        reply(updater::previous_releases_for_channel(updater::get_update_channel(&base)))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -821,13 +912,14 @@ async fn install_update(
     state: State<'_, Launcher>,
     larp_exe: PathBuf,
     version: Option<String>,
+    approval: updater::UpdateApproval,
 ) -> Reply<updater::UpdateInfo> {
     gbt_bridge::require_continued(&state)?;
     platform::authorize_update()?;
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || {
         reply(freeze_for_update(&state, || {
-            updater::install_and_restart(&app, &state.base, &larp_exe, version.as_deref())
+            updater::install_and_restart(&app, &state.base, &larp_exe, version.as_deref(), approval)
         }))
     })
     .await
@@ -1031,6 +1123,35 @@ async fn set_quit_game(state: State<'_, Launcher>, config: Config, enabled: bool
         .map_err(|error| error.to_string())?
 }
 
+// Downloads the mod if it is not there yet.
+#[tauri::command]
+async fn install_faster_mp(state: State<'_, Launcher>, config: Config) -> Reply<()> {
+    let state = state.inner().clone();
+    async_runtime::spawn_blocking(move || change_mod(&state, || mods::fastermp::install(&config)))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn multiplayer_name() -> Option<String> {
+    mods::fastermp::name()
+}
+
+#[tauri::command]
+fn set_multiplayer_name(name: String) -> Reply<()> {
+    reply(mods::fastermp::set_name(&name))
+}
+
+#[tauri::command]
+async fn multiplayer_servers() -> Reply<Vec<mods::fastermp::Server>> {
+    async_runtime::spawn_blocking(|| reply(mods::fastermp::servers())).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn join_at_start(server: Option<mods::fastermp::Choice>) -> Reply<()> {
+    reply(mods::fastermp::join_at_start(server.as_ref()))
+}
+
 #[tauri::command]
 async fn open_mods_folder(state: State<'_, Launcher>, config: Config, kind: String) -> Reply<()> {
     launcher_io(&state, move |state| {
@@ -1044,6 +1165,21 @@ async fn open_mods_folder(state: State<'_, Launcher>, config: Config, kind: Stri
 
 fn open_directory(path: &Path) -> Result<()> {
     platform::open(path.as_os_str())
+}
+
+// Play native uses the standalone helper's fixed folder, separate from
+// regular and hosted logs. Accept no webview path and create nothing.
+fn native_log_folder() -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let root = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("VodkaContinued").join("Native");
+    (root.is_absolute() && fs::symlink_metadata(&root).ok()?.is_dir()).then_some(root)
+}
+
+#[tauri::command]
+fn open_native_logs() -> bool {
+    native_log_folder().is_some_and(|dir| open_directory(&dir).is_ok())
 }
 
 #[tauri::command]
@@ -1109,11 +1245,22 @@ fn setup_launcher(app: &AppHandle) -> Result<()> {
     quick_play::start(app, play)
 }
 
+#[cfg(windows)]
+#[path = "../../../native/bridge.rs"]
+mod native_bridge;
+
+#[cfg(windows)]
+#[allow(dead_code)] // Both ends build this module. Only the game reports a live key.
+#[path = "../../../native/shortcuts.rs"]
+mod native_shortcuts;
+
 fn main() {
     // Before any DLL load: never pick up game mod proxies beside the launcher.
     #[cfg(windows)]
     platform::dll_search::restrict();
     if gbt_update::handle_cli() { return; }
+    #[cfg(windows)]
+    native_bridge::dispatch(Some(platform::startup_message));
     // The narrow elevated helper of PC Setup, before any window or
     // single-instance forwarding.
     #[cfg(windows)]
@@ -1198,6 +1345,9 @@ fn main() {
             save_bindings,
             reset_bindings,
             start_process,
+            play_native,
+            native_play_available,
+            native_menu_key,
             stop_process,
             benchmark_history,
             open_benchmark_run,
@@ -1214,10 +1364,13 @@ fn main() {
             cancel_runtime_batch,
             install_runtimes,
             import_runtime,
+            get_update_channel,
+            set_update_channel,
             check_update,
             previous_releases,
             install_update,
             open_logs,
+            open_native_logs,
             open_cache,
             list_mods,
             list_mod_profiles,
@@ -1228,6 +1381,11 @@ fn main() {
             toggle_vise,
             toggle_vise_item,
             set_quit_game,
+            install_faster_mp,
+            multiplayer_name,
+            set_multiplayer_name,
+            multiplayer_servers,
+            join_at_start,
             mods::updates::link_mod,
             mods::updates::check_mod_update,
             open_link,
@@ -1350,7 +1508,7 @@ async fn start_benchmark(
         let cancel = state.benchmark.reset();
         state.benchmark.active.store(true, Ordering::Release);
         let _active = ActiveBenchmark(&state.benchmark);
-        reply(benchmark::run(&state.base, &config, &request, &cancel))
+        reply(benchmark::run(&state.base, &config, &request, &state.benchmark, &cancel))
     })
     .await
     .map_err(|error| error.to_string())?

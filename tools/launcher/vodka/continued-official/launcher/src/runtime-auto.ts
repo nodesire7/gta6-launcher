@@ -178,7 +178,7 @@ export function createRuntimeAuto() {
         const feature = runtimeHighlights[pkg.id]
         return feature ? t(pkg.title) + ' (' + t(feature) + ')' : t(pkg.title)
       }).join(', ')
-      const message = t('Could not install {0}. These features may be unavailable. Retry in System.', features) + ' ' + backendText(String(error))
+      const message = t('Could not install {0}. These features may be unavailable. Retry in System.', features) + ' ' + backendText(String(error), 'runtime')
       if (state.notice?.text !== message) {
         setNotice(message, true)
         warning = state.notice

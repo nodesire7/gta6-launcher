@@ -15,7 +15,7 @@ test('Play drains edits but suspends focus and timer reads until startup finishe
   for (const foreignTrack of [false, true]) {
     const calls = [], launch = Promise.withResolvers(), save = Promise.withResolvers()
     let focus, poll
-    const app = fixture(['wireEvents', 'launchProcess', 'flushPendingWrites', 'flushSettingWrites', 'refreshSettings'], {
+    const app = fixture(['wireEvents', 'launchProcess', 'refreshNativeMenuKey', 'flushPendingWrites', 'flushSettingWrites', 'refreshSettings'], {
       foreignTrack, app: { addEventListener() {} }, document: { addEventListener() {} },
       window: {
         addEventListener(name, fn) { if (name === 'focus') focus = fn },
@@ -26,6 +26,7 @@ test('Play drains edits but suspends focus and timer reads until startup finishe
       settingsRequest: 0, savingCount: 0, pendingSettingWrites: { gamma: '15' }, settingFlushTimer: 1,
       configQueue: Promise.resolve(), settingsQueue: Promise.resolve(), bindingsQueue: Promise.resolve(),
       requiredSetupFailure() {}, isBusyProcess: () => false, pathsReady: () => true, telemetry: {},
+      startOnQuality() { assert.equal(foreignTrack, false) },
       updateSyncPill() {}, updateChrome() {}, setNotice() {}, refreshSettingsViewPreservingFocus() {},
       refreshMods: () => calls.push('mods'), refreshDisplays: () => calls.push('displays'),
       refreshTrackSettings: () => calls.push('track'),

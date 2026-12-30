@@ -1,3 +1,7 @@
+// VODKA Continued, 2026-12-28. Share skuzadev's Steadier sound launch defaults with Play native (5935fb30).
+// VODKA Continued, 2026-12-28. Match skuza-oss's XeSS startup overrides (8c65543e) in Native.
+// VODKA Continued, 2026-12-28. Pass skuzadev's separate SR and RR choices (01a10509) to both Native play commands.
+// VODKA Continued, 2026-12-28. Forward the controller output choices to separate Native play.
 use super::*;
 
 pub(super) const RAW_MOUSE_THREAD: &str = "LARP_MOUSE_RAW_THREAD";
@@ -53,15 +57,6 @@ pub(super) fn apply_truekeys_compat(
     true
 }
 
-pub(super) fn overlay_theme_env(theme: &config::Theme) -> String {
-    let mut parts = Vec::with_capacity(1 + theme.colors.len());
-    parts.push(theme.preset.clone());
-    for (key, value) in &theme.colors {
-        parts.push(format!("{key}={value}"));
-    }
-    parts.join(";")
-}
-
 /// The `LARP_*` variables `prepare_command` sets (or leaves unset on purpose) from the
 /// launcher's settings. The settings page's own launch keys (`SETTINGS` entries with an `env`,
 /// such as `LARP_RESOLUTION`) are managed too, through [`is_managed_larp_env`].
@@ -85,6 +80,7 @@ pub(super) const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_DLSS_INT8_DIR",
     "LARP_DLSS_INT8_FG",
     "LARP_OWNED",
+    "LARP_XSTORE_LOCAL_DURABLE_IDS",
     "LARP_RT",
     "LARP_SUBRENDER_WORKERS",
     "LARP_LAZY_PIPELINES",
@@ -96,6 +92,7 @@ pub(super) const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_NO_TEARING",
     "LARP_VSYNC",
     "LARP_ASYNC_COMPUTE",
+    "LARP_RESIZABLE_BAR",
     "LARP_WEATHER_FIX",
     "LARP_RAIN_FIX",
     "LARP_DS_TRIGGERS",
@@ -203,6 +200,73 @@ pub(super) fn build(
     )
 }
 
+pub(super) fn game_options(child: &mut Command, launch: &config::LaunchOptions) {
+    config::game_options::GameOptions {
+        ultimate_edition: launch.ultimate_edition,
+        vice_city_pack: launch.vice_city_pack,
+        game_language: launch.game_language.clone(),
+        subrender_workers: launch.subrender_workers,
+        allow_tearing: launch.allow_tearing,
+        vsync: launch.vsync,
+        mip_bias: launch.mip_bias,
+        resizable_bar: launch.resizable_bar,
+        async_compute: launch.async_compute,
+        no_letterbox: launch.no_letterbox,
+    }
+    .apply(child);
+}
+
+pub(super) fn dlss_presets(child: &mut Command, launch: &config::LaunchOptions) {
+    // Keep both hints for F10 toggles and frames where RR falls back to SR.
+    // The desktop encodes Auto as "auto" for RR and "default" for SR.
+    if launch.rr_preset != "auto" {
+        child.env("LARP_RR_PRESET", &launch.rr_preset);
+    }
+    if launch.dlss_preset != DEFAULT {
+        child.env("LARP_DLSS_PRESET", &launch.dlss_preset);
+    }
+}
+
+pub(super) fn playstation_input(child: &mut Command, launch: &config::LaunchOptions) {
+    // Auto inherits both overrides, including a disabled HID reader. Native
+    // wins over SDL in the runtime, so reset that preference when requesting
+    // SDL. Auto mode still allows HID fallback if SDL cannot open the pad.
+    // `LARP_SDL` (`0` keeps SDL3.dll unloaded, for triage of a pad crash) is
+    // set by hand and never set or cleared here, as with `LARP_SDL_PATH`:
+    // managing it would clear it before every launch.
+    match launch.ds_input {
+        PlayStationInput::Auto => {}
+        PlayStationInput::Native => {
+            child
+                .env("LARP_DUALSENSE", "native")
+                .env("LARP_DS_SDL", "0");
+        }
+        PlayStationInput::Sdl => {
+            child.env("LARP_DUALSENSE", "auto").env("LARP_DS_SDL", "1");
+        }
+    }
+}
+
+pub(super) fn dualsense_output(child: &mut Command, launch: &config::LaunchOptions) {
+    // DualSense: left unset when on, so they turn on only while a PlayStation
+    // pad is connected (`1` would force the PS5 rumble curve on Xbox pads too).
+    if !launch.ds_triggers {
+        child.env("LARP_DS_TRIGGERS", "0");
+    }
+    if !launch.ds_haptics {
+        child.env("LARP_DS_HAPTICS", "0");
+    }
+    if matches!(
+        launch.ds_trigger_strength.as_str(),
+        "strong" | "medium" | "weak" | "off"
+    ) {
+        child.env("LARP_DS_TRIGGER_STRENGTH", &launch.ds_trigger_strength);
+    }
+    if launch.ds_lightbar != "dynamic" && !launch.ds_lightbar.is_empty() {
+        child.env("LARP_DS_LIGHTBAR", &launch.ds_lightbar);
+    }
+}
+
 fn set_custom_env(child: &mut Command, launch: &config::LaunchOptions) -> Result<()> {
     child.envs(config::custom_env(&launch.custom_env)?);
     Ok(())
@@ -217,7 +281,7 @@ struct LaunchAdapter<'a> {
 // Windows normally inherits unmanaged variables without copying them
 // onto Command. A wrapped launch uses a captured environment instead.
 // Explicit child settings take precedence on either platform.
-fn audio_defaults(child: &mut Command, inherited: impl Fn(&str) -> bool) {
+pub(super) fn audio_defaults(child: &mut Command, inherited: impl Fn(&str) -> bool) {
     for (key, value) in [("LARP_AUDIO_BUFFER_MS", "150"), ("LARP_AUDIO_MMCSS", "1")] {
         let configured = child.get_envs().any(|(name, _)| name.eq_ignore_ascii_case(key));
         if !configured && !inherited(key) {
@@ -244,6 +308,12 @@ fn audio_defaults_fill_only_unset_fields() {
     );
 }
 
+/// Whether the game starts with the path tracer: on Windows, with the normal renderer.
+/// Other cards than NVIDIA's lose the choice in `configure_for_vendor`.
+pub(super) fn traces_paths(launch: &config::LaunchOptions) -> bool {
+    cfg!(windows) && launch.path_tracing && launch.renderer != "native"
+}
+
 fn build_for_adapter(
     ctx: &LaunchContext,
     config: &Config,
@@ -259,7 +329,11 @@ fn build_for_adapter(
     } = adapter;
     let paths = &config.paths;
     config::validate_runner_target(&paths.larp_exe)?;
-    if let Some(reason) = crate::cpu::incompatibility(&paths.larp_exe) {
+    #[cfg(windows)]
+    let runner = native::preflight_runner(config, root, kind);
+    #[cfg(not(windows))]
+    let runner = Some(paths.larp_exe.clone());
+    if let Some(reason) = runner.as_deref().and_then(crate::cpu::incompatibility) {
         anyhow::bail!(reason);
     }
     let mut child = ctx.child(config, root, kind);
@@ -268,6 +342,7 @@ fn build_for_adapter(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     child.env("LARP_LOG", "info").env("NO_COLOR", "1");
+    crate::mods::fastermp::prepare(config, &mut child);
     if kind == Kind::Profile {
         return Ok(child);
     }
@@ -275,7 +350,6 @@ fn build_for_adapter(
     #[cfg(windows)]
     config::validate_path("gameDir", &paths.game_dir)?;
     config::validate_path("cacheDir", &paths.cache_dir)?;
-    config::validate_path("shaderReplace", &paths.shader_replace)?;
 
     // Both run and prepare-shaders open this subdirectory. A valid cache
     // root can still contain a file or an inaccessible folder named shaders.
@@ -367,7 +441,7 @@ fn build_for_adapter(
         if let Some(bindings) = bindings_file {
             child.env("LARP_MNK_BINDINGS", bindings);
         }
-        child.env("LARP_OVERLAY_THEME", overlay_theme_env(&config.theme));
+        child.env("LARP_OVERLAY_THEME", config.theme.overlay());
     }
 
     // Balanced looks up Play's warm manifest before checking previously drawn shaders.
@@ -415,7 +489,10 @@ fn build_for_adapter(
         Values::new()
     };
     let choice = FrameGenChoice::resolve(|key| ctx.inherited(key), &saved_settings);
+    // Windows clears inherited managed keys. Native reads this profile
+    // directly, so deriving a second LARP_XESS_FG would pin live F10 edits.
     if kind == Kind::Play
+        && !(cfg!(windows) && launch.renderer == "native")
         && let Some(rate) = choice.xess
     {
         child.env("LARP_XESS_FG", rate.to_string());
@@ -471,9 +548,6 @@ fn build_for_adapter(
             child.env("LARP_MODS_DIR", dir);
         }
     }
-    if let Some(bias) = launch.mip_bias {
-        child.env("LARP_MIP_BIAS", bias.to_string());
-    }
     // GPU crash diagnostics: the engine's device-removed data (DRED) switch,
     // set only when on. Not managed: a `LARP_D3D12_DRED` a user set by hand,
     // whatever its value, is a diagnostic override and reaches the game as is.
@@ -482,69 +556,30 @@ fn build_for_adapter(
         .map(ToOwned::to_owned)
         .or_else(|| std::env::var_os(gpu_details::SWITCH));
     gpu_details::apply_full(&mut child, launch, user_details.as_deref());
-    // Auto inherits both overrides, including a disabled HID reader. Native
-    // wins over SDL in the runtime, so reset that preference when requesting
-    // SDL. Auto mode still allows HID fallback if SDL cannot open the pad.
-    // `LARP_SDL` (`0` keeps SDL3.dll unloaded, for triage of a pad crash) is
-    // set by hand and never set or cleared here, as with `LARP_SDL_PATH`:
-    // managing it would clear it before every launch.
-    match launch.ds_input {
-        PlayStationInput::Auto => {}
-        PlayStationInput::Native => {
-            child
-                .env("LARP_DUALSENSE", "native")
-                .env("LARP_DS_SDL", "0");
-        }
-        PlayStationInput::Sdl => {
-            child.env("LARP_DUALSENSE", "auto").env("LARP_DS_SDL", "1");
-        }
-    }
+    playstation_input(&mut child, launch);
     if !crate::platform::WRAPPED && kind == Kind::Shaders {
+        if let Some(bias) = config::game_options::mip_bias(launch.mip_bias) {
+            child.env("LARP_MIP_BIAS", bias.to_string());
+        }
         return Ok(child);
     }
 
-    // Keep both hints for F10 toggles and frames where RR falls back to SR.
-    // Auto leaves the runtime's driver-aware choice intact. "default" asks NGX.
-    if launch.rr_preset != "auto" {
-        child.env("LARP_RR_PRESET", &launch.rr_preset);
-    }
-    if launch.dlss_preset != DEFAULT {
-        child.env("LARP_DLSS_PRESET", &launch.dlss_preset);
-    }
-    let owned = [
-        (launch.ultimate_edition, "9PN4LLBR8RCH"),
-        (launch.vice_city_pack, "9PLVSSH8849X"),
-    ]
-    .into_iter()
-    .filter_map(|(owned, id)| owned.then_some(id))
-    .collect::<Vec<_>>();
-    if !owned.is_empty() {
-        child.env("LARP_OWNED", owned.join(","));
-    }
-
-    if launch.subrender_workers == 0 {
-        child.env_remove("LARP_SUBRENDER_WORKERS");
-    } else {
-        child.env("LARP_SUBRENDER_WORKERS", launch.subrender_workers.to_string());
-    }
+    dlss_presets(&mut child, launch);
+    game_options(&mut child, launch);
     child.env("LARP_LAZY_PIPELINES", if launch.lazy_pipelines { "1" } else { "0" });
     if launch.hide_pipeline_banner {
         child.env("LARP_HIDE_PIPELINE_BANNER", "1");
     }
-    if !launch.game_language.is_empty() && launch.game_language != "auto" {
-        child.env("LARP_GAME_LANGUAGE", &launch.game_language);
-    }
-    if launch.no_letterbox {
-        child.env("LARP_NO_LETTERBOX", "1");
-    }
-    if !launch.allow_tearing {
-        child.env("LARP_NO_TEARING", "1");
-    }
-    if launch.vsync {
-        child.env("LARP_VSYNC", "1");
-    }
-    if !launch.async_compute {
-        child.env("LARP_ASYNC_COMPUTE", "0");
+    if kind == Kind::Play && traces_paths(launch) {
+        child.env("VODKA_PT_FULL", "1");
+        // Its light comes out of DLSS Ray Reconstruction, and nobody tested it with generated frames.
+        child.env("LARP_UPSCALER", "dlss");
+        child.env("LARP_FRAME_GENERATION", "off");
+        // Where its menu keeps the profile chosen in the game.
+        let folder = config.paths.data_dir.join("path-tracing");
+        if folder.is_absolute() && (folder.is_dir() || write && std::fs::create_dir_all(&folder).is_ok()) {
+            child.env("VODKA_PT_OUT", folder);
+        }
     }
     if kind == Kind::Play && launch.steadier_sound {
         audio_defaults(&mut child, |key| {
@@ -559,23 +594,7 @@ fn build_for_adapter(
     } else {
         child.env_remove("LARP_RAIN_FIX");
     }
-    // DualSense: left unset when on, so they turn on only while a PlayStation
-    // pad is connected (`1` would force the PS5 rumble curve on Xbox pads too).
-    if !launch.ds_triggers {
-        child.env("LARP_DS_TRIGGERS", "0");
-    }
-    if !launch.ds_haptics {
-        child.env("LARP_DS_HAPTICS", "0");
-    }
-    if matches!(
-        launch.ds_trigger_strength.as_str(),
-        "strong" | "medium" | "weak" | "off"
-    ) {
-        child.env("LARP_DS_TRIGGER_STRENGTH", &launch.ds_trigger_strength);
-    }
-    if launch.ds_lightbar != "dynamic" && !launch.ds_lightbar.is_empty() {
-        child.env("LARP_DS_LIGHTBAR", &launch.ds_lightbar);
-    }
+    dualsense_output(&mut child, launch);
     if let Some(mb) = launch.kept_mips_mb {
         child.env("LARP_KEPT_MIPS_MB", mb.to_string());
     }

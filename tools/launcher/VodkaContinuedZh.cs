@@ -27,6 +27,15 @@ namespace LarpZhLauncher
         // reuse the localized executable left beside a different release.
         static readonly Pack[] Packs = {
             new Pack {
+                Version = "1.1.4",
+                OfficialSha = "59fa0bfb3f60358a9092093cff8f998de7a8219fa8295036833a3883dd54cbbd",
+                OfficialSize = 44947968,
+                RuntimeSha = "be07d032fd18d9a69a130381ab2a029315e4d9442054a6667dd7d9194dbd71a6",
+                RuntimeSize = 44429312,
+                Resource = "VodkaContinuedZhRuntime114",
+                Commit = "0209b943fd2b"
+            },
+            new Pack {
                 Version = "1.1.3",
                 OfficialSha = "ac3d36b67a41988170afa00452b36c09badc64d01a2bb0816cd497492b492c01",
                 OfficialSize = 41789952,

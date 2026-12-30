@@ -12,9 +12,13 @@ const PLUGIN: &str = "NativeQuit.asi";
 const PLUGIN_INI: &str = "NativeQuit.ini";
 /// Says that this launcher put VISE here, so it may also turn it off.
 const MARK: &str = ".vodka-quit-game";
+// Keep this separate. Installing NativeQuit does not make a player's VISE ours.
+const PLUGIN_MARK: &str = ".vodka-native-quit";
+const ENTRY_LIMIT: u64 = 16 * 1024 * 1024;
 
 pub(super) struct Package {
     name: &'static str,
+    version: &'static str,
     url: &'static str,
     /// GitHub serves release files from here, under the number of the repository.
     files: &'static str,
@@ -24,6 +28,7 @@ pub(super) struct Package {
 
 pub(super) const VISE: Package = Package {
     name: "VISE",
+    version: "0.9.10",
     url: "https://github.com/letilav0/VISE/releases/download/v0.9.10/VISE-Runner-Bundle-0.9.10-windows-x64.zip",
     files: "https://release-assets.githubusercontent.com/github-production-release-asset/1482758370/",
     sha256: "41347f3544e188437c1a8f82ca8f8cfaa033301bb4f0f22086ae75ad530d2468",
@@ -31,6 +36,7 @@ pub(super) const VISE: Package = Package {
 };
 pub(super) const NATIVE_QUIT: Package = Package {
     name: "NativeQuit",
+    version: "0.4.4",
     url: "https://github.com/0xAuro/NativeQuit/releases/download/v0.4.4/NativeQuit-v0.4.4.zip",
     files: "https://release-assets.githubusercontent.com/github-production-release-asset/1501746101/",
     sha256: "f8de2d3c4414848d439714a1dd3de87df1d97ba53490a144bfcb8160ad0cb75e",
@@ -65,17 +71,55 @@ pub struct QuitGame {
     pub enabled: bool,
     /// The player's own VISE, whose settings are theirs.
     pub own_vise: bool,
+    pub vise_version: Option<&'static str>,
+    pub native_quit_version: Option<&'static str>,
+}
+
+// The download hash identifies the archive, not its extracted binaries.
+// Record both at install time and compare again after a rename or replacement.
+fn receipt_header(package: &Package) -> String {
+    format!("{} {}\n{}\n", package.name, package.version, package.sha256)
+}
+
+fn receipt(package: &Package, binary: &[u8], proxy_hash: &str) -> String {
+    format!("{}{:X}\n{proxy_hash}", receipt_header(package), Sha256::digest(binary))
+}
+
+fn verified_version(
+    package: &Package,
+    marker: &Path,
+    binary: &Path,
+    proxy_dir: Option<&Path>,
+) -> Option<&'static str> {
+    let saved = read_optional(marker, 256).ok()??;
+    // The old ownership marker has no hashes. Skip the binary reads for it.
+    if !saved.starts_with(receipt_header(package).as_bytes()) {
+        return None;
+    }
+    let bytes = read_optional(binary, ENTRY_LIMIT).ok()??;
+    let proxy_hash = match proxy_dir {
+        Some(dir) => verified_proxy(dir).ok()?.1,
+        None => String::new(),
+    };
+    (saved == receipt(package, &bytes, &proxy_hash).as_bytes()).then_some(package.version)
 }
 
 pub(super) fn status(vise: Option<&Vise>) -> Option<QuitGame> {
     if !cfg!(windows) {
         return None;
     }
-    let plugin = vise.and_then(|v| v.plugins.iter().find(|p| p.name.eq_ignore_ascii_case(PLUGIN)));
+    let plugin = vise.and_then(plugin);
     Some(QuitGame {
         installed: plugin.is_some(),
         enabled: vise.is_some_and(|v| v.enabled) && plugin.is_some_and(|p| p.enabled),
         own_vise: vise.is_some_and(|v| !v.dir.join(MARK).exists()),
+        vise_version: vise.and_then(|v| {
+            verified_version(&VISE, &v.dir.join(MARK), &v.dir.join("vise_core.dll"), Some(&v.dir))
+        }),
+        native_quit_version: vise.and_then(|v| {
+            let item = plugin.filter(|p| !p.conflict)?;
+            verified_version(&NATIVE_QUIT, &v.plugins_dir.join(PLUGIN_MARK), &item.path, None)
+        }),
     })
 }
 
@@ -106,11 +150,18 @@ pub(super) fn turn_off(config: &Config) -> Result<()> {
         .plugins
         .iter()
         .chain(&vise.scripts)
+        .chain(vise.packages.iter().flat_map(|packages| &packages.items))
         .any(|p| p.enabled && !p.name.eq_ignore_ascii_case(PLUGIN));
     if vise.enabled && !used && vise.dir.join(MARK).exists() {
         set_vise_enabled(config, false)?;
     }
     Ok(())
+}
+
+fn has_matching_receipt(marker: &Path, expected: &str) -> Result<bool> {
+    let Some(previous) = read_optional(marker, 256)? else { return Ok(false) };
+    ensure!(previous == expected.as_bytes(), "Move the conflicting {PLUGIN_MARK} file and try again.");
+    Ok(true)
 }
 
 pub(super) fn turn_on(config: &Config, fetch: impl Fn(&Package) -> Result<Vec<u8>>) -> Result<()> {
@@ -124,10 +175,35 @@ pub(super) fn turn_on(config: &Config, fetch: impl Fn(&Package) -> Result<Vec<u8
             );
         }
     }
-    let had_plugin = had_vise && plugin(&installed(config)?).is_some();
+    // Without VISE the list cannot show this plugin. Consent to a download
+    // must never activate a different copy left behind by an old install.
+    let folder = vise_config(dir)?.plugins;
+    let had_plugin = scan(&folder, Some("asi"))?
+        .iter()
+        .any(|item| item.name.eq_ignore_ascii_case(PLUGIN));
+    ensure!(
+        had_vise || !had_plugin,
+        "NativeQuit is present without VISE. Move the existing plugin out of the plugins folder and try again."
+    );
     // Have everything before the first change.
     let bundle = if had_vise { None } else { Some(fetch(&VISE)?) };
-    let quit = if had_plugin { None } else { Some(fetch(&NATIVE_QUIT)?) };
+    let marker = folder.join(PLUGIN_MARK);
+    let quit = if had_plugin {
+        None
+    } else {
+        let mut zip = zip::ZipArchive::new(Cursor::new(fetch(&NATIVE_QUIT)?))?;
+        let ini = String::from_utf8(entry(&mut zip, PLUGIN_INI)?)?
+            .replace("check_updates = true", "check_updates = false");
+        let asi = entry(&mut zip, PLUGIN)?;
+        let expected = receipt(&NATIVE_QUIT, &asi, "");
+        // A bad archive or a conflicting receipt must leave VISE untouched too.
+        has_matching_receipt(&marker, &expected)?;
+        if let Some(meta) = metadata(&folder.join(PLUGIN_INI))? {
+            ensure!(meta.is_file(), "{PLUGIN_INI} is not a file");
+        }
+        ensure!(metadata(&folder.join(PLUGIN))?.is_none(), "Another file uses {PLUGIN}");
+        Some((asi, ini, expected))
+    };
 
     if let Some(bundle) = bundle {
         let mut zip = zip::ZipArchive::new(Cursor::new(bundle))?;
@@ -137,7 +213,12 @@ pub(super) fn turn_on(config: &Config, fetch: impl Fn(&Package) -> Result<Vec<u8
             .map(|name| Ok((*name, read(name)?)))
             .collect::<Result<Vec<_>>>()?;
         let loader = read(PROXY)?;
-        write(&dir.join(MARK), b"VISE was installed by Vodka Continued for Quit Game.\r\n")?;
+        let (_, core) = files
+            .iter()
+            .find(|(name, _)| *name == "vise_core.dll")
+            .context("Missing VISE core")?;
+        let mark = receipt(&VISE, core, &format!("{:X}", Sha256::digest(&loader)));
+        write(&dir.join(MARK), mark.as_bytes())?;
         if metadata(&dir.join("vise.ini"))?.is_none() {
             write(&dir.join("vise.ini"), VISE_INI.as_bytes())?;
         }
@@ -149,15 +230,13 @@ pub(super) fn turn_on(config: &Config, fetch: impl Fn(&Package) -> Result<Vec<u8
             write(&path, &bytes)?;
         }
     }
-    if let Some(quit) = quit {
-        let mut zip = zip::ZipArchive::new(Cursor::new(quit))?;
-        let ini = String::from_utf8(entry(&mut zip, PLUGIN_INI)?)?;
-        let asi = entry(&mut zip, PLUGIN)?;
-        let folder = vise_config(dir)?.plugins;
+    if let Some((asi, ini, expected)) = quit {
         create_dir(&folder)?;
+        // Publish the plugin last. The player's VISE may already be enabled.
+        if !has_matching_receipt(&marker, &expected)? {
+            write(&marker, expected.as_bytes())?;
+        }
         if metadata(&folder.join(PLUGIN_INI))?.is_none() {
-            // The launcher installs one checked version. It needs no other notice.
-            let ini = ini.replace("check_updates = true", "check_updates = false");
             write(&folder.join(PLUGIN_INI), ini.as_bytes())?;
         }
         write(&folder.join(PLUGIN), &asi)?;
@@ -173,16 +252,15 @@ pub(super) fn turn_on(config: &Config, fetch: impl Fn(&Package) -> Result<Vec<u8
 }
 
 fn entry(zip: &mut zip::ZipArchive<Cursor<Vec<u8>>>, name: &str) -> Result<Vec<u8>> {
-    const LIMIT: u64 = 16 * 1024 * 1024;
     let file = zip.by_name(name).with_context(|| format!("The download is missing {name}"))?;
     let mut bytes = Vec::new();
-    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
-    ensure!(!bytes.is_empty() && bytes.len() as u64 <= LIMIT, "Unexpected size of {name}");
+    file.take(ENTRY_LIMIT + 1).read_to_end(&mut bytes)?;
+    ensure!(!bytes.is_empty() && bytes.len() as u64 <= ENTRY_LIMIT, "Unexpected size of {name}");
     Ok(bytes)
 }
 
 /// Never leaves half a file behind.
-fn write(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(meta) = metadata(path)? {
         ensure!(meta.is_file(), "{} is not a file", path.display());
     }
@@ -294,13 +372,25 @@ mod tests {
         status(vise(config, &mut Vec::new()).unwrap().as_ref()).unwrap()
     }
 
+    fn known_install(enabled: bool) -> QuitGame {
+        QuitGame {
+            installed: true,
+            enabled,
+            own_vise: false,
+            vise_version: Some("0.9.10"),
+            native_quit_version: Some("0.4.4"),
+        }
+    }
+
     #[test]
     #[cfg(windows)]
     fn turning_it_on_installs_only_what_quit_game_needs() {
         let s = setup();
-        assert_eq!(state(&s.config), QuitGame { installed: false, enabled: false, own_vise: false });
+        assert_eq!(state(&s.config), QuitGame {
+            installed: false, enabled: false, own_vise: false, vise_version: None, native_quit_version: None,
+        });
         turn_on(&s.config, downloads).unwrap();
-        assert_eq!(state(&s.config), QuitGame { installed: true, enabled: true, own_vise: false });
+        assert_eq!(state(&s.config), known_install(true));
         for name in ["vise-menu.asi", "vise-luau.asi"] {
             assert!(!s.root.join("plugins").join(name).exists());
         }
@@ -310,7 +400,7 @@ mod tests {
         assert_eq!(ini, "check_updates = false\nsave_before_quit = true\n");
 
         turn_off(&s.config).unwrap();
-        assert_eq!(state(&s.config), QuitGame { installed: true, enabled: false, own_vise: false });
+        assert_eq!(state(&s.config), known_install(false));
         assert!(s.root.join(PROXY_OFF).exists() && !s.root.join(PROXY).exists(), "the game no longer loads VISE");
         fs::write(s.root.join("plugins").join(PLUGIN_INI), "skip_confirmation = true").unwrap();
         turn_on(&s.config, never).unwrap();
@@ -332,12 +422,142 @@ mod tests {
             downloads(package)
         })
         .unwrap();
-        assert_eq!(state(&s.config), QuitGame { installed: true, enabled: true, own_vise: true });
+        assert_eq!(state(&s.config), QuitGame { own_vise: true, vise_version: None, ..known_install(true) });
         assert_eq!(fs::read(s.root.join("vise_core.dll")).unwrap(), b"theirs");
         assert!(s.root.join("addons").join(PLUGIN).exists());
         turn_off(&s.config).unwrap();
         assert!(!state(&s.config).enabled);
         assert!(s.root.join(PROXY).exists() && s.root.join("addons/trainer.asi").exists());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn versions_follow_the_scanned_files_independently() {
+        let s = setup();
+        turn_on(&s.config, downloads).unwrap();
+        let asi = s.root.join("plugins").join(PLUGIN);
+        fs::write(&asi, b"custom").unwrap();
+        assert_eq!(state(&s.config), QuitGame { native_quit_version: None, ..known_install(true) });
+        turn_off(&s.config).unwrap();
+        let parked = s.root.join("plugins/.disabled").join(PLUGIN);
+        fs::write(&parked, b"old").unwrap();
+        assert_eq!(state(&s.config), QuitGame { native_quit_version: None, ..known_install(false) });
+        turn_on(&s.config, never).unwrap();
+        assert_eq!(fs::read(&asi).unwrap(), b"old");
+        assert_eq!(state(&s.config).native_quit_version, None);
+
+        fs::write(&asi, b"plugin").unwrap();
+        fs::write(s.root.join("vise_core.dll"), b"custom").unwrap();
+        assert_eq!(state(&s.config), QuitGame { vise_version: None, ..known_install(true) });
+        fs::write(s.root.join("vise_core.dll"), b"vise_core.dll").unwrap();
+        let mut other_proxy = loader();
+        other_proxy.push(1);
+        fs::write(s.root.join(PROXY), other_proxy).unwrap();
+        assert_eq!(state(&s.config), QuitGame { vise_version: None, ..known_install(true) });
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_plugin_without_a_loader_stops_the_install_before_any_download_or_write() {
+        for name in [PLUGIN, "NativeQuit.asi.off", "NativeQuit.asi.disabled", ".disabled/NativeQuit.asi"] {
+            let s = setup();
+            let plugins = s.root.join("plugins");
+            fs::create_dir_all(plugins.join(".disabled")).unwrap();
+            fs::write(plugins.join(name), b"old").unwrap();
+            assert!(!state(&s.config).installed);
+            let error = turn_on(&s.config, never).unwrap_err().to_string();
+            assert!(error.contains("Move the existing plugin"));
+            assert_eq!(fs::read(plugins.join(name)).unwrap(), b"old");
+            assert_eq!(fs::read_dir(&s.root).unwrap().count(), 2);
+            assert_eq!(fs::read_dir(&plugins).unwrap().count(), if name.starts_with('.') { 1 } else { 2 });
+        }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_missing_plugin_with_managed_vise_reuses_its_matching_receipt() {
+        let s = setup();
+        turn_on(&s.config, downloads).unwrap();
+        let plugins = s.root.join("plugins");
+        fs::remove_file(plugins.join(PLUGIN)).unwrap();
+        assert!(!state(&s.config).installed);
+        turn_on(&s.config, |package| {
+            assert_eq!(package.name, "NativeQuit");
+            downloads(package)
+        }).unwrap();
+        assert_eq!(state(&s.config), known_install(true));
+    }
+
+    #[test]
+    fn invalid_plugin_archives_leave_no_loader_behind() {
+        for files in [
+            vec![(PLUGIN_INI.into(), b"check_updates = true".to_vec())],
+            vec![(PLUGIN_INI.into(), vec![0xff]), (PLUGIN.into(), b"plugin".to_vec())],
+        ] {
+            let s = setup();
+            let result = turn_on(&s.config, |package| {
+                if package.name == "VISE" { downloads(package) } else { Ok(archive(&files)) }
+            });
+            assert!(result.is_err());
+            assert_eq!(fs::read_dir(&s.root).unwrap().count(), 1, "only the runner");
+        }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_receipt_collision_on_a_fresh_install_leaves_both_packages_untouched() {
+        let s = setup();
+        let plugins = s.root.join("plugins");
+        fs::create_dir(&plugins).unwrap();
+        fs::write(plugins.join(PLUGIN_MARK), b"unrelated").unwrap();
+        let error = turn_on(&s.config, downloads).unwrap_err().to_string();
+        assert!(error.contains(PLUGIN_MARK));
+        assert_eq!(fs::read(plugins.join(PLUGIN_MARK)).unwrap(), b"unrelated");
+        assert_eq!(fs::read_dir(&plugins).unwrap().count(), 1, "no plugin or INI");
+        assert_eq!(fs::read_dir(&s.root).unwrap().count(), 2, "only the runner and plugins folder");
+        for name in [MARK, PROXY, PROXY_OFF, "vise_core.dll", "vise.ini", "profiles", "licenses"] {
+            assert!(!s.root.join(name).exists(), "unexpected {name}");
+        }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_receipt_collision_leaves_no_active_plugin_in_a_players_vise() {
+        let s = setup();
+        fs::write(s.root.join("vise_core.dll"), b"theirs").unwrap();
+        fs::write(s.root.join(PROXY), loader()).unwrap();
+        let plugins = s.root.join("plugins");
+        fs::create_dir(&plugins).unwrap();
+        let unrelated = b"NativeQuit 0.4.4\nunrelated notes";
+        fs::write(plugins.join(PLUGIN_MARK), unrelated).unwrap();
+        assert!(turn_on(&s.config, downloads).is_err());
+        assert_eq!(fs::read(plugins.join(PLUGIN_MARK)).unwrap(), unrelated);
+        assert!(!plugins.join(PLUGIN).exists());
+        assert!(!plugins.join(PLUGIN_INI).exists());
+        assert!(s.root.join(PROXY).exists());
+        assert!(state(&s.config).own_vise);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn missing_legacy_or_ambiguous_evidence_never_supplies_a_version() {
+        let s = setup();
+        turn_on(&s.config, downloads).unwrap();
+        let plugins = s.root.join("plugins");
+        let duplicate = plugins.join("NativeQuit.asi.off");
+        fs::write(&duplicate, b"plugin").unwrap();
+        assert_eq!(state(&s.config).native_quit_version, None);
+        fs::remove_file(duplicate).unwrap();
+        let saved = fs::read_to_string(plugins.join(PLUGIN_MARK)).unwrap();
+        fs::write(plugins.join(PLUGIN_MARK), saved.replace(NATIVE_QUIT.sha256, VISE.sha256)).unwrap();
+        assert_eq!(state(&s.config).native_quit_version, None);
+        fs::remove_file(plugins.join(PLUGIN_MARK)).unwrap();
+        assert_eq!(state(&s.config), QuitGame { native_quit_version: None, ..known_install(true) });
+        fs::write(s.root.join(MARK), b"legacy ownership marker").unwrap();
+        let unknown = QuitGame { vise_version: None, native_quit_version: None, ..known_install(true) };
+        assert_eq!(state(&s.config), unknown);
+        fs::remove_file(s.root.join(MARK)).unwrap();
+        assert_eq!(state(&s.config), QuitGame { own_vise: true, ..unknown });
     }
 
     #[test]
@@ -381,6 +601,7 @@ mod tests {
         for package in [&VISE, &NATIVE_QUIT] {
             assert!(verify(package, b"something else").is_err());
             assert!(package.url.starts_with("https://github.com/"));
+            assert!(package.url.contains(&format!("/download/v{}/", package.version)));
             assert!(package.files.ends_with('/'));
         }
     }
@@ -397,7 +618,7 @@ mod tests {
             Ok(bytes)
         })
         .unwrap();
-        assert_eq!(state(&s.config), QuitGame { installed: true, enabled: true, own_vise: false });
+        assert_eq!(state(&s.config), known_install(true));
         let ini = fs::read_to_string(s.root.join("plugins").join(PLUGIN_INI)).unwrap();
         assert!(ini.contains("check_updates = false") && ini.contains("save_before_quit = true"));
         turn_off(&s.config).unwrap();

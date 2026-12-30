@@ -1,3 +1,4 @@
+// VODKA Continued, 2026-12-28. Keep the read-only cache estimate available without a Normal runner.
 pub(crate) use super::pagefile::check_pagefile;
 use crate::{
     config::Config,
@@ -646,6 +647,49 @@ pub(crate) fn whea_errors(hours: u64) -> Option<usize> {
     Some(whea_count(&String::from_utf8_lossy(&out)))
 }
 
+/// Where Windows says the game crashed within the last two minutes: the module's
+/// file name and the offset in it. A fast-fail (0xC0000409 from a driver or a
+/// library that stopped itself) skips every handler in the process, so the game
+/// cannot report it.
+pub(crate) fn recorded_crash(exe: &str) -> Option<(String, u64)> {
+    let query = "/q:*[System[Provider[@Name='Application Error'] and (EventID=1000) and TimeCreated[timediff(@SystemTime) <= 120000]]]";
+    // The entry can follow the end of the process by a moment.
+    for attempt in 0..3 {
+        if attempt != 0 {
+            thread::sleep(Duration::from_millis(700));
+        }
+        let mut cmd = command(system_directory()?.join("wevtutil.exe"));
+        cmd.args(["qe", "Application", query, "/f:xml", "/rd:true", "/c:8"]);
+        let found = recorded_crash_in(&String::from_utf8_lossy(&output_within(cmd, WHEA_WAIT)?), exe);
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}
+
+/// The newest entry of `exe` in `wevtutil qe /f:xml` output, newest first.
+/// Only the module's name is taken, never its path.
+fn recorded_crash_in(xml: &str, exe: &str) -> Option<(String, u64)> {
+    let field = |event: &str, name: &str| {
+        let at = [format!("<Data Name='{name}'>"), format!("<Data Name=\"{name}\">")]
+            .iter()
+            .find_map(|tag| event.split_once(tag.as_str()))?
+            .1;
+        Some(at.split_once('<')?.0.trim().to_owned())
+    };
+    xml.split("<Event ").skip(1).find_map(|event| {
+        let app = field(event, "AppName")?;
+        if !app.eq_ignore_ascii_case(exe) {
+            return None;
+        }
+        let module = field(event, "ModuleName")?.to_ascii_lowercase();
+        let plain = !module.is_empty() && module.len() <= 80 && !module.contains(['/', '\\', '&']);
+        let offset = u64::from_str_radix(field(event, "FaultingOffset")?.trim_start_matches("0x"), 16).ok()?;
+        plain.then_some((module, offset))
+    })
+}
+
 /// A crashed run stays active until this query answers, so a stuck Event Log
 /// service must not hold it.
 const WHEA_WAIT: Duration = Duration::from_secs(3);
@@ -765,15 +809,7 @@ pub(crate) fn run_checks(config: &Config, root: &Path, console: &str, texture: &
     checks.extend(check_dxr(&facts, setup_runner(&config.paths.larp_exe).ok()));
     checks.extend(check_preset(&facts, console, texture));
     checks.push(check_pagefile());
-    if let Ok(exe) = setup_runner(&config.paths.larp_exe) {
-        if let Some(reason) = crate::cpu::incompatibility(exe) {
-            checks.push(cpu_check(reason));
-        } else {
-            checks.extend(check_nvprofile(&facts, exe, root));
-        }
-        checks.extend(super::driver_cache::check(&facts, &config.paths.cache_dir));
-        checks.extend(check_gpu_preference(&facts, exe));
-    }
+    runner_checks(&mut checks, config, root, &facts);
     checks.extend(check_hags(&facts));
     checks.push(check_game_files(&config.paths.game_dir));
     checks.push(check_shader_replace(config, root));
@@ -783,6 +819,56 @@ pub(crate) fn run_checks(config: &Config, root: &Path, console: &str, texture: &
     checks.push(whea_check(whea_errors(WHEA_DAYS * 24)));
     checks.extend(crate::pcsetup::check_memory_channels(crate::memory::detect()));
     checks
+}
+
+fn runner_checks(checks: &mut Vec<Check>, config: &Config, root: &Path, facts: &Facts) {
+    let runner = setup_runner(&config.paths.larp_exe).ok();
+    if let Some(exe) = runner {
+        if let Some(reason) = crate::cpu::incompatibility(exe) {
+            checks.push(cpu_check(reason));
+        } else {
+            checks.extend(check_nvprofile(facts, exe, root));
+        }
+    }
+    checks.extend(super::driver_cache::check(facts, &config.paths.cache_dir));
+    if let Some(exe) = runner {
+        checks.extend(check_gpu_preference(facts, exe));
+    }
+}
+
+#[test]
+fn standalone_estimate_without_a_normal_runner() {
+    use std::{env, fs, os::windows::fs::MetadataExt};
+    const CHILD: &str = "VODKA_TEST_STANDALONE_ESTIMATE";
+    let Some(root) = env::var_os(CHILD) else {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("NVIDIA/DXCache");
+        let pipelines = temp.path().join("VodkaContinued/Native/cache/pipelines");
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(&pipelines).unwrap();
+        let file = dir.join("c0.nvph");
+        fs::write(&file, [1]).unwrap();
+        let stamp = fs::metadata(file).unwrap().creation_time();
+        fs::write(pipelines.join("driver-cache-files.txt"), format!("{stamp} c0.nvph\n")).unwrap();
+        let result = std::process::Command::new(env::current_exe().unwrap())
+            .args(["--exact", std::thread::current().name().unwrap()])
+            .env(CHILD, temp.path()).env("LOCALAPPDATA", temp.path()).output().unwrap();
+        let log = String::from_utf8_lossy(&result.stdout);
+        assert!(result.status.success() && log.contains("1 passed"), "{log}");
+        return;
+    };
+    let root = Path::new(&root);
+    assert_eq!(env::var_os("LOCALAPPDATA").as_deref(), Some(root.as_os_str()));
+    let mut config = Config::default();
+    config.paths.larp_exe = root.join("missing.exe");
+    config.paths.cache_dir = root.join("cache");
+    assert!(setup_runner(&config.paths.larp_exe).is_err());
+    let mut checks = Vec::new();
+    runner_checks(&mut checks, &config, root, &Facts { vendor: 0x10de, ..Facts::default() });
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0].id, "drivercache");
+    assert!(checks[0].detail.starts_with("About 0.1 GB"));
+    assert!(checks[0].fix.is_none());
 }
 
 pub(crate) enum SetupFix<'a> {
@@ -1055,6 +1141,24 @@ mod tests {
             .concat();
         assert_eq!(whea_count(&xml), 4);
         assert_eq!(whea_count(""), 0);
+    }
+
+    #[test]
+    fn windows_own_entry_names_the_module_of_a_crash_no_handler_saw() {
+        let event = |app: &str, module: &str, offset: &str| format!(
+            "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><EventID>1000</EventID></System><EventData>\
+             <Data Name='AppName'>{app}</Data><Data Name='ModuleName'>{module}</Data><Data Name='ExceptionCode'>c0000409</Data>\
+             <Data Name='FaultingOffset'>{offset}</Data><Data Name='AppPath'>C:\\Users\\someone\\{app}</Data></EventData></Event>"
+        );
+        let xml = [
+            event("other.exe", "other.dll", "0000000000000001"),
+            event("Vodka-Continued.exe", "sl.dlss_g.dll", "000000000004a2f0"),
+            event("vodka-continued.exe", "older.dll", "0000000000000002"),
+        ].concat();
+        assert_eq!(recorded_crash_in(&xml, "vodka-continued.exe"), Some(("sl.dlss_g.dll".into(), 0x4a2f0)));
+        assert_eq!(recorded_crash_in(&event("vodka-continued.exe", "a.dll", "x"), "vodka-continued.exe"), None);
+        assert_eq!(recorded_crash_in(&event("vodka-continued.exe", "C:\\Users\\a.dll", "1"), "vodka-continued.exe"), None);
+        assert_eq!(recorded_crash_in("", "vodka-continued.exe"), None);
     }
 
     #[test]

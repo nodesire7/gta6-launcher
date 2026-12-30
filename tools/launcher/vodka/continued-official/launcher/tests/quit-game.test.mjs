@@ -11,6 +11,7 @@ function fixture(quitGame) {
   const calls = []
   const s = {
     calls, mods: { quitGame }, config: { language: 'en' }, settingsTab: 'game', search: '', changedOnly: false, modsBusy: false,
+    esc: text => text.replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
     t: (text, ...args) => text.replace(/\{(\d)\}/g, (_, at) => args[at]), renderSwitch: (_kind, _key, _label, checked, disabled) => `${checked ? 'on' : 'off'}${disabled ? ' locked' : ''}`,
     document: { body: 1, activeElement: 1 }, el: () => ({ focus: () => { s.focused = true } }),
     profileEditBlocked: () => s.modsBusy || !!s.playing, renderPane: page => calls.push('draw ' + page),
@@ -49,12 +50,21 @@ test('turning it off, and on again, needs no question', async () => {
   assert.deepEqual(s.calls.filter(call => call.startsWith('set_')), ['set_quit_game false', 'set_quit_game true'])
 })
 
-test('the installed versions are named, but not the one of a player\'s own VISE', () => {
+test('Quit Game shows only versions verified by the scan, including a parked plugin', () => {
   assert.doesNotMatch(fixture(none).renderQuitGameRow(), /NativeQuit/)
-  assert.match(fixture({ installed: true, enabled: false, ownVise: false }).renderQuitGameRow(), /VISE 0\.9\.10, NativeQuit 0\.4\.4/)
-  const own = fixture({ installed: true, enabled: true, ownVise: true }).renderQuitGameRow()
-  assert.match(own, /NativeQuit 0\.4\.4/)
-  assert.doesNotMatch(own, /VISE \d/)
+  const installed = { ...none, installed: true }
+  assert.doesNotMatch(fixture(installed).renderQuitGameRow(), /NativeQuit|VISE|row-tag/)
+  const s = fixture({ ...installed, viseVersion: '0.9.9', nativeQuitVersion: '0.4.3' })
+  assert.match(s.renderQuitGameRow(), /<bdi class="row-tag" dir="ltr">VISE&nbsp;0\.9\.9<\/bdi>/)
+  assert.match(s.renderQuitGameRow(), /<bdi class="row-tag" dir="ltr">NativeQuit&nbsp;0\.4\.3<\/bdi>/)
+  s.mods.quitGame.nativeQuitVersion = null
+  assert.match(s.renderQuitGameRow(), /VISE&nbsp;0\.9\.9/)
+  assert.doesNotMatch(s.renderQuitGameRow(), /NativeQuit/)
+  s.mods.quitGame = { ...installed, enabled: true, ownVise: true, nativeQuitVersion: '0.4.4' }
+  assert.match(s.renderQuitGameRow(), /NativeQuit&nbsp;0\.4\.4/)
+  assert.doesNotMatch(s.renderQuitGameRow(), /VISE/)
+  s.mods.quitGame.nativeQuitVersion = '<v>'
+  assert.match(s.renderQuitGameRow(), /NativeQuit&nbsp;&lt;v&gt;/)
 })
 
 test('a failed download turns the switch back and says why', async () => {
@@ -69,8 +79,21 @@ test("a player's own VISE is not downloaded again, and its effect on frame gener
   const s = fixture({ ...none, ownVise: true })
   s.answer = false
   await s.setQuitGame(true)
-  assert.doesNotMatch(s.asked, /letilav0/)
+  assert.doesNotMatch(s.asked, /letilav0|two add-ons/)
+  assert.match(s.asked, /NativeQuit 0\.4\.4 by 0xAuro/)
   assert.match(s.asked, /frame_gen_compat/)
+})
+
+test('managed and legacy loaders with a missing plugin offer only NativeQuit', async () => {
+  for (const viseVersion of ['0.9.10', null]) {
+    const s = fixture({ ...none, viseVersion })
+    s.mods.vise = { enabled: false }
+    s.answer = false
+    await s.setQuitGame(true)
+    assert.match(s.asked, /NativeQuit 0\.4\.4 by 0xAuro[^]*without asking again/)
+    assert.doesNotMatch(s.asked, /VISE|letilav0|two add-ons|frame_gen_compat/)
+    assert.deepEqual(s.calls, ['row off'])
+  }
 })
 
 test('it waits for the game to end, and is missing where it is not supported', async () => {

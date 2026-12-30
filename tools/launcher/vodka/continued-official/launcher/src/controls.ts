@@ -93,9 +93,28 @@ export const launchFields: LaunchFieldMeta[] = [
     ],
   },
   {
+    key: 'renderer',
+    label: 'Renderer',
+    description: 'Native draws straight from the game’s own data, which can give more FPS. It works best on Windows 11 with Resizable BAR. Path tracing does not work with it yet, and some other settings have no effect. Your saves are backed up before it starts.',
+    control: 'segmented',
+    choices: [['native', 'Native'], ['normal', 'Legacy']],
+  },
+  {
+    key: 'pathTracing',
+    label: 'Path tracing',
+    description: 'Traces sunlight, lamps, reflections and bounced light with rays. Very heavy: expect a large FPS drop. Needs an NVIDIA RTX card and the Legacy renderer. DLSS and Ray Reconstruction are switched on for it, frame generation off. In the game, F1 opens its menu and F3 switches it on and off.',
+    control: 'toggle',
+  },
+  {
     key: 'useMfgUnlocker',
     label: 'Frame generation unlocker',
     description: 'Enables DLSS Frame Generation on RTX 20/30 when DLSS INT8 is off and unlocks 3×/4× Multi Frame Generation on RTX 40. RTX 40 at 2× and all RTX 50 modes work without it.',
+    control: 'toggle',
+  },
+  {
+    key: 'resizableBar',
+    label: 'Resizable BAR',
+    description: 'Lets the processor write straight into the graphics card’s memory. Turn it off if the game crashes or stutters with it.',
     control: 'toggle',
   },
   {
@@ -550,6 +569,9 @@ export const keybindGroups: KeybindGroupMeta[] = [
 /** Display settings, including the in-game overlay. */
 export const graphicsTabFields: string[] = [
   'console',
+  'renderer',
+  'resizableBar',
+  'pathTracing',
   'display_mode',
   'gameDisplay',
   'hdr',
@@ -1067,6 +1089,7 @@ export const runtimeHighlights: Record<string, string> = {
 
 /* Crisp 1.5px stroke monochrome SVG icons (100% inline, CSP 'self' compliant) */
 export const icons = {
+  multiplayer: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5.5" r="2.3"/><path d="M1.8 13c.3-2.4 2-3.8 4.2-3.8s3.9 1.4 4.2 3.8M10.6 3.4a2.2 2.2 0 0 1 0 4.2M12 9.6c1.3.5 2.1 1.7 2.3 3.4"/></svg>`,
   mods: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.5h2.2a1.4 1.4 0 1 1 2.6 0H10v2.3a1.4 1.4 0 1 1 0 2.6V13H3V5.5Z"/></svg>`,
   setup: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 13.2 4v3.6c0 3.1-2.2 5.6-5.2 6.6-3-1-5.2-3.5-5.2-6.6V4L8 1.8Z"/><path d="m5.6 8 1.7 1.7 3.2-3.4"/></svg>`,
   brand: `<svg viewBox="588 545 360 363" aria-hidden="true"><g fill="var(--accent, #ff7412)"><mask id="h5mini" maskUnits="userSpaceOnUse" x="588" y="545" width="360" height="363"><rect x="588" y="545" width="360" height="363" fill="white"/><path fill="black" d="M622 644Q615 621 636 621H690Q708 621 715 640L766 780L825 655Q852 585 916 612Q929 619 922 632Q858 618 835 671Q882 637 907 666Q868 655 814 716Q865 681 893 696Q853 696 798 766Q830 734 875 732L818 841Q807 861 790 861H749Q721 861 708 831Z"/></mask><path mask="url(#h5mini)" d="M588 630Q588 545 673 545H863Q948 545 948 630V823Q948 908 863 908H673Q588 908 588 823Z"/></g></svg>`,
@@ -1189,11 +1212,28 @@ export function outputSize(profile: string, resolution: string, display?: Displa
   return largest ?? '1280x720'
 }
 
+/** Why this PC cannot use the native renderer, as far as the launcher knows. The renderer itself checks the card before it prepares anything. */
+export function nativeBlocked(hw?: { arch: string; os: string } | null, customEnv = ''): string {
+  // LARP_NATIVE_RADEON=1 lets testers in.
+  if (/^rdna[23]$/.test(hw?.arch ?? '') && !/(^|[;\s])LARP_NATIVE_RADEON=1($|[;\s])/.test(customEnv)) {
+    return 'Native does not run reliably on Radeon RX 6000 and RX 7000 cards yet. Choose Legacy.'
+  }
+  const build = Number(/\b10\.0\.(\d+)/.exec(hw?.os ?? '')?.[1])
+  return build && build < 19045 ? 'Native needs Windows 10 22H2 or newer.' : ''
+}
+
+/** 621.47 for 32.0.16.2147, or 0. */
+export function nvidiaDriver(version?: string): number {
+  const digits = /^\d+\.\d+\.(\d+)\.(\d+)$/.exec(version ?? '')
+  return digits ? Number((digits[1] + digits[2].padStart(4, '0')).slice(-5)) / 100 : 0
+}
+
 export function fitBadges(key: string, launch: LaunchOptions, display?: Display): string[] {
   switch (key) {
     case 'ray_reconstruction':
     case 'neural_rendering': return ['Experimental', 'Heavy VRAM']
     case 'frame_warp': return ['Experimental']
+    case 'pathTracing': return ['Experimental', 'Heavy VRAM']
     case 'dlssPreset': return ['M', 'L'].includes(launch.dlssPreset) ? ['Experimental'] : []
     case 'frame_generation': return ['Heavy VRAM']
     case 'console': return launch.console === 'series-x' ? ['Heavy VRAM'] : []

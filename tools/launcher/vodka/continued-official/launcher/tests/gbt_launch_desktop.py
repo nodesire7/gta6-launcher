@@ -66,7 +66,7 @@ def fixture(root):
     (config / 'launcher-config.json').write_text(json.dumps({
         'language': 'zh-CN',
         'paths': {'cacheDir': str(engine / 'cache')},
-        'launch': {'autoRuntimes': False, 'autoMinimize': False},
+        'launch': {'autoRuntimes': False, 'autoMinimize': False, 'renderer': 'normal'},
     }), encoding='utf-8')
     return engine
 
@@ -90,6 +90,9 @@ def play(page, root, engine, server):
     invoke(page, 'gbt_network', {'operation': 'save', 'config': {'mode': 'custom', 'url': address}})
     # Only advertise the simulated new build once the loopback proxy is saved.
     (engine / 'CHANGELOG.md').write_text('## 99.0.0\n', encoding='utf-8')
+    # The stand-in implements only the Legacy 'run' command. Keep that
+    # selection when the upgrade asks whether to enable Native.
+    page.evaluate("localStorage.setItem('vodka.nativeAsked', '1')")
     page.reload()
     page.wait_for_selector('#tab-Play', state='attached', timeout=20000)
     boot = invoke(page, 'bootstrap', {})

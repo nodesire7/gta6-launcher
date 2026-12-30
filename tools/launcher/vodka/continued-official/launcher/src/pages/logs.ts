@@ -9,6 +9,7 @@ import { type ProcessStatus } from '../types'
 import { esc, renderChoices, renderSwitch } from '../ui'
 import { type Page } from '../views'
 import { LogBuffer, logSearch, matchesLog, type StoredLogLine } from './log-buffer'
+import { ModLoadSummary } from './mod-load-summary'
 
 function refineFailureNotice({ kind, message: raw, startupError, total }: ProcessStatus): { text: string; actions: NoticeAction[] } {
   // Keep native crash details in Logs. Only the current child's diagnosis
@@ -173,6 +174,9 @@ function refineFailureNotice({ kind, message: raw, startupError, total }: Proces
 }
 
 function showProcessResult(status: DiagnosticStatus): void {
+  // Every hosted Play exit comes through here, including crashes. A run
+  // can publish several active statuses, so status identity is not a run ID.
+  if (status.kind === 'play') resetModSummary()
   // Guided setup renders the same diagnosis and recovery inside its shader step.
   if (status.crash) return
   if (status.kind === 'shaders' && status.failed && state.firstRunPending &&
@@ -197,6 +201,22 @@ const filters = [
 let logBuffer = new LogBuffer()
 let nextToRender = 0
 let pendingFrame: number | undefined
+let modSummary: ModLoadSummary | undefined = new ModLoadSummary()
+let modTimer: number | undefined
+let modToast: HTMLElement | undefined
+
+function resetModSummary(): void {
+  if (modTimer !== undefined) window.clearTimeout(modTimer)
+  modTimer = undefined
+  modSummary = new ModLoadSummary()
+  modToast?.remove()
+  modToast = undefined
+}
+
+function playing(): boolean {
+  const run = state.process
+  return !!run?.active && run.kind === 'play' && !run.native && !run.preparing
+}
 
 function renderLogActions(): string {
   return `<div class="console-actions log-header-actions">
@@ -290,6 +310,8 @@ function appendLogs(batch: DiagnosticLogLine[], timestamp: string): void {
   // 988fe7da and 92932246. Normalize complete CSI controls once on ingestion
   // so search, highlighting and copy share identical text even for older hosts.
   const lines = logBuffer.lines
+  const summary = playing() ? modSummary : undefined
+  let changed = false
   for (let i = Math.max(0, lines.length - batch.length); i < lines.length; i++) {
     const line = lines[i]
     if (/[\x1b\x9b]/.test(line.text)) {
@@ -297,6 +319,16 @@ function appendLogs(batch: DiagnosticLogLine[], timestamp: string): void {
       const body = line.text.slice(0, line.text.length - suffix.length)
       line.text = body.replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g, '') + suffix
     }
+    if (summary?.add(line)) changed = true
+  }
+  if (summary && changed) {
+    if (modTimer !== undefined) window.clearTimeout(modTimer)
+    modTimer = window.setTimeout(() => {
+      if (summary !== modSummary) return
+      modTimer = undefined
+      modSummary = undefined
+      if (playing()) modToast = showLogToast(summary.text())
+    }, 1000)
   }
   if (state.subTab !== 'Logs' || pendingFrame !== undefined) return
   pendingFrame = requestAnimationFrame(() => {
@@ -389,14 +421,15 @@ const logsPage: Page = {
   render: renderLogs, mounted: mountLogs,
 }
 
-function showDiagnosticsToast(): void {
+function showLogToast(text: string): HTMLElement {
   el('diagnostics-toast')?.remove()
   const toast = document.createElement('div')
   toast.id = 'diagnostics-toast'
   toast.setAttribute('role', 'status')
   document.body.append(toast)
-  toast.textContent = t('Diagnostics copied with personal paths removed')
+  toast.textContent = text
   window.setTimeout(() => toast.remove(), 3200)
+  return toast
 }
 
 let diagnosticsError: typeof state.notice
@@ -412,7 +445,7 @@ async function runLogAction(name: string, triggerBtn?: HTMLButtonElement): Promi
         if (name === 'report-issue') await reportIssue()
         else {
           await copyDiagnostics(state.config)
-          showDiagnosticsToast()
+          showLogToast(t('Diagnostics copied with personal paths removed'))
         }
       } catch (error) {
         setNotice(error, true)

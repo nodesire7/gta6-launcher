@@ -7,24 +7,30 @@ import { launcherScript, statements } from './launcher-source.mjs'
 
 // Run the actual event handlers without booting Tauri, making network calls,
 // opening native dialogs, or starting a process. Replace only their host APIs.
-const names = ['drawUpdateUi', 'showCheckResult', 'releaseSummary', 'showUpdate', 'dismissUpdate', 'guardRepeat', 'updateBusy', 'showPreviousVersions', 'installUpdate', 'isBusyProcess', 'checkForUpdates', 'updateLocksClose',
+const names = ['updateMenu', 'changeUpdateChannel', 'readUpdateChannel', 'activeChannelLabel', 'matchesChannel',
+  'releaseLabel', 'releaseBadge', 'drawUpdateUi', 'showCheckResult', 'releaseSummary', 'showUpdate', 'dismissUpdate', 'guardRepeat', 'updateBusy', 'showPreviousVersions', 'installUpdate', 'isBusyProcess', 'checkForUpdates', 'updateLocksClose',
   'setUpdateEditingLocked', 'pickPath', 'changePath', 'savePath', 'flushPendingWrites', 'saveConfig', 'reportSaveFailure']
 const handlers = statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text))
 assert.equal(handlers.length, names.length)
-const script = new Script(launcherScript("const laterKey = 'vodka.updateLater'\n" + handlers.map(node => node.getText()).join('\n')), { filename: 'launcher:updater' })
-const releases = [{ latestVersion: '0.6.2', assetSize: 123 }, { latestVersion: '0.5.5' }]
+const globals = statements.filter(node => ts.isVariableStatement(node) && node.getSourceFile().fileName === 'updates.ts')
+const script = new Script(launcherScript([...globals, ...handlers].map(node => node.getText()).join('\n') +
+  '\nupdateChannel = initialChannel'), { filename: 'launcher:updater' })
+const stable = { channel: 'stable', prerelease: false }
+const beta = { channel: 'beta', prerelease: true, latestVersion: '1.1.4-beta.2', updateAvailable: true, notes: 'Preview' }
+const releases = [{ ...stable, latestVersion: '0.6.2', assetSize: 123 }, { ...stable, latestVersion: '0.5.5' }]
 const core = 'F:\\fixture\\vodka-continued.exe'
 
-function fixture(renderMenu = false) {
+function fixture(renderMenu = false, initialChannel = 'stable') {
   const requests = [], notices = []
   const regions = Array.from({ length: 5 }, () => ({ inert: false }))
   const state = {
-    closeDropdown() {}, syncDropdowns() {}, dropdownTarget: field => field,
+    initialChannel, closeDropdown() {}, syncDropdowns() {}, dropdownTarget: field => field,
     modsBusy: false, setupBusy: null, updateRevision: 0, capturingBind: null, regions,
     pathFields: [], cacheEdit: undefined, el: () => null, esc: String, backendText: String,
+    backendDownloadText: () => undefined,
     starting: false, process: undefined, runtimeBusy: false, updateInstalling: false, updateChecking: false,
     config: { paths: { larpExe: core } }, notices, requests, icons: { chevron: '' },
-    t: (text, arg) => text.replace('{0}', arg), tx: text => text, formatBytes: String,
+    t: (text, arg) => text.replace('{0}', arg), tx: (text, arg) => text.replace('{0}', arg), formatBytes: String,
     setNotice: error => notices.push(String(error)),
     updateChrome() {}, refreshDisplays() {}, menuOpener: (_, usual) => state.el(usual), boot: {}, updateInfo: null, colorSaveTimer: undefined, bindingsSaveTimer: undefined,
     settingFlushTimer: undefined, configQueue: Promise.resolve(), settingsQueue: Promise.resolve(),
@@ -47,7 +53,7 @@ function fixture(renderMenu = false) {
           focus() { state.focus = this },
         })
         const fields = {
-          h2: {}, p: {},
+          h2: {}, '[role="status"]': {},
           select: {
             parentElement: { hidden: true }, options: [], value: '',
             add(option) { this.options.push(option) },
@@ -57,7 +63,7 @@ function fixture(renderMenu = false) {
         }
         const cancel = button(), next = { ...button(), hidden: true, disabled: true }
         return {
-          cancel, next, picker: fields.select, title: fields.h2, status: fields.p,
+          cancel, next, picker: fields.select, title: fields.h2, status: fields['[role="status"]'],
           setAttribute() {}, querySelector: key => fields[key], querySelectorAll: () => [cancel, next],
           showModal() { this.open = true }, close() { this.open = false; this.onclose() },
           remove() { state.dialog = null },
@@ -114,11 +120,11 @@ test('approval pins the selected tag across a concurrent latest check and waits 
   assert.equal(dialog.picker.parentElement.hidden, false)
   dialog.picker.choose('0.5.5')
   dialog.next.click()
-  assert.match(dialog.title.textContent, /v0\.5\.5/)
+  assert.match(dialog.title.innerHTML, /v0\.5\.5.*class="badge">Stable/)
   assert.equal(s.focus, dialog.cancel)
   dialog.next.click(2) // second half of double click is not confirmation
   assert.equal(dialog.open, true)
-  s.requests[0].resolve({ updateAvailable: true, latestVersion: '0.7.0' })
+  s.requests[0].resolve({ ...stable, updateAvailable: true, latestVersion: '0.7.0' })
   await latest
   dialog.picker.value = '0.6.2'
   for (const [key, repeat, suppressed] of [['Enter', true, true], [' ', true, true], ['Enter', false, false], ['Escape', true, false]]) {
@@ -137,6 +143,7 @@ test('approval pins the selected tag across a concurrent latest check and waits 
   const request = s.requests[2]
   assert.equal(request.command, 'install_update')
   assert.equal(request.args.version, 'v0.5.5')
+  assert.deepEqual(structuredClone(request.args.approval), { channel: 'stable', version: '0.5.5' })
   assert.equal(request.args.larpExe, core)
   assert.equal(s.updateInfo.latestVersion, '0.7.0')
   request.reject('fixture install failed')
@@ -147,6 +154,7 @@ test('approval pins the selected tag across a concurrent latest check and waits 
   const forward = s.installUpdate()
   await tick()
   assert.equal(s.requests[3].args.version, null)
+  assert.deepEqual(structuredClone(s.requests[3].args.approval), { channel: 'stable', version: '0.7.0' })
   s.requests[3].resolve({})
   await forward
 })
@@ -172,6 +180,17 @@ test('failed and empty histories never expose an install action and can be retri
   s.requests[0].reject('offline')
   await failed
   assert.match(s.dialog.status.textContent, /Could not load/)
+  assert.equal(s.dialog.next.hidden, true)
+  s.dialog.cancel.click()
+  const diagnosed = s.showPreviousVersions()
+  const error = 'Could not download release metadata. HTTP error 503.'
+  s.backendDownloadText = source => {
+    assert.equal(source, error)
+    return 'Localized release download error'
+  }
+  s.requests.at(-1).reject(error)
+  await diagnosed
+  assert.equal(s.dialog.status.textContent, 'Localized release download error')
   assert.equal(s.dialog.next.hidden, true)
   s.dialog.cancel.click()
   const empty = await open(s, [])
@@ -208,6 +227,7 @@ test('a failed runner save cannot redirect a later update or unrelated write', a
   assert.equal(s.requests[2].args.config.paths.larpExe, core)
   s.requests[2].resolve()
   await unrelated
+  s.updateInfo = { ...stable, latestVersion: '1.1.3', updateAvailable: true }
   const update = s.installUpdate()
   await tick()
   assert.equal(s.requests[3].command, 'install_update')
@@ -298,7 +318,7 @@ test('manual checking keeps the trigger focusable, ignores duplicates and shows 
     await s.checkForUpdates(true)
     assert.equal(s.requests.length, before + 1)
     if (error) s.requests.at(-1).reject('offline')
-    else s.requests.at(-1).resolve({ updateAvailable: true, latestVersion: '0.7.2' })
+    else s.requests.at(-1).resolve({ ...stable, updateAvailable: true, latestVersion: '0.7.2' })
     await pending
     assert.equal(check['aria-disabled'], 'false')
     assert.ok(!check.disabled)
@@ -319,20 +339,247 @@ test('Later survives reload only for that release and manual checks always give 
   const result = { classList: { toggle() {} } }
   s.el = id => id === 'update-result' ? result : { matches: () => true }
   const automatic = s.checkForUpdates(false)
-  s.requests.at(-1).resolve({ updateAvailable: true, latestVersion: '0.7.2' })
+  s.requests.at(-1).resolve({ ...stable, updateAvailable: true, latestVersion: '0.7.2' })
   await automatic
   assert.equal(s.dismissedVersion, '0.7.2')
   const retry = s.checkForUpdates(true)
-  s.requests.at(-1).resolve({ updateAvailable: true, latestVersion: '0.7.3' })
+  s.requests.at(-1).resolve({ ...stable, updateAvailable: true, latestVersion: '0.7.3' })
   await retry
   assert.notEqual(s.dismissedVersion, s.updateInfo.latestVersion)
   assert.match(result.textContent, /0\.7\.3/)
   const latest = s.checkForUpdates(true)
-  s.requests.at(-1).resolve({ updateAvailable: false })
+  s.requests.at(-1).resolve({ ...stable, updateAvailable: false })
   await latest
   assert.equal(result.textContent, "You're up to date")
   const offline = s.checkForUpdates(true)
   s.requests.at(-1).reject('offline')
   await offline
   assert.equal(result.textContent, 'offline')
+})
+
+function menuFixture(channel = null) {
+  const s = fixture(true, channel)
+  const button = () => ({
+    mark: {}, style: {}, classList: { toggle() {} }, setAttribute(key, value) { this[key] = value },
+    querySelector() { return this.mark },
+  })
+  const elements = {
+    'update-menu': { matches: () => true }, 'update-result': button(), 'menu-check': button(),
+    'channel-stable': button(), 'channel-beta': button(), 'menu-versions': button(), 'menu-update': button(),
+    'update-banner': { dataset: {}, querySelector: button },
+  }
+  s.el = id => elements[id]
+  s.boot.appVersion = '1.1.3'
+  s.ready = true
+  s.drawUpdateUi()
+  return s
+}
+
+test('the persisted channel is read once even when Other versions opens before startup', async () => {
+  const s = menuFixture()
+  assert.match(s.updateMenu(), /id="update-menu"[^]*role="radiogroup"[^]*channel-stable[^]*channel-beta/)
+  const opening = s.showPreviousVersions()
+  const checking = s.checkForUpdates(false)
+  assert.equal(s.el('channel-stable').disabled, true)
+  await s.changeUpdateChannel('beta')
+  await s.installUpdate()
+  assert.deepEqual(s.requests.map(r => r.command), ['get_update_channel'])
+  s.requests[0].resolve('beta')
+  await tick()
+  assert.equal(s.el('channel-beta')['aria-checked'], 'true')
+  assert.equal(s.el('channel-beta').tabIndex, 0)
+  assert.equal(s.el('channel-stable').tabIndex, -1)
+  assert.equal(s.el('channel-beta').mark.hidden, false)
+  assert.equal(s.requests.length, 3)
+  s.requests.find(r => r.command === 'check_update').resolve(beta)
+  s.requests.find(r => r.command === 'previous_releases').resolve([])
+  await Promise.all([opening, checking])
+  assert.match(s.dialog.innerHTML, /Updates · <bdi>Beta/)
+  assert.equal(s.dialog.status.textContent, 'Not available')
+  assert.equal(s.dialog.next.hidden, true)
+})
+
+test('switching to Beta clears Later and offers the new update directly while keeping the menu open', async () => {
+  const s = menuFixture('stable')
+  s.updateInfo = { ...stable, latestVersion: '1.1.3', updateAvailable: true, notes: 'Stable release' }
+  s.dismissedVersion = beta.latestVersion
+  const removed = []
+  s.localStorage = { removeItem: key => removed.push(key), getItem: () => beta.latestVersion }
+  let stopped = false
+  s.el('channel-beta').onclick({ stopPropagation() { stopped = true } })
+  assert.equal(stopped, true)
+  assert.equal(s.updateInfo, undefined)
+  assert.equal(s.el('channel-stable')['aria-checked'], 'true')
+  assert.equal(s.el('channel-beta')['aria-disabled'], 'true')
+  assert.equal(s.el('menu-versions').disabled, true)
+  assert.equal(s.el('menu-update').hidden, true)
+  await s.changeUpdateChannel('beta')
+  await s.checkForUpdates(true)
+  await s.showPreviousVersions()
+  await s.installUpdate()
+  assert.deepEqual(s.requests.map(r => r.command), ['set_update_channel'])
+  assert.deepEqual(structuredClone(s.requests[0].args), { channel: 'beta' })
+  s.requests[0].resolve('beta')
+  await tick()
+  assert.deepEqual(removed, ['vodka.updateLater'])
+  assert.equal(s.requests[1].command, 'check_update')
+  s.requests[1].resolve(beta)
+  await tick()
+  assert.equal(s.dismissedVersion, '')
+  assert.equal(s.el('update-banner').hidden, false)
+  for (const id of ['menu-update', 'update-banner']) assert.match(s.el(id).innerHTML, /class="badge">Beta/)
+  s.showUpdate()
+  assert.match(s.dialog.innerHTML, /class="badge">Beta[^]*Updates · <bdi>Beta[^]*Update & Restart/)
+  const save = Promise.withResolvers()
+  s.flushPendingWrites = () => save.promise
+  s.dialog.next.onclick({ detail: 1 })
+  s.updateInfo = { ...beta, latestVersion: '1.1.4-beta.3' }
+  save.resolve()
+  await tick()
+  assert.equal(s.requests[2].command, 'install_update')
+  assert.equal(s.requests[2].args.version, null)
+  assert.deepEqual(structuredClone(s.requests[2].args.approval), { channel: 'beta', version: beta.latestVersion })
+  s.requests[2].resolve({})
+})
+
+test('the Beta list identifies each release separately and pins the exact selection in both directions', async () => {
+  const older = { ...beta, prerelease: false, latestVersion: '1.1.2', updateAvailable: false }
+  for (const release of [beta, older]) {
+    const s = fixture(false, 'beta')
+    const dialog = await open(s, [beta, older])
+    assert.match(dialog.innerHTML, /Other versions[^]*Updates · <bdi>Beta[^]*Next/)
+    assert.doesNotMatch(dialog.innerHTML, /Roll back|Previous versions/)
+    assert.deepEqual(dialog.picker.options.map(o => o.text), ['Choose a version', 'v1.1.4-beta.2 · Beta', 'v1.1.2 · Stable'])
+    dialog.picker.choose(release.latestVersion)
+    dialog.next.click()
+    assert.match(dialog.title.innerHTML, release.prerelease ? /class="badge">Beta/ : /class="badge">Stable/)
+    if (release.updateAvailable) assert.doesNotMatch(dialog.status.textContent, /Older versions/)
+    dialog.next.click(2)
+    assert.equal(s.requests.length, 1)
+    dialog.next.click(0)
+    await tick()
+    assert.equal(s.requests[1].args.version, 'v' + release.latestVersion)
+    assert.deepEqual(structuredClone(s.requests[1].args.approval), { channel: 'beta', version: release.latestVersion })
+    s.requests[1].resolve({})
+  }
+})
+
+test('late success and failure cannot overwrite a newer check even after switching back', async () => {
+  const s = menuFixture('stable')
+  const old = s.checkForUpdates(true)
+  const toBeta = s.changeUpdateChannel('beta')
+  s.requests[1].resolve('beta')
+  await tick()
+  const back = s.changeUpdateChannel('stable')
+  s.requests[3].resolve('stable')
+  await tick()
+  s.requests[0].resolve({ ...stable, latestVersion: '1.1.5', updateAvailable: true, notes: 'Stale' })
+  await old
+  assert.equal(s.updateChecking, true)
+  assert.equal(s.updateInfo, undefined)
+  s.requests[4].resolve({ ...stable, updateAvailable: false })
+  await back
+  s.requests[2].reject('stale error')
+  await toBeta
+  assert.equal(s.el('update-result').textContent, "You're up to date")
+  assert.equal(s.updateInfo.channel, 'stable')
+  assert.equal(s.updateChecking, false)
+})
+
+test('unconfirmed preferences block installs until a successful read and can be retried from Other versions', async () => {
+  const s = menuFixture('stable')
+  const save = s.changeUpdateChannel('beta')
+  s.requests[0].reject('failed write')
+  await save
+  assert.equal(s.el('update-result').textContent, 'Save failed')
+  assert.equal(s.el('channel-stable').disabled, true)
+  await s.installUpdate()
+  const read = s.checkForUpdates(true)
+  assert.equal(s.requests[1].command, 'get_update_channel')
+  s.requests[1].reject('failed read')
+  await read
+  assert.equal(s.el('update-result').textContent, 'Unavailable')
+  const opening = s.showPreviousVersions()
+  assert.equal(s.requests[2].command, 'get_update_channel')
+  s.requests[2].resolve('stable')
+  await tick()
+  s.requests[3].resolve([beta])
+  await opening
+  assert.equal(s.dialog.next.hidden, true)
+  s.dialog.cancel.click()
+  const check = s.checkForUpdates(true)
+  assert.equal(s.requests[4].command, 'get_update_channel')
+  s.requests[4].resolve('stable')
+  await tick()
+  s.requests[5].resolve(beta)
+  await check
+  s.showUpdate()
+  assert.equal(s.dialog, null)
+  assert.equal(s.el('menu-update').hidden, true)
+})
+
+test('switching back to Stable offers an older build only through Other versions', async () => {
+  const s = menuFixture('beta')
+  s.boot.appVersion = '1.1.4-beta.3'
+  const change = s.changeUpdateChannel('stable')
+  s.requests[0].resolve('stable')
+  await tick()
+  const older = { ...stable, currentVersion: s.boot.appVersion, latestVersion: '1.1.3', updateAvailable: false }
+  s.requests[1].resolve(older)
+  await change
+  assert.equal(s.el('update-result').textContent, 'Other versions > Stable v1.1.3')
+  assert.equal(s.el('menu-update').hidden, true)
+  assert.equal(s.el('update-banner').hidden, true)
+  assert.equal(s.el('channel-stable').style.backgroundColor, 'var(--accent)')
+  assert.equal(s.el('channel-beta').style.backgroundColor, '')
+  const dialog = await open(s, [older])
+  assert.match(dialog.innerHTML, /Updates · <bdi>Stable/)
+  assert.equal(dialog.picker.options[1].text, 'v1.1.3 · Stable')
+  dialog.picker.choose('1.1.3')
+  dialog.next.click()
+  assert.match(dialog.status.textContent, /Older versions/)
+  assert.equal(s.requests.length, 3)
+  dialog.next.click()
+  await tick()
+  assert.equal(s.requests[3].args.version, 'v1.1.3')
+  assert.deepEqual(structuredClone(s.requests[3].args.approval), { channel: 'stable', version: '1.1.3' })
+  s.requests[3].resolve({})
+})
+
+test('a failed check on Beta can retry and offer a Stable release without changing channels', async () => {
+  const s = menuFixture('stable')
+  const change = s.changeUpdateChannel('beta')
+  s.requests[0].resolve('beta')
+  await tick()
+  s.requests[1].reject('offline')
+  await change
+  assert.equal(s.el('channel-beta')['aria-checked'], 'true')
+  assert.equal(s.el('update-result').textContent, 'offline')
+  assert.equal(s.el('menu-update').hidden, true)
+  const retry = s.checkForUpdates(true)
+  s.requests[2].resolve({ ...beta, prerelease: false, latestVersion: '1.1.4' })
+  await retry
+  s.showUpdate()
+  assert.match(s.dialog.innerHTML, /class="badge">Stable[^]*Updates · <bdi>Beta/)
+  assert.match(s.el('update-banner').innerHTML, /class="badge">Stable/)
+})
+
+test('channel changes respect busy gates, manual installs, and an open confirmation', async () => {
+  const s = fixture()
+  for (const key of ['editingProfile', 'modsBusy', 'setupBusy', 'starting', 'runtimeBusy', 'updateInstalling']) {
+    s[key] = true
+    await s.changeUpdateChannel('beta')
+    s[key] = false
+  }
+  s.boot.platform = { updateMode: 'manual', archive: 'fixture.zip' }
+  assert.doesNotMatch(s.updateMenu(), /channel-(?:stable|beta)/)
+  await s.changeUpdateChannel('beta')
+  s.boot.platform.updateMode = 'automatic'
+  await s.changeUpdateChannel('stable')
+  assert.equal(s.requests.length, 0)
+  const dialog = await open(s)
+  dialog.picker.choose('0.6.2')
+  dialog.next.click()
+  await s.changeUpdateChannel('beta')
+  assert.equal(s.requests.length, 1)
 })

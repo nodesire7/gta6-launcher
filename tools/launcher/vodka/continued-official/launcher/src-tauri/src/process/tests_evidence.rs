@@ -35,6 +35,204 @@ const BREAK: &str =
     "larp: unhandled exception 0x80000003 at larp-image-b99f876b74d4a77f.dll+0x4da6315";
 const BREAK_EXIT: Option<i32> = Some(0x8000_0003_u32 as i32);
 
+// #288: an unchanged reread failed to decode, then another stream ended early.
+const FAILED_RETRY: &str = r#"WARN larp_hle::modules::dstorage::inflate_cache: dstorage: retried archive read with zlib-rs archive="data.rpf" offset=52690960 requested=12453 read=12453 trailer_read=0 digest=a144c0aeac181407cee43c5ecbe3e054a98251d593a1cbfcf48de018ea513d9c changed=false recovered=false reason="incorrect header check""#;
+const BAD_HEADER: &str = r#"WARN larp_hle::modules::dstorage: dstorage: request failed: zlib (incorrect header check) options=0x1 archive="data.rpf" offset=52690960 source_size=12453 read=12453 destination_size=31776 intermediate_size=0 tag=0 name="" hr=0x8007000d"#;
+const INCOMPLETE: &str = r#"WARN larp_hle::modules::dstorage: dstorage: request failed: zlib (incomplete stream or insufficient output space) options=0x1 archive="data.rpf" offset=52711440 source_size=12831 read=12831 destination_size=39584 intermediate_size=0 tag=0 name="" hr=0x8007000d"#;
+
+fn observe_stderr(d: &mut Diagnostics, text: &str) {
+    d.observe(
+        Kind::Play,
+        &Line {
+            source: "stderr",
+            text: text.into(),
+        },
+        &text.to_ascii_lowercase(),
+    );
+}
+
+#[test]
+fn damaged_archive_records_survive_the_crash_reporter_delay() {
+    let first_chance = BREAK.replace("unhandled", "first-chance");
+    // Reproduce the complete sequence and verify each record independently.
+    for (records, delay) in [
+        (&[FAILED_RETRY, BAD_HEADER, INCOMPLETE][..], 18),
+        (&[FAILED_RETRY, BAD_HEADER][..], 25),
+        (&[INCOMPLETE][..], 25),
+    ] {
+        let mut d = diagnostics(records);
+        observe_stderr(&mut d, &first_chance);
+        assert_eq!(d.archive_hint(Kind::Play, BREAK_EXIT), None);
+        observe_stderr(&mut d, BREAK);
+        d.archive_fault.as_mut().unwrap().0 -= Duration::from_secs(delay);
+        assert_eq!(
+            d.archive_hint(Kind::Play, BREAK_EXIT),
+            Some(DAMAGED_ARCHIVE)
+        );
+        observe_stderr(&mut d, REPORTER);
+        assert_eq!(
+            d.archive_hint(Kind::Play, BREAK_EXIT),
+            Some(DAMAGED_ARCHIVE)
+        );
+        assert_eq!(d.archive_hint(Kind::Shaders, BREAK_EXIT), None);
+        assert_eq!(d.archive_hint(Kind::Play, Some(1)), None);
+        let (id, _, steps) = exit_card(d, BREAK_EXIT.unwrap());
+        assert_eq!(id, "archive");
+        assert!(steps.contains(&DAMAGED_ARCHIVE));
+    }
+
+    let mut d = diagnostics(&[INCOMPLETE, REPORTER]);
+    assert_eq!(d.archive_hint(Kind::Play, BREAK_EXIT), None);
+    d.archive_failures[1].as_mut().unwrap().at -= Duration::from_secs(18);
+    observe_stderr(&mut d, BREAK);
+    assert_eq!(
+        d.archive_hint(Kind::Play, BREAK_EXIT),
+        Some(DAMAGED_ARCHIVE)
+    );
+
+    let mut d = diagnostics(&[PACKS_FAILURE, PACKS_FAILURE, BREAK, REPORTER]);
+    d.archive_fault.as_mut().unwrap().0 -= Duration::from_secs(20);
+    assert!(
+        d.archive_hint(Kind::Play, BREAK_EXIT)
+            .unwrap()
+            .contains("packs.rpf")
+    );
+}
+
+#[test]
+fn an_archive_diagnosis_needs_a_recent_failure_and_the_exact_fault() {
+    let hint = |lines: &[&str]| diagnostics(lines).archive_hint(Kind::Play, BREAK_EXIT);
+    for lines in [
+        vec![FAILED_RETRY, BREAK],
+        vec![BAD_HEADER, BREAK],
+        vec![INCOMPLETE, REPORTER],
+        vec![INCOMPLETE, GAME_AV, BREAK],
+        vec![INCOMPLETE, BREAK, GAME_AV],
+        vec![INCOMPLETE, BREAK, "title said: os error 1455"],
+        vec![BREAK, INCOMPLETE],
+    ] {
+        assert_eq!(hint(&lines), None, "{lines:?}");
+    }
+    for bad in [
+        INCOMPLETE.replace("data.rpf", "/packs/data.rpf"),
+        INCOMPLETE.replace("data.rpf", "packs/../data.rpf"),
+        INCOMPLETE.replace("data.rpf", "packs//data.rpf"),
+        INCOMPLETE.replace("data.rpf", "x:/private/data.rpf"),
+        INCOMPLETE.replace("data.rpf", r"packs\data.rpf"),
+        INCOMPLETE.replace("data.rpf", "data.bin"),
+        INCOMPLETE.replace("52711440", "unknown"),
+        INCOMPLETE.replace("12831", "0"),
+        INCOMPLETE.replace("read=12831", "read=12830"),
+        INCOMPLETE.replace("options=0x1", "options=0x400001"),
+        format!("{INCOMPLETE} [truncated]"),
+        format!("INFO title: {INCOMPLETE}"),
+    ] {
+        assert_eq!(hint(&[&bad, BREAK]), None, "{bad}");
+    }
+    let mut stale = diagnostics(&[INCOMPLETE]);
+    stale.archive_failures[1].as_mut().unwrap().at -= Duration::from_secs(61);
+    observe_stderr(&mut stale, BREAK);
+    assert_eq!(stale.archive_hint(Kind::Play, BREAK_EXIT), None);
+    let mut late = diagnostics(&[INCOMPLETE, BREAK]);
+    late.archive_fault.as_mut().unwrap().0 -= Duration::from_secs(61);
+    assert_eq!(late.archive_hint(Kind::Play, BREAK_EXIT), None);
+    let partial = PACKS_FAILURE.replace("read=426", "read=425");
+    assert_eq!(hint(&[PACKS_FAILURE, PACKS_FAILURE, &partial, BREAK]), None);
+    assert_eq!(hint(&[INCOMPLETE, &partial, BREAK]), Some(DAMAGED_ARCHIVE));
+}
+
+#[test]
+fn only_recovery_of_the_failed_archive_record_clears_it() {
+    let bad = INCOMPLETE.replace("data.rpf", "UPDATE/DATA.RPF");
+    let fixed = RETRY
+        .replace("packs.rpf", "update/data.rpf")
+        .replace("4166680592", "52711440")
+        .replace("426", "12831")
+        .replace("written=672", "written=39584");
+    let hint = |lines: &[&str]| diagnostics(lines).archive_hint(Kind::Play, BREAK_EXIT);
+    assert_eq!(hint(&[&bad, BREAK]), Some(DAMAGED_ARCHIVE));
+    assert_eq!(hint(&[&bad, &fixed, BREAK]), None);
+    for other in [
+        fixed.replace("update/", "dlc/"),
+        fixed.replace("52711440", "52711441"),
+        fixed.replace("52711440", "unknown"),
+        PACKS_FAILURE.replace("zlib (invalid stored block lengths)", "allocating source"),
+        INCOMPLETE.replace(
+            "incomplete stream or insufficient output space",
+            "no memory for retry",
+        ),
+    ] {
+        assert_eq!(
+            hint(&[&bad, &other, BREAK]),
+            Some(DAMAGED_ARCHIVE),
+            "{other}"
+        );
+    }
+    assert_eq!(
+        hint(&[INCOMPLETE, &bad, &fixed, BREAK]),
+        Some(DAMAGED_ARCHIVE)
+    );
+}
+
+#[test]
+fn terminal_zlib_errors_match_the_failed_retry_for_the_same_record() {
+    let hint = |lines: &[&str]| diagnostics(lines).archive_hint(Kind::Play, BREAK_EXIT);
+    let request = PACKS_FAILURE.replace("packs.rpf", "update/data.rpf");
+    let retry = RETRY.replace("packs.rpf", "update/data.rpf");
+    for cause in [
+        "output exceeds destination",
+        "zlib stream did not end",
+        "invalid distance code",
+        "incorrect header check",
+        "too many length or distance symbols",
+        "data error",
+    ] {
+        let terminal = request.replace("invalid stored block lengths", cause);
+        let failed = retry.replace(
+            "written=672 recovered=true",
+            &format!("recovered=false reason=\"{cause}\""),
+        );
+        assert_eq!(hint(&[&failed, BREAK]), None);
+        assert_eq!(
+            hint(&[&failed, "INFO title: streaming", RETRY, &terminal, BREAK]),
+            Some(DAMAGED_ARCHIVE),
+            "{cause}"
+        );
+    }
+    let failed = retry.replace(
+        "written=672 recovered=true",
+        "recovered=false reason=\"invalid stored block lengths\"",
+    );
+    for other in [
+        failed.replace("changed=false", "changed=true"),
+        failed.replace("4166680592", "4166680593"),
+        failed.replace("update/", "packs/"),
+        failed.replace("read=426", "read=425"),
+        failed.replace("invalid stored block lengths", "incorrect header check"),
+    ] {
+        assert_eq!(hint(&[&other, &request, BREAK]), None, "{other}");
+    }
+    assert_eq!(hint(&[&failed, &retry, &request, BREAK]), None);
+}
+
+#[test]
+fn only_eof_read_failures_point_to_a_truncated_archive() {
+    let hint = |lines: &[&str]| diagnostics(lines).archive_hint(Kind::Play, BREAK_EXIT);
+    let eof = r#"WARN larp_hle::modules::dstorage: dstorage: request failed: source range past EOF options=0x1 archive="update/data.rpf" offset=52711440 source_size=12831 read=0 destination_size=39584 intermediate_size=0 tag=0 name="" hr=0x80070026"#;
+    let partial = r#"WARN larp_hle::modules::dstorage: dstorage: request failed: reading the source options=0x1 archive="update/data.rpf" offset=52711440 source_size=12831 read=42 destination_size=39584 intermediate_size=0 tag=0 name="" hr=0x80070026"#;
+    for read in [eof, partial] {
+        assert_eq!(hint(&[read, BREAK]), Some(DAMAGED_ARCHIVE));
+    }
+    assert_eq!(
+        hint(&[&partial.replace("0x80070026", "0x8007045d"), BREAK]),
+        None
+    );
+    assert_eq!(
+        hint(&[&partial.replace("read=42", "read=12831"), BREAK]),
+        None
+    );
+}
+
 #[test]
 fn repeated_zero_reads_require_matching_terminal_archive_failures() {
     let zero = PACKS_FAILURE
@@ -266,6 +464,8 @@ fn startup_recovery_is_separate_from_the_original_process_message() {
             message: THROW.into(),
             done: None,
             total: None,
+            preparing: false,
+            waiting_for_game: false,
             startup_error: error,
             crash: None,
         })
@@ -1266,10 +1466,47 @@ fn a_loaded_mod_on_the_crash_stack_is_named_as_a_possible_cause() {
     assert_eq!(id(LOADED, &CRASH[..3]), "access");
     let watchdog = "larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0x23cf683 (write 0x0)";
     assert_eq!(id(LOADED, &[&[watchdog], &CRASH[1..]].concat()), "watchdog");
+    assert_eq!(id(LOADED, &[&[watchdog.replace("23cf683", "29e0880").as_str()], &CRASH[1..]].concat()), "watchdog");
+    // A device that did not answer, as 1.1.3 said it and as it is said now.
+    for stuck in [
+        "2026-12-28T23:10:33.0Z  WARN larp_hle::modules::gameinput: host pads: from XInput, which sees no DualShock 4 or DualSense: SDL's gamepads did not start within 10 s",
+        "2026-12-28T23:10:33.0Z  WARN larp_hle::modules::gameinput::sdl: host pads: a USB or Bluetooth device does not answer DirectInput: SDL starts without it after 4 s.",
+    ] {
+        assert_eq!(id(stuck, &[&[watchdog], &CRASH[1..]].concat()), "device");
+        // Another crash is not its fault.
+        assert_ne!(id(stuck, CRASH), "device");
+        assert!(card(stuck, &[&[watchdog], &CRASH[1..]].concat()).message().starts_with("The game stopped responding. A USB or Bluetooth device"));
+    }
     // The known mission script faults keep their own advice.
     let mission = "larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0x3de5cea";
     assert_eq!(id(LOADED, &[&[mission], &CRASH[1..]].concat()), "mission-call");
     assert!(card(LOADED, CRASH).message().starts_with("A native mod was running"));
+}
+
+#[test]
+fn a_crash_inside_a_mod_names_it_also_when_natives_starter_ends_with_1() {
+    // As a player had it on 2026-12-28, with a mod that took a library for the title.
+    let lines = [
+        "Mod Achievements loaded (D:\\mods\\Achievements.dll).",
+        "larp: first-chance exception 0xc0000005 at Achievements.dll+0x6fd3a (read 0x7ffdc77a4070: nothing mapped there)",
+        "larp: unhandled exception 0xc0000005 at Achievements.dll+0x6fd3a (read 0x7ffdc77a4070: nothing mapped there)",
+        "  #0  Achievements.dll+0x6fd3a",
+        "  #1  KERNEL32.DLL+0x2dda7",
+        "Native game exited with exit code: 0xc0000005",
+        "Native launch stopped. For the other renderer, select Legacy under Settings > Graphics > Renderer in the desktop launcher.",
+    ];
+    let d = diagnostics(&lines);
+    let tail = d.fault.join("\n");
+    // What `diagnose_exit` takes for the starter's own 1.
+    assert_eq!(d.native_exit, Some(0xc000_0005));
+    let code = d.native_exit.map(|code| code as i32);
+    let card = crash::classify(code, &d, &tail, &d.stack, None, None);
+    let card = serde_json::to_value(card).unwrap();
+    assert_eq!((card["id"].as_str(), card["faultingModule"].as_str()), (Some("mod"), Some("achievements.dll")));
+    assert_eq!(card["exitCode"], 0xc000_0005u32);
+    let without = diagnostics(&lines[1..]);
+    let card = serde_json::to_value(crash::classify(code, &without, &tail, &without.stack, None, None)).unwrap();
+    assert_eq!(card["id"], "access");
 }
 
 #[test]

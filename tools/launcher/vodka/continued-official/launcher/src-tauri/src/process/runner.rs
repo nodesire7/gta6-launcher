@@ -1,4 +1,23 @@
+// VODKA Continued, 2026-12-28. Adapt Sinkleberg's launcher and tool fixes from #442 (10467411).
 use super::*;
+
+#[cfg(windows)]
+mod native;
+#[cfg(windows)]
+use super::native as hosted;
+
+fn automatic_profile(kind: Kind, nvidia: bool, native: bool) -> bool {
+    kind == Kind::Play && nvidia && !native
+}
+
+#[test]
+fn only_normal_play_automatically_runs_the_normal_profile_tool() {
+    assert!(automatic_profile(Kind::Play, true, false));
+    assert!(!automatic_profile(Kind::Play, true, true));
+    assert!(!automatic_profile(Kind::Play, false, false));
+    assert!(!automatic_profile(Kind::Profile, true, false));
+    assert!(!automatic_profile(Kind::Shaders, true, false));
+}
 
 // umu probes our Wine Z: argument as a Unix path. Keep passing that argument
 // for GE's stdout and exit status. Only clarify the exact probe for the
@@ -91,6 +110,8 @@ impl Status {
             message: String::new(),
             done: None,
             total: None,
+            preparing: false,
+            waiting_for_game: false,
             failed: false,
             cancelled: false,
             startup_error: None,
@@ -104,6 +125,7 @@ impl Operation {
     // Keep the slot reserved until that event has been published.
     fn finish(self, mut status: Status, message: String, emit: impl FnOnce(&Status)) {
         status.active = false;
+        status.waiting_for_game = false;
         status.message = message;
         emit(&status);
     }
@@ -152,7 +174,7 @@ impl Runner {
         ensure!(active.kind.is_none(), "An operation is already running");
         *active = Active {
             kind: Some(kind),
-            cancelled: false,
+            ..Active::default()
         };
         Ok(Operation(self.clone()))
     }
@@ -169,6 +191,10 @@ impl Runner {
     pub fn stop(&self) -> Result<()> {
         let mut active = self.active.lock().unwrap();
         if active.kind.is_some() {
+            #[cfg(windows)]
+            if let Some(event) = &active.native_stop {
+                native::signal(event)?;
+            }
             active.cancelled = true;
         }
         Ok(())
@@ -234,6 +260,19 @@ impl Runner {
         let vendor = hardware.vendor_id;
         let nvidia = continued && configure_for_vendor(&mut config, kind, vendor)?;
         self.check_cancelled()?;
+        #[cfg(windows)]
+        if continued && hosted::chosen(&config, kind)
+            && let Some(why) = hosted::refused(
+                &hardware.arch,
+                &hardware.os,
+                config::custom_env(&config.launch.custom_env)
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|(name, value)| name == hosted::ANY_RADEON && value == "1"),
+            )
+        {
+            anyhow::bail!(why);
+        }
         let plan = (kind == Kind::Play).then(|| crate::gbt_bridge::prepare(&app, &config)).transpose()?;
         self.check_cancelled()?;
         let translation_notice = plan.as_ref().and_then(|plan| plan.translation_notice());
@@ -243,6 +282,11 @@ impl Runner {
             }
             let mut command = planned(&ctx, &config, &root, kind, false)?;
             self.check_cancelled()?;
+            #[cfg(windows)]
+            if kind == Kind::Play && hosted::chosen(&config, kind) {
+                crate::save_import::before_native(&config.paths.data_dir)
+                    .context("Your saves could not be backed up, so the native renderer was not started. Free up space on their drive or choose Legacy under Settings → Graphics → Renderer.")?;
+            }
             let overrides = if let Some(plan) = &plan {
                 plan.apply_translation(&mut command, &config);
                 let changes = ctx.settings_changes(&config, changes);
@@ -292,6 +336,10 @@ impl Runner {
         }
         let runner = self.clone();
         let operation = slot.take().expect("start reserved the operation");
+        #[cfg(windows)]
+        {
+            output.status.waiting_for_game = continued && kind == Kind::Play && hosted::chosen(&config, kind);
+        }
         output.message(format!("Starting {}", kind.label()));
         let ends = EndOnPanic {
             history: self.history.clone(),
@@ -322,7 +370,7 @@ impl Runner {
             let result = if continued {
                 runner.run(&ctx, first, &config, &root, nvidia, &mut output)
             } else {
-                runner.execute(first, &mut output, config.launch.auto_minimize)
+                runner.execute(first, &mut output, config.launch.auto_minimize, false)
             };
             if kind == Kind::Play
                 && config.launch.auto_minimize
@@ -413,6 +461,12 @@ impl Runner {
                             {
                                 crash.details_follow();
                             }
+                            #[cfg(windows)]
+                            if let Some(crash) = &mut crash
+                                && continued && hosted::chosen(&config, kind)
+                            {
+                                crash.step_before_report(crash::NATIVE_STEP);
+                            }
                             output.status.startup_error = startup_error;
                             output.status.crash = crash;
                             if let Some(hint) = report
@@ -459,6 +513,19 @@ impl Runner {
         output: &mut Output,
     ) -> Result<RunReport> {
         let kind = output.status.kind;
+        #[cfg(windows)]
+        if hosted::chosen(config, kind) {
+            hosted::ensure_ready(
+                root,
+                crate::updater::can_fetch_native(),
+                || {
+                    output.message("Downloading the native renderer…");
+                    crate::updater::fetch_native(root, &|_, _| {})
+                },
+                crate::cpu::incompatibility,
+            )?;
+            self.check_cancelled()?;
+        }
         if apply_truekeys_compat(
             &mut first,
             kind,
@@ -487,14 +554,19 @@ impl Runner {
                     bindings.display()
                 ));
             }
-            if nvidia {
-                ensure_nvprofile(&config.paths.larp_exe, root, output);
-            }
+        }
+        #[cfg(windows)]
+        let native = hosted::chosen(config, kind);
+        #[cfg(not(windows))]
+        let native = false;
+        if automatic_profile(kind, nvidia, native) {
+            ensure_nvprofile(&config.paths.larp_exe, root, output);
         }
         let report = self.execute(
             first,
             output,
             kind == Kind::Play && config.launch.auto_minimize,
+            native,
         )?;
         if kind == Kind::Profile
             && report.exit.code() == Some(2)
@@ -503,7 +575,7 @@ impl Runner {
             output.message("Applying NVIDIA shader profile (UAC prompt)…");
             if run_nvprofile_elevated(&config.paths.larp_exe, root) {
                 let recheck = planned(ctx, config, root, kind, false)?;
-                return self.execute(recheck, output, false);
+                return self.execute(recheck, output, false, false);
             }
         }
         if self.should_translate(kind, &report, &config.launch.prepare_mode)? {
@@ -513,7 +585,7 @@ impl Runner {
             output.note("This runtime uses translate. Compatibility mode may leave the gameplay cache unchanged.");
             self.check_cancelled()?;
             let fallback = planned(ctx, config, root, kind, true)?;
-            let mut report = self.execute(fallback, output, false)?;
+            let mut report = self.execute(fallback, output, false, false)?;
             report.compatibility_mode = true;
             return Ok(report);
         }
@@ -548,6 +620,7 @@ impl Runner {
         command: Command,
         output: &mut Output,
         minimize_window: bool,
+        native: bool,
     ) -> Result<RunReport> {
         self.check_cancelled()?;
         let started = SystemTime::now()
@@ -560,7 +633,7 @@ impl Runner {
         let mut playtime = crate::playtime::Session::start(
             &output.app.state::<crate::Launcher>().base,
             output.status.kind,
-            crate::platform::WRAPPED,
+            crate::platform::WRAPPED || native,
             Instant::now(),
         );
         // The Unix wrapper's PID cannot identify a guest crash record.
@@ -573,12 +646,15 @@ impl Runner {
         let stderr = running.child.stderr.take().unwrap();
 
         if output.status.kind == Kind::Play {
-            output.message(if !crate::platform::WRAPPED {
-                "Game running"
-            } else {
+            output.message(if crate::platform::WRAPPED {
                 "Starting the Linux runner"
+            } else if native {
+                "Starting…"
+            } else {
+                "Game running"
             });
             if !crate::platform::WRAPPED
+                && !native
                 && minimize_window
                 && let Some(window) = output.app.get_webview_window("main")
             {
@@ -638,6 +714,32 @@ impl Runner {
                         let _ = window.minimize();
                     }
                 }
+                #[cfg(windows)]
+                if native && !guest_started && exit.is_none() && output.status.kind == Kind::Play {
+                    match hosted::stage(line) {
+                        Some(hosted::Stage::Preparing) => {
+                            output.status.preparing = true;
+                            update = Some("Preparing shaders".into());
+                        }
+                        Some(hosted::Stage::Started) => {
+                            guest_started = true;
+                            output.status.preparing = false;
+                            output.status.waiting_for_game = false;
+                            output.status.done = None;
+                            output.status.total = None;
+                            update = Some("Game running".into());
+                            if let Some(session) = &mut playtime {
+                                session.guest_started(Instant::now());
+                            }
+                            if minimize_window
+                                && let Some(window) = output.app.get_webview_window("main")
+                            {
+                                let _ = window.minimize();
+                            }
+                        }
+                        None => {}
+                    }
+                }
                 diagnostics.observe(output.status.kind, line, &lower);
                 if crate::platform::WRAPPED && output.status.kind == Kind::Shaders {
                     if log_file.is_none()
@@ -651,7 +753,8 @@ impl Runner {
                     diagnostics.preparation.combined(line);
                 }
                 unknown_prepare |= unsupported_preparation(&lower);
-                if output.status.kind == Kind::Shaders {
+                // (The native renderer prepares before it plays, if that was not done.)
+                if output.status.kind == Kind::Shaders || line.text.starts_with("PROGRESS ") {
                     if let Some((done, total)) = progress(&line.text) {
                         output.status.done = Some(done);
                         output.status.total = Some(total);
@@ -834,7 +937,7 @@ fn a_stop_during_the_checks_keeps_the_last_failed_attempt() {
         crate::diagnostics::report_for_tests(&Config::default(), temp.path(), &history)
     };
     let mut launch = Config::default().launch;
-    launch.console = "series-x".into();
+    launch.console = "series-s".into();
     {
         let mut history = runner.history.lock().unwrap();
         let first = history.begin(Kind::Play);
@@ -854,7 +957,7 @@ fn a_stop_during_the_checks_keeps_the_last_failed_attempt() {
     assert!(text.contains(", stopped from the launcher\n"));
     assert!(text.contains("Last failed attempt: #1 Play, "));
     assert!(text.contains("failed: The graphics driver stopped responding.\n"));
-    assert!(text.contains("  Launch settings: as current except console=\"series-x\"\n"));
+    assert!(text.contains("  Launch settings: as current except console=\"series-s\"\n"));
 
     // A real error before the process starts is still a failure.
     let operation = runner.reserve(Kind::Play).unwrap();

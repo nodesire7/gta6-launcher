@@ -39,8 +39,11 @@ namespace LarpZhLauncher
                 string log = Path.Combine(root, "CHANGELOG.md");
                 if (File.Exists(log)) {
                     foreach (string line in File.ReadLines(log).Take(80)) {
-                        var heading = Regex.Match(line, @"^##\s+\[?v?(\d+\.\d+\.\d+)(?=[\]\s]|$)");
-                        if (heading.Success) return "v" + heading.Groups[1].Value;
+                        // The Beta releases use "1.1.4 Beta 3" in the changelog and
+                        // "1.1.4-beta.3" on the server. Never pair a beta with a stable overlay.
+                        var heading = Regex.Match(line, @"^##\s+\[?v?([0-9]+\.[0-9]+\.[0-9]+)(?:(?:\s+Beta\s+|-beta\.)([0-9]+))?(?=[\]\s]|$)", RegexOptions.IgnoreCase);
+                        if (heading.Success) return "v" + heading.Groups[1].Value +
+                            (heading.Groups[2].Success ? "-beta." + heading.Groups[2].Value : "");
                     }
                 }
             } catch (IOException) { } catch (UnauthorizedAccessException) { }
@@ -167,6 +170,129 @@ namespace LarpZhLauncher
             finally { if (File.Exists(temp)) File.Delete(temp); }
         }
 
+        const long MaxCoreSize = 128L << 20;
+
+        // Keep the verified handle open through extraction. Cache entries and
+        // files in another route may be in use or untrusted.
+        static FileStream OpenVerifiedCoreFile(string path, string digest, string root = null)
+        {
+            if (!File.Exists(path)) return null;
+            try
+            {
+                CheckInstallPath(root ?? Path.GetPathRoot(path), path);
+                FileStream stream = File.OpenRead(path);
+                bool verified = false;
+                try
+                {
+                    if (stream.Length <= 0 || stream.Length > MaxCoreSize) return null;
+                    using (var sha = System.Security.Cryptography.SHA256.Create())
+                    {
+                        string actual = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
+                        if (!string.Equals(actual, digest, StringComparison.OrdinalIgnoreCase)) return null;
+                    }
+                    stream.Position = 0;
+                    verified = true;
+                    return stream;
+                }
+                finally { if (!verified) stream.Dispose(); }
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+        }
+
+        static string CoreCachePath(string digest)
+        {
+            try
+            {
+                string local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+                if (string.IsNullOrEmpty(local) || !Path.IsPathRooted(local)) return null;
+                string path = Path.GetFullPath(Path.Combine(local, @"GBTGame\Launcher\runtime-cache", digest.ToLowerInvariant() + ".zip"));
+                CheckInstallPath(Path.GetPathRoot(path), path);
+                return path;
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+            catch (ArgumentException) { return null; }
+            catch (NotSupportedException) { return null; }
+        }
+
+        static void PublishCoreCache(string cache, FileStream source)
+        {
+            if (cache == null || File.Exists(cache)) return;
+            // Publish only complete archives, even across volumes. Never replace
+            // a preexisting file (including an invalid cache or another writer).
+            try
+            {
+                CheckInstallPath(Path.GetPathRoot(cache), cache);
+                string dir = Path.GetDirectoryName(cache);
+                Directory.CreateDirectory(dir);
+                string temp = Path.Combine(dir, Guid.NewGuid().ToString("N") + ".part");
+                source.Position = 0;
+                var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                try
+                {
+                    using (output) { source.CopyTo(output); }
+                    File.Move(temp, cache);
+                }
+                finally { if (File.Exists(temp)) File.Delete(temp); }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        static bool TransientCoreFailure(Exception ex)
+        {
+            var web = ex as WebException;
+            if (web != null)
+            {
+                var response = web.Response as HttpWebResponse;
+                if (response != null)
+                {
+                    int code = (int)response.StatusCode;
+                    response.Close();
+                    return code == 408 || code == 429 || code == 500 || code == 502 || code == 503 || code == 504;
+                }
+                switch (web.Status)
+                {
+                    case WebExceptionStatus.Timeout:
+                    case WebExceptionStatus.ConnectFailure:
+                    case WebExceptionStatus.NameResolutionFailure:
+                    case WebExceptionStatus.ConnectionClosed:
+                    case WebExceptionStatus.KeepAliveFailure:
+                    case WebExceptionStatus.ReceiveFailure:
+                    case WebExceptionStatus.SendFailure:
+                    case WebExceptionStatus.SecureChannelFailure:
+                        return true;
+                    default: return false;
+                }
+            }
+            // Updater.Download reports a clean EOF before Content-Length this way.
+            if (ex is IOException && ex.Message.StartsWith("下载不完整", StringComparison.Ordinal)) return true;
+            return ex is System.Net.Sockets.SocketException ||
+                (ex.InnerException != null && TransientCoreFailure(ex.InnerException));
+        }
+
+        static void DownloadCore(string url, string package)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    Updater.Download(new Endpoint { Prefix = "" }, url, package, 120000, delegate(long done, long total)
+                    {
+                        if (done > MaxCoreSize || total > MaxCoreSize)
+                            throw new InvalidDataException("Direct3D 12 Agility SDK 下载超出大小限制。");
+                    });
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    if (!TransientCoreFailure(ex) || attempt >= 2) throw;
+                    System.Threading.Thread.Sleep(attempt == 0 ? 350 : 1500);
+                }
+            }
+        }
+
         static void PrepareCore(string stage, string root)
         {
             // Read pins as data from this release's manifest. The script itself is never run.
@@ -187,24 +313,49 @@ namespace LarpZhLauncher
                                                Path.Combine(Path.GetDirectoryName(root), "Larp-AMD", "bin") })
             {
                 string file = Path.Combine(baseDir, relative);
-                if (!File.Exists(file) ||
-                    !string.Equals(Updater.Hash(file), coreHash.Groups[1].Value, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                File.Copy(file, dest);
-                return;
+                using (var source = OpenVerifiedCoreFile(file, coreHash.Groups[1].Value, baseDir))
+                {
+                    if (source == null) continue;
+                    using (var output = new FileStream(dest, FileMode.CreateNew, FileAccess.Write))
+                        source.CopyTo(output);
+                    return;
+                }
             }
-            string package = Path.Combine(stage, "sdk.nupkg");
-            Updater.Download(new Endpoint { Prefix = "" }, url.Groups[1].Value, package, 120000, null);
-            if (!string.Equals(Updater.Hash(package), archiveHash.Groups[1].Value,
-                               StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Direct3D 12 Agility SDK 校验失败");
-            using (var zip = ZipFile.OpenRead(package))
+
+            string digest = archiveHash.Groups[1].Value;
+            string cache = CoreCachePath(digest);
+            string package = null;
+            try
             {
-                zip.GetEntry("build/native/bin/x64/D3D12Core.dll").ExtractToFile(dest);
-                foreach (string name in new[] { "LICENSE.txt", "LICENSE-CODE.txt" })
-                    zip.GetEntry(name).ExtractToFile(Path.Combine(stage, "D3D12", name));
+                var source = OpenVerifiedCoreFile(cache, digest);
+                if (source == null)
+                {
+                    package = Path.Combine(stage, Guid.NewGuid().ToString("N") + ".nupkg");
+                    DownloadCore(url.Groups[1].Value, package);
+                    source = OpenVerifiedCoreFile(package, digest, stage);
+                    if (source == null) throw new IOException("Direct3D 12 Agility SDK 压缩包 SHA256 校验失败。");
+                }
+                using (source)
+                {
+                    using (var zip = new ZipArchive(source, ZipArchiveMode.Read, true))
+                    {
+                        var core = zip.GetEntry("build/native/bin/x64/D3D12Core.dll");
+                        if (core == null || core.Length <= 0 || core.Length > MaxCoreSize)
+                            throw new InvalidDataException("Direct3D 12 Agility SDK 缺少有效的 x64 D3D12Core.dll。");
+                        core.ExtractToFile(dest);
+                        if (!string.Equals(Updater.Hash(dest), coreHash.Groups[1].Value, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException("D3D12Core.dll SHA256 校验失败。");
+                        foreach (string name in new[] { "LICENSE.txt", "LICENSE-CODE.txt" })
+                        {
+                            var license = zip.GetEntry(name);
+                            if (license != null && license.Length <= (1L << 20))
+                                license.ExtractToFile(Path.Combine(stage, "D3D12", name));
+                        }
+                    }
+                    if (package != null) PublishCoreCache(cache, source);
+                }
             }
-            File.Delete(package);
+            finally { if (package != null && File.Exists(package)) File.Delete(package); }
         }
 
         internal static string BuildStamp(string path)
@@ -216,6 +367,11 @@ namespace LarpZhLauncher
             return buildIds[0];
         }
 
+        static readonly string[] NativeFiles = {
+            "vodka-native.exe", "hustler.exe", "hustler_game.dll", "shadermaker.exe", "packtool.exe",
+            "README.md", "NOTICE.md", "CREDITS.md", "THIRD-PARTY-LICENSES.txt"
+        };
+
         static void Unpack(string zipFile, string stage)
         {
             var allowed = new Regex(@"\A(?:vodka-continued(?:-launcher)?\.exe|LICENSE|(?:README|CHANGELOG)\.md|scripts/get-runtimes\.ps1|" +
@@ -225,7 +381,9 @@ namespace LarpZhLauncher
                 long total = 0;
                 foreach (var entry in zip.Entries) {
                     string name = entry.FullName.Replace('\\', '/');
-                    if (!allowed.IsMatch(name)) continue;
+                    bool native = name.StartsWith("native/", StringComparison.Ordinal) &&
+                        NativeFiles.Contains(name.Substring("native/".Length), StringComparer.Ordinal);
+                    if (!native && !allowed.IsMatch(name)) continue;
                     total += entry.Length;
                     if (entry.Length > (128L << 20) || total > (512L << 20)) throw new InvalidDataException("VODKA 发行包超出大小限制。");
                     string dest = Path.Combine(stage, name.Replace('/', Path.DirectorySeparatorChar));
@@ -261,6 +419,16 @@ namespace LarpZhLauncher
                 var version = new System.Version(file.FileMajorPart, file.FileMinorPart, file.FileBuildPart);
                 if (tag != "v" + version || file.FilePrivatePart != 0 || BuildStamp(gui) != BuildStamp(Path.Combine(stage, Exe)))
                     throw new InvalidDataException("发行包的启动器版本或构建编号与所选 Vodka Continued 版本不匹配。");
+                string native = Path.Combine(stage, "native");
+                if (Directory.Exists(native) || version >= new System.Version(1, 1, 4))
+                {
+                    foreach (var name in NativeFiles)
+                    {
+                        var member = new FileInfo(Path.Combine(native, name));
+                        if (!member.Exists || member.Length == 0) throw new InvalidDataException("Native 目录缺少 " + name);
+                        if (member.Extension == ".exe" || member.Extension == ".dll") Updater.VerifyPe(member.FullName);
+                    }
+                }
                 PrepareCore(stage, target);
                 File.WriteAllText(Path.Combine(stage, TagFile), tag);
                 File.WriteAllText(Path.Combine(stage, ".gbt-track"), Id);

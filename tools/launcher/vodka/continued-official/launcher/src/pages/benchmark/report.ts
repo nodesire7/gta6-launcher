@@ -9,6 +9,7 @@ export interface ReportLocale {
   /** The chart's three groups: mean FPS, FPS at the p95 frame time, FPS at the p99 frame time. */
   metrics: [string, string, string]
   name: (run: BenchmarkRun) => string
+  renderer: (run: BenchmarkRun) => string
   number: (value: number) => string
   /** The run's highest video memory use, or nothing when it was not recorded. */
   vram: (run: BenchmarkRun) => string
@@ -136,7 +137,7 @@ export async function renderReport(
     text(`P95  ${locale.number(p95)} ms`, x + 220, y + 72, `600 18px ${theme.sans}`, theme.fg)
     text(`P99  ${locale.number(p99)} ms`, x + 365, y + 72, `600 18px ${theme.sans}`, theme.fg)
     text(locale.vram(run), x + 510, y + 72, `600 18px ${theme.sans}`, theme.fg)
-    const meta = [`Vodka Continued ${run.vodka}`, `VIrage ${run.virage}`, ...(run.adapter ? [run.adapter] : [])]
+    const meta = [locale.renderer(run), `Vodka Continued ${run.vodka}`, `VIrage ${run.virage}`, ...(run.adapter ? [run.adapter] : [])]
     // Shrink the type until the settings and versions fit the card: nothing is cut.
     let size = 16
     let settings: string[] = []

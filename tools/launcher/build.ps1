@@ -18,6 +18,8 @@ param(
     [string]$VodkaContinuedZhRuntime111,
     [string]$VodkaContinuedZhRuntime112,
     [string]$VodkaContinuedZhRuntime113,
+    [string]$VodkaContinuedZhRuntime114,
+    [string]$VodkaContinuedNativeZh114,
     [switch]$UseInstalledDependencies,
     [switch]$ToolsOnly
 )
@@ -144,7 +146,8 @@ $cscArgs = @(
 foreach ($pair in @(@('VodkaZhRuntime090', $VodkaZhRuntime090), @('VodkaZhRuntime091', $VodkaZhRuntime091),
                     @('VodkaContinuedZhRuntime111', $VodkaContinuedZhRuntime111),
                     @('VodkaContinuedZhRuntime112', $VodkaContinuedZhRuntime112),
-                    @('VodkaContinuedZhRuntime113', $VodkaContinuedZhRuntime113))) {
+                    @('VodkaContinuedZhRuntime113', $VodkaContinuedZhRuntime113),
+                    @('VodkaContinuedZhRuntime114', $VodkaContinuedZhRuntime114))) {
     if (!$pair[1]) { continue }
     $resource = $pair[0]
     if ($resource -eq 'VodkaContinuedZhRuntime111' -and
@@ -158,6 +161,10 @@ foreach ($pair in @(@('VodkaZhRuntime090', $VodkaZhRuntime090), @('VodkaZhRuntim
     if ($resource -eq 'VodkaContinuedZhRuntime113' -and
         (Get-FileHash -LiteralPath $pair[1] -Algorithm SHA256).Hash -ne 'f05d1e69a2968919979ad1b8e165a4220e1bda169c9107beaca169b86586a95d') {
         throw 'Vodka Continued 1.1.3 中文程序校验失败'
+    }
+    if ($resource -eq 'VodkaContinuedZhRuntime114' -and
+        (Get-FileHash -LiteralPath $pair[1] -Algorithm SHA256).Hash -ne 'be07d032fd18d9a69a130381ab2a029315e4d9442054a6667dd7d9194dbd71a6') {
+        throw 'Vodka Continued 1.1.4 中文程序校验失败'
     }
     $zhRuntime = Get-Item -LiteralPath $pair[1] -ErrorAction Stop
     $compressed = Join-Path $here ("obj/" + $resource + ".gz")
@@ -179,8 +186,17 @@ if ($LASTEXITCODE -ne 0) {
 
 if ($ToolsOnly) { exit 0 }
 $ui = Join-Path $here 'vodka/continued-official/launcher'
+$nativeFile = $null
+$nativeBefore = $env:GBT_NATIVE_ZH_114
+if ($VodkaContinuedNativeZh114) {
+    $nativeFile = (Resolve-Path -LiteralPath $VodkaContinuedNativeZh114).Path
+    if ((Get-FileHash -LiteralPath $nativeFile).Hash -ne '69c2199394c93a43e3926634a12eaef4178bc8e2f1af08033bf9979a0998349b') {
+        throw 'Continued 1.1.4 Native 中文组件校验失败'
+    }
+}
 Push-Location $ui
 try {
+    $env:GBT_NATIVE_ZH_114 = $nativeFile
     if (!$UseInstalledDependencies) {
         & pnpm.cmd install --frozen-lockfile
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -197,7 +213,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $targetDir 'release/larp-launcher.exe') -Destination $out -Force
     & python (Join-Path $here 'windows-version.py') $out
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-} finally { Pop-Location }
+} finally { $env:GBT_NATIVE_ZH_114 = $nativeBefore; Pop-Location }
 
 $info = Get-Item -LiteralPath $out
 $version = (Get-Item -LiteralPath $out).VersionInfo

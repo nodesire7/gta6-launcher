@@ -1,4 +1,4 @@
-import { backendText } from './backend-text'
+import { backendDownloadText, backendText } from './backend-text'
 import { icons } from './controls'
 import { closeDropdown, dropdownTarget, syncDropdowns } from './dropdown'
 import { setNotice } from './feedback'
@@ -11,7 +11,41 @@ import { esc } from './ui'
 import { views } from './views'
 import { invoke } from '@tauri-apps/api/core'
 
+type UpdateChannel = 'stable' | 'beta'
+type ChannelRelease = UpdateInfo & { channel: UpdateChannel, prerelease: boolean }
+
 const laterKey = 'vodka.updateLater'
+let updateChannel: UpdateChannel | undefined
+let channelRead: Promise<void> | undefined
+let channelSaving = false
+let channelRevision = 0
+
+function readUpdateChannel(): Promise<void> {
+  // The settings shortcut can open Other versions before the startup check.
+  return channelRead ??= invoke<UpdateChannel>('get_update_channel').then(saved => {
+    if (saved !== 'stable' && saved !== 'beta') throw new Error()
+    updateChannel = saved
+  }).finally(() => {
+    channelRead = undefined
+    drawUpdateUi()
+  })
+}
+
+function activeChannelLabel(): string {
+  return `${tx('Updates')} · <bdi>${updateChannel === 'beta' ? tx('Beta') : 'Stable'}</bdi>`
+}
+
+function matchesChannel(info: ChannelRelease): boolean {
+  return info.channel === updateChannel && (updateChannel === 'beta' || !info.prerelease)
+}
+
+function releaseLabel(info: UpdateInfo): string {
+  return 'prerelease' in info && info.prerelease ? t('Beta') : 'Stable'
+}
+
+function releaseBadge(info: UpdateInfo): string {
+  return `<bdi class="badge">${esc(releaseLabel(info))}</bdi>`
+}
 
 function dismissUpdate(): void {
   const version = state.updateInfo?.latestVersion
@@ -23,7 +57,8 @@ function dismissUpdate(): void {
 }
 
 function updateBusy(): boolean {
-  return state.editingProfile || isBusyProcess() || state.runtimeBusy || state.modsBusy || !!state.setupBusy || state.updateInstalling
+  return channelSaving || state.editingProfile || isBusyProcess() ||
+    state.runtimeBusy || state.modsBusy || !!state.setupBusy || state.updateInstalling
 }
 
 function releaseSummary(info: UpdateInfo): string {
@@ -40,6 +75,12 @@ function updateMenu(): string {
       ${state.boot.platform?.updateMode === 'manual' ? `
       ${state.boot.platform.archive.endsWith('.tar.gz') ? `<p>${tx('Download {0} and extract it into a new folder.', state.boot.platform.archive)}</p>` : ''}
       <button type="button" data-action="open-link" data-link="releases">${icons.download}${tx('Open releases')}</button>` : `
+      <div class="segmented" role="radiogroup" aria-label="${tx('Updates')}" style="display:flex">
+        <button type="button" class="seg-btn" role="radio" id="channel-stable" aria-checked="false" disabled
+          style="flex:1;justify-content:center"><span aria-hidden="true" hidden>✓</span>Stable</button>
+        <button type="button" class="seg-btn" role="radio" id="channel-beta" aria-checked="false" disabled
+          style="flex:1;justify-content:center"><span aria-hidden="true" hidden>✓</span>${tx('Beta')}</button>
+      </div>
       <button type="button" data-action="review-update" id="menu-update" hidden></button>
       <button type="button" data-action="check-update" id="menu-check">${icons.refresh}${tx('Check for updates')}</button>
       <button type="button" data-action="previous-versions" id="menu-versions">${icons.revert}${tx('Other versions')}</button>
@@ -94,14 +135,32 @@ function drawUpdateUi(): void {
     rail.title = `Vodka Continued v${version} · ${label}`
     rail.setAttribute('aria-label', rail.title)
   }
+  for (const channel of ['stable', 'beta'] as const) {
+    const button = el<HTMLButtonElement>('channel-' + channel)
+    if (!button) continue
+    const selected = channel === updateChannel
+    button.setAttribute('aria-checked', String(selected))
+    button.querySelector('span')!.hidden = !selected
+    // The action menu's hover and keyboard focus rules replace the segment fill.
+    button.style.backgroundColor = selected ? 'var(--accent)' : ''
+    button.style.color = selected ? 'var(--accent-fg)' : ''
+    button.tabIndex = selected ? 0 : -1
+    button.disabled = !updateChannel || (!channelSaving && updateBusy())
+    button.setAttribute('aria-disabled', String(channelSaving || button.disabled))
+    button.onclick = event => {
+      // Keep the popover and keyboard focus while the channel check runs.
+      event.stopPropagation()
+      void changeUpdateChannel(channel)
+    }
+  }
   const review = el<HTMLButtonElement>('menu-update')
   if (review) {
     review.hidden = !available
     review.disabled = updateBusy() || state.updateChecking
-    if (available) review.innerHTML = icons.download + tx('Update v{0}', available.latestVersion)
+    if (available) review.innerHTML = icons.download + tx('Update v{0}', available.latestVersion) + releaseBadge(available)
   }
   const check = el<HTMLButtonElement>('menu-check')
-  if (check) check.setAttribute('aria-disabled', String(state.updateChecking || state.updateInstalling))
+  if (check) check.setAttribute('aria-disabled', String(channelSaving || state.updateChecking || state.updateInstalling))
   const versions = el<HTMLButtonElement>('menu-versions')
   if (versions) versions.disabled = updateBusy()
   const progress = el('update-progress')
@@ -114,13 +173,14 @@ function drawUpdateUi(): void {
   banner.hidden = !available || !state.ready || !!state.process?.active || state.updateInstalling ||
     available.latestVersion === state.dismissedVersion
   if (!available || banner.hidden) return
-  if (banner.dataset.version !== available.latestVersion) {
-    banner.dataset.version = available.latestVersion
+  const key = channelRevision + ':' + available.latestVersion
+  if (banner.dataset.version !== key) {
+    banner.dataset.version = key
     banner.innerHTML = `
       <div class="update-banner-head">
         ${icons.download}
         <div class="update-banner-copy">
-          <strong>${tx('Vodka Continued {0} is available', available.latestVersion)}</strong>
+          <strong>${tx('Vodka Continued {0} is available', available.latestVersion)} ${releaseBadge(available)}</strong>
           <small>${esc(releaseSummary(available))}</small>
         </div>
         <div class="update-banner-actions">
@@ -164,26 +224,72 @@ function showCheckResult(text: string, error = false, pending = false): void {
   if (!pending && !el('update-menu')?.matches(':popover-open')) setNotice(text, error)
 }
 
+async function changeUpdateChannel(channel: UpdateChannel): Promise<void> {
+  if (state.boot.platform?.updateMode === 'manual' || !updateChannel || updateBusy() || channel === updateChannel) return
+  if (document.querySelector('dialog.version-picker')) return
+  // Retire the old request before saving. Even its finally block may finish
+  // after the next channel's check has started.
+  channelRevision++
+  channelSaving = true
+  state.updateChecking = false
+  state.updateInfo = undefined
+  showCheckResult(t('Saving…'), false, true)
+  drawUpdateUi()
+  try {
+    const saved = await invoke<UpdateChannel>('set_update_channel', { channel })
+    if (saved !== channel) throw new Error()
+    updateChannel = saved
+    state.dismissedVersion = ''
+    try { localStorage.removeItem(laterKey) } catch { /* session only */ }
+  } catch {
+    // The write might have reached disk. Require a fresh read before any install.
+    updateChannel = undefined
+    showCheckResult(t('Save failed'), true)
+    return
+  } finally {
+    channelSaving = false
+    drawUpdateUi()
+  }
+  await checkForUpdates(true)
+}
+
 async function checkForUpdates(manual: boolean): Promise<void> {
   if (state.boot?.platform?.updateMode === 'manual') return
-  if (state.updateChecking || state.updateInstalling || (!manual && state.updateInfo)) return
+  if (channelSaving || state.updateChecking || state.updateInstalling || (!manual && state.updateInfo)) return
+  const revision = channelRevision
   state.updateChecking = true
   if (manual) showCheckResult(t('Checking…'), false, true)
   drawUpdateUi()
   try {
-    const info = await invoke<UpdateInfo>('check_update')
+    if (!updateChannel) {
+      await readUpdateChannel()
+      if (revision !== channelRevision) return
+    }
+    const info = await invoke<ChannelRelease>('check_update')
+    if (revision !== channelRevision) return
+    if (!matchesChannel(info)) {
+      state.updateInfo = undefined
+      updateChannel = undefined
+      if (manual) showCheckResult(t('Unavailable'), true)
+      return
+    }
     state.updateInfo = info
-    if (!state.dismissedVersion) {
+    if (!channelRevision && !state.dismissedVersion) {
       try { state.dismissedVersion = localStorage.getItem(laterKey) ?? '' } catch { /* session only */ }
     }
-    if (manual) showCheckResult(info.updateAvailable
-      ? t('Vodka Continued {0} is available', info.latestVersion)
-      : t("You're up to date"))
+    if (manual) {
+      if (info.updateAvailable) showCheckResult(t('Vodka Continued {0} is available', info.latestVersion))
+      else if (info.channel === 'stable' && info.currentVersion?.includes('-') && info.currentVersion !== info.latestVersion) {
+        showCheckResult(t('Other versions') + ' > Stable v' + info.latestVersion)
+      } else showCheckResult(t("You're up to date"))
+    }
   } catch (error) {
-    if (manual) showCheckResult(backendText(String(error)), true)
+    if (manual && revision === channelRevision) showCheckResult(updateChannel ? backendText(String(error)) : t('Unavailable'), true)
   } finally {
-    state.updateChecking = false
-    drawUpdateUi()
+    if (revision === channelRevision) {
+      state.updateChecking = false
+      drawUpdateUi()
+    }
   }
 }
 
@@ -194,14 +300,14 @@ function guardRepeat(event: KeyboardEvent): void {
 function showUpdate(): void {
   if (state.boot?.platform?.updateMode === 'manual') return
   const info = state.updateInfo
-  if (!info?.updateAvailable || state.updateChecking || updateBusy() || document.querySelector('dialog.version-picker')) return
+  if (!updateChannel || !info?.updateAvailable || state.updateChecking || updateBusy() || document.querySelector('dialog.version-picker')) return
   const dialog = document.createElement('dialog')
   dialog.className = 'version-picker'
   dialog.setAttribute('aria-labelledby', 'version-title')
   const size = info.assetSize ? ` · ${formatBytes(info.assetSize)}` : ''
   dialog.innerHTML = `
-    <h2 id="version-title">${tx('Vodka Continued {0} is available', info.latestVersion)}${esc(size)}</h2>
-    <p>${tx('Installed v{0}', info.currentVersion)}</p>
+    <h2 id="version-title">${tx('Vodka Continued {0} is available', info.latestVersion)}${esc(size)} ${releaseBadge(info)}</h2>
+    <p>${tx('Installed v{0}', info.currentVersion)} · ${activeChannelLabel()}</p>
     <p>${tx('VODKA will verify the download against the SHA-256 checksum from {0}.', info.source ?? 'git.gtahub.st')}</p>
     <div class="release-notes" tabindex="0" dir="auto">${esc(info.notes.trim() || info.releaseName)}</div>
     <p>${tx('Your settings, saves and shader cache are kept.')}</p>
@@ -214,7 +320,7 @@ function showUpdate(): void {
   dialog.onclose = () => dialog.remove()
   cancel.onclick = () => dialog.close()
   next.onclick = event => {
-    if (!dialog.open || event.detail > 1 || info.latestVersion !== state.updateInfo?.latestVersion) return
+    if (!dialog.open || event.detail > 1 || info !== state.updateInfo || state.updateChecking) return
     dialog.close()
     void installUpdate()
   }
@@ -248,11 +354,23 @@ function updateLocksClose(): boolean {
 async function showPreviousVersions(): Promise<void> {
   if (state.boot?.platform?.updateMode === 'manual') return
   if (updateBusy() || document.querySelector('dialog.version-picker')) return
+  if (!updateChannel) {
+    try {
+      await readUpdateChannel()
+    } catch {
+      setNotice(t('Unavailable'), true)
+      return
+    }
+    if (updateBusy() || document.querySelector('dialog.version-picker')) return
+  }
+  const revision = channelRevision
+  const beta = updateChannel === 'beta'
   const dialog = document.createElement('dialog')
   dialog.className = 'version-picker'
   dialog.setAttribute('aria-labelledby', 'version-title')
   dialog.innerHTML = `
-    <h2 id="version-title">${tx('Previous versions')}</h2>
+    <h2 id="version-title">${beta ? tx('Other versions') : tx('Previous versions')}</h2>
+    <p>${activeChannelLabel()}</p>
     <p role="status">${tx('Loading versions…')}</p>
     <div class="select-wrap" hidden>
       <select class="select-native" aria-label="${tx('Choose a version')}"></select>
@@ -260,10 +378,10 @@ async function showPreviousVersions(): Promise<void> {
     </div>
     <div class="version-actions">
       <button class="btn" type="button" autofocus>${tx('Cancel')}</button>
-      <button class="btn primary" type="button" hidden disabled>${tx('Roll back')}</button>
+      <button class="btn primary" type="button" hidden disabled>${beta ? tx('Next') : tx('Roll back')}</button>
     </div>`
   const title = dialog.querySelector('h2')!
-  const status = dialog.querySelector('p')!
+  const status = dialog.querySelector('[role="status"]')!
   const picker = dialog.querySelector('select')!
   const [cancel, next] = dialog.querySelectorAll('button')
   dialog.onkeydown = guardRepeat
@@ -275,17 +393,25 @@ async function showPreviousVersions(): Promise<void> {
   document.querySelector('#app')!.append(dialog)
   dialog.showModal()
   try {
-    const versions = await invoke<UpdateInfo[]>('previous_releases')
-    if (!dialog.open) return
+    const versions = await invoke<ChannelRelease[]>('previous_releases')
+    if (!dialog.open || revision !== channelRevision) return
+    if (!versions.every(matchesChannel)) {
+      updateChannel = undefined
+      state.updateInfo = undefined
+      drawUpdateUi()
+      status.textContent = t('Unavailable')
+      return
+    }
     if (!versions.length) {
-      status.textContent = t('No older versions available.')
+      status.textContent = beta ? t('Not available') : t('No older versions available.')
       return
     }
     status.textContent = t('Choose a version')
     picker.add(new Option(t('Choose a version'), '', true, true))
-    for (const { latestVersion, assetSize } of versions) {
+    for (const release of versions) {
+      const { latestVersion, assetSize } = release
       const size = assetSize ? ' · ' + formatBytes(assetSize) : ''
-      const option = new Option('v' + latestVersion + size, latestVersion)
+      const option = new Option('v' + latestVersion + ' · ' + releaseLabel(release) + size, latestVersion)
       option.dir = 'ltr'
       picker.add(option)
     }
@@ -295,28 +421,37 @@ async function showPreviousVersions(): Promise<void> {
     dropdownTarget(picker)?.focus()
     next.onclick = () => {
       const version = picker.value
-      if (!versions.some(v => v.latestVersion === version)) return
-      title.textContent = t('Install Vodka Continued v{0}?', version)
-      status.textContent = t('This replaces VODKA and its launcher. Your game and saves stay in place. Older versions may ignore newer settings.')
+      const release = versions.find(v => v.latestVersion === version)
+      if (!dialog.open || revision !== channelRevision || !release) return
+      title.innerHTML = tx('Install Vodka Continued v{0}?', version) + ' ' + releaseBadge(release)
+      status.textContent = release.updateAvailable ? t('Your settings, saves and shader cache are kept.')
+        : t('This replaces VODKA and its launcher. Your game and saves stay in place. Older versions may ignore newer settings.')
       closeDropdown(dialog)
       picker.parentElement!.hidden = true
       next.textContent = t('Install and restart')
       cancel.focus()
       next.onclick = event => {
-        // A double-click on Roll back must not approve the replacement.
-        if (!dialog.open || event.detail > 1) return
+        // A double-click on the first step must not approve the replacement.
+        if (!dialog.open || revision !== channelRevision || event.detail > 1) return
         dialog.close()
         void installUpdate('v' + version)
       }
     }
-  } catch {
-    status.textContent = t('Could not load previous versions. Check your connection and try again.')
+  } catch (error) {
+    if (!dialog.open || revision !== channelRevision) return
+    status.textContent = backendDownloadText(String(error))
+      ?? (beta ? t('Unavailable') + ' · ' + t('Try again') : t('Could not load previous versions. Check your connection and try again.'))
   }
 }
 
 async function installUpdate(version?: string): Promise<void> {
   if (state.boot?.platform?.updateMode === 'manual') return
-  if (state.updateInstalling) return
+  if (!updateChannel || channelSaving || state.updateInstalling) return
+  // Capture the choice before draining writes. The server must still offer
+  // this exact build when it repeats the check or looks up the selected tag.
+  const approvedVersion = version?.replace(/^v/, '') ?? state.updateInfo?.latestVersion
+  if (!approvedVersion) return
+  const approval = { channel: updateChannel, version: approvedVersion }
   if (state.editingProfile || state.modsBusy || state.setupBusy) {
     setNotice(t('Wait for the current task to finish before updating.'), true)
     return
@@ -335,7 +470,7 @@ async function installUpdate(version?: string): Promise<void> {
   try {
     if (state.runtimeAuto?.active) await state.runtimeAuto.stop()
     await flushPendingWrites()
-    await invoke<UpdateInfo>('install_update', { larpExe: state.config.paths.larpExe, version: version ?? null })
+    await invoke<UpdateInfo>('install_update', { larpExe: state.config.paths.larpExe, version: version ?? null, approval })
   } catch (error) {
     setUpdateEditingLocked(false)
     state.updateProgress = undefined

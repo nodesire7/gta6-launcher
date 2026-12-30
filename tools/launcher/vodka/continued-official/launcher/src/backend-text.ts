@@ -3,6 +3,8 @@ import { getLanguage, t } from './i18n'
 // The native launcher sends these formatted status strings over IPC. Localize
 // known messages for display only; the diagnostic log still receives the original.
 const formattedMessages: readonly [RegExp, string][] = [
+  [/^The native renderer is missing next to vodka-continued\.exe\./, 'The native renderer is missing next to vodka-continued.exe. Extract the complete vodka-continued-win64.zip again or choose Legacy under Settings → Graphics → Renderer.'],
+  [/^Your saves could not be backed up, so the native renderer was not started\./, 'Your saves could not be backed up, so the native renderer was not started. Free up space on their drive or choose Legacy under Settings → Graphics → Renderer.'],
   [/^VODKA could not resolve the import (\S+) \(0xC0000409\)\. See launcher\.log for details\.$/, 'VODKA could not resolve the import {0} (0xC0000409). See launcher.log for details.'],
   [/^containers\s+scanning for shaders \(files scanned: (\d+), unique shaders: (\d+), processed: (\d+)\)$/i, '{0} files scanned · {1} shaders found · {2} processed'],
   [/^This build needs an x86-64-v3 CPU\. Unavailable features: ([A-Z0-9., ]+)\.$/, 'This build needs an x86-64-v3 CPU. Unavailable features: {0}.'],
@@ -68,7 +70,15 @@ const formattedMessages: readonly [RegExp, string][] = [
   [/ Your previous VODKA saves were kept in (.+)\.$/, ' Your previous VODKA saves were kept in {0}.'],
 ]
 
-export function backendText(source: string): string {
+export function backendDownloadText(source: string): string | undefined {
+  const download = /^Could not download (.+)\. (HTTP error (\d{3})\.|Certificate verification failed\.|Check whether your network filter or antivirus is blocking the secure connection\.|Connection timed out\.|DNS lookup failed\.|Connection failed\.|Network request failed\.)$/.exec(source)
+  if (!download) return
+  const reason = download[3] ? t('HTTP error {0}.', download[3]) : t(download[2])
+  const name = download[1] === 'release metadata' ? t('release metadata') : download[1]
+  return t('Could not download {0}. {1}', name, reason)
+}
+
+export function backendText(source: string, context?: 'runtime'): string {
   // Keep the launcher's initial label in every language until the scan reports counters.
   if (/^containers\s+scanning for shaders$/i.test(source)) {
     return t('Scanning game shader archives (~1–2 min on first pass)…')
@@ -119,11 +129,23 @@ export function backendText(source: string): string {
   if (source.endsWith(' · AMD Radeon (Experimental)')) {
     return source.replace(/AMD Radeon \(Experimental\)$/, () => t('AMD Radeon (Experimental)'))
   }
-  const download = /^Could not download (.+)\. (HTTP error (\d{3})\.|Certificate verification failed\.|Connection timed out\.|DNS lookup failed\.|Connection failed\.|Network request failed\.)$/.exec(source)
-  if (download) {
-    const reason = download[3] ? t('HTTP error {0}.', download[3]) : t(download[2])
-    return t('Could not download {0}. {1}', download[1], reason)
+  const download = backendDownloadText(source)
+  if (download && context === 'runtime') {
+    const language = getLanguage()
+    if (language === 'zh-CN' || language === 'zh-TW') {
+      const tips: Record<string, [string, string]> = {
+        '429': ['下载源暂时限流，请稍后重试。', '下載來源暫時限流，請稍後重試。'],
+        '403': ['下载源拒绝了请求。', '下載來源拒絕了請求。'],
+        '404': ['下载源找不到该文件。', '下載來源找不到該檔案。'],
+      }
+      const status = /HTTP error (\d{3})\.$/.exec(source)?.[1]
+      const hint = status && tips[status] ? tips[status][language === 'zh-CN' ? 0 : 1] : ''
+      return download + hint + (language === 'zh-CN'
+        ? '请检查「线路统一代理」，或在「系统 → 运行库」中点击组件旁的「⋯」导入文件。'
+        : '請檢查「线路统一代理」，或在「系統 → 執行環境」中點選元件旁的「⋯」匯入檔案。')
+    }
   }
+  if (download) return download
   const missingReport = /^(.+)\. Open the run folder to inspect runner-errors\.log\.$/s.exec(source)
   if (missingReport) {
     const failure = /^VIrage failed \((.+)\)$/.exec(missingReport[1])

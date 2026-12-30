@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
+import { preparesShaders } from '../src/shaderStats.ts'
 import ts from 'typescript'
 import { launcherScript, statements } from './launcher-source.mjs'
 import { segmentedTitleControls } from '../src/controls.ts'
@@ -35,7 +36,7 @@ function fixture() {
     syncDropdowns() {}, dropdownTarget: field => field,
     calls, config, boot: { config, platform, appVersion: '1' }, t, structuredClone, icons: {},
     values: { frame_generation: '2x' }, pendingSettingWrites: {}, savingCount: 0, configQueue: Promise.resolve(),
-    updateSyncPill() {}, flashSaved() {}, updateChrome() {}, redraw() {}, flushPendingWrites() {},
+    updateSyncPill() {}, flashSaved() {}, updateChrome() {}, redraw() {}, flushPendingWrites() {}, startOnQuality() {}, handOverServer() {},
     reportSaveFailure(error) { calls.push(['failure', error]) },
     bindingDefaults: {}, definitions: new Map(), search: '', settingsTab: 'launcher', launchAfter: false, focusAfterStart: false,
     playWhenDone: () => false, updateTopbarLiveChip() {}, updateShaderDrawer() {}, mirrorHome() {}, renderPane() {}, fixedPages: () => false, playPageOn: () => true, keepNews: () => false, noteNews() {},
@@ -43,7 +44,7 @@ function fixture() {
     document: { getElementById() {}, querySelectorAll() { return [] }, querySelector() {}, body: {}, activeElement: null },
     drawSettingsTabContent() {}, syncSettingsCounts() {}, updateSetupBadge() {}, settingValue: () => '', setNotice() {},
     pathsReady: () => true, pinKeys: ['frame_rate', 'display_mode', 'upscaler', 'upscaler_mode', 'frame_generation'],
-    pendingEdit: undefined, invalidPath: undefined, backendText: String, isBusyProcess: () => false,
+    pendingEdit: undefined, invalidPath: undefined, backendText: String, isBusyProcess: () => false, preparesShaders,
     runnerLabels: { wine: 'Wine executable', proton: 'Proton folder' },
     invoke: async (key, args) => { calls.push([key, args]) },
   }

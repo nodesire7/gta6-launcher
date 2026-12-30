@@ -1,12 +1,13 @@
 import { graphicsPresets, matchesPreset } from './graphics-presets'
 import { gameFileWarning, graphicsSummary, playHeading } from './pages/play'
-import { icons, pathsReady } from './controls'
+import { icons, nativeBlocked, pathsReady } from './controls'
 import { firstRunPlayHint, firstRunReady } from './pages/first-run'
 import { listSeparator, t } from './i18n'
 import { updateShaderDrawer } from './pages/play'
 import { playWhenDone, shadersReady } from './preparation'
 import { el, formatDuration, tx } from './render'
 import { scene } from './scene'
+import { preparesShaders } from './shaderStats'
 import { state } from './state'
 import { esc } from './ui'
 import { updateMenu } from './updates'
@@ -35,9 +36,11 @@ function actionbar(): string {
       <button type="button" class="btn primary" id="launch-more" popovertarget="launch-menu" aria-label="${tx('More launch options')}" title="${tx('More launch options')}">${icons.chevron}</button>
       <div class="action-menu" popover id="launch-menu" role="group" aria-label="${tx('More launch options')}">
         <button type="button" data-process="play">${icons.play}<span id="launch-now">${tx('Play now (may stutter)')}</span></button>
+        <button type="button" data-action="native-play" id="native-play"${state.boot?.nativePlay ? '' : ' hidden disabled'}>${icons.play}${tx('Play native (Series X)')}</button>
         <button type="button" data-action="prepare-play" id="prepare-play">${icons.shaders}${tx('Prepare & play')}</button>
         <button type="button" data-process="shaders">${icons.shaders}${tx('Prepare shaders only')}</button>
         <button type="button" data-jump-settings="game">${icons.settings}${tx('Launch options')}</button>
+        <button type="button" data-tab="Multiplayer">${icons.multiplayer}${tx('Multiplayer')}</button>
         <button type="button" data-tab="Mods">${icons.mods}${tx('Mods')}</button>
       </div>
     </div>
@@ -111,8 +114,10 @@ function statusText(): [string, string] {
 function activityText(): string {
   if (state.stopping) return t('Stopping…')
   if (state.process?.active) {
+    if (state.process.waitingForGame && !state.process.preparing) return t('Starting…')
+    if (state.process.native) return t('Native game running')
     if (state.process.kind === 'profile') return t('NV Profile…')
-    if (state.process.kind === 'shaders') return t('Preparing shaders')
+    if (preparesShaders(state.process)) return t('Preparing shaders')
     const start = state.telemetry.startedAt
     return t('Running · {0}', start ? formatDuration(Date.now() - start) : '00:00')
   }
@@ -161,8 +166,8 @@ function updateActionbar(): void {
   const main = el<HTMLButtonElement>('topbar-launch')
   if (!main) return
   const active = !!state.process?.active
-  const playing = active && state.process?.kind === 'play'
-  const preparing = active && state.process?.kind === 'shaders'
+  const preparing = preparesShaders(state.process)
+  const playing = active && !preparing && state.process?.kind === 'play'
   // The Play handler joins an automatic download. Manual installs own the files exclusively.
   const joining = state.starting && !!state.runtimeAuto?.active && !state.runtimeAuto.canceling
   const blocked = state.editingProfile || state.stopping || (!joining && (state.starting || state.runtimeBusy)) ||
@@ -182,9 +187,18 @@ function updateActionbar(): void {
   if (active) el('launch-menu')?.hidePopover()
   const now = el('launch-now')
   if (now) now.textContent = joining ? t('Play now') : shadersReady() ? t('Play') : t('Play now (may stutter)')
+  const native = el<HTMLButtonElement>('native-play')
+  if (native) {
+    native.hidden = !state.boot?.nativePlay
+    const why = nativeBlocked(state.hardware)
+    native.title = why ? t(why) : ''
+    native.disabled = !!why || !state.boot?.nativePlay || !!state.boot.platform?.importPath || blocked || active || state.modsBusy ||
+      (state.firstRunPending && state.boot.firstRun) || !!state.runtimeAuto?.active || state.pathStates.gameDir.state !== 'ok'
+  }
   el<HTMLButtonElement>('prepare-play')!.disabled = !!state.runtimeBusy || !!state.runtimeAuto?.active || blocked || active || !firstRunReady() || !pathsReady('shaders', state.pathStates)
   el('shader-progress')!.hidden = !preparing
-  el('play-after-label')!.hidden = !preparing
+  // Native starts the game by itself.
+  el('play-after-label')!.hidden = !preparing || state.process?.kind === 'play'
   const after = el<HTMLInputElement>('play-after')!
   after.checked = playWhenDone()
   after.disabled = !firstRunReady() || state.stopping
