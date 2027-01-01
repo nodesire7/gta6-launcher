@@ -2,7 +2,7 @@ import { backendDownloadText, backendText } from './backend-text'
 import { icons } from './controls'
 import { closeDropdown, dropdownTarget, syncDropdowns } from './dropdown'
 import { setNotice } from './feedback'
-import { t } from './i18n'
+import { continuedNotes, t } from './i18n'
 import { flushPendingWrites } from './pages/settings'
 import { el, formatBytes, isBusyProcess, tx } from './render'
 import { state } from './state'
@@ -32,15 +32,16 @@ function readUpdateChannel(): Promise<void> {
 }
 
 function activeChannelLabel(): string {
-  return `${tx('Updates')} · <bdi>${updateChannel === 'beta' ? tx('Beta') : 'Stable'}</bdi>`
+  return `${tx('Updates')} · <bdi>${esc(releaseLabel(updateChannel ?? 'stable'))}</bdi>`
 }
 
 function matchesChannel(info: ChannelRelease): boolean {
   return info.channel === updateChannel && (updateChannel === 'beta' || !info.prerelease)
 }
 
-function releaseLabel(info: UpdateInfo): string {
-  return 'prerelease' in info && info.prerelease ? t('Beta') : 'Stable'
+function releaseLabel(info: UpdateInfo | UpdateChannel): string {
+  const beta = typeof info === 'string' ? info === 'beta' : 'prerelease' in info && info.prerelease
+  return t(beta ? 'Beta' : 'Stable')
 }
 
 function releaseBadge(info: UpdateInfo): string {
@@ -64,7 +65,7 @@ function updateBusy(): boolean {
 function releaseSummary(info: UpdateInfo): string {
   const lines = info.notes.split(/\r?\n/).map(line => line.trim())
   const first = lines.find(line => line && !line.startsWith('#') && !line.startsWith('<!--'))
-  return (first ?? info.releaseName).replace(/^[-*+]\s+/, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*\x60]/g, '')
+  return continuedNotes(first ?? info.releaseName).replace(/^[-*+]\s+/, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*\x60]/g, '')
 }
 
 function updateMenu(): string {
@@ -77,7 +78,7 @@ function updateMenu(): string {
       <button type="button" data-action="open-link" data-link="releases">${icons.download}${tx('Open releases')}</button>` : `
       <div class="segmented" role="radiogroup" aria-label="${tx('Updates')}" style="display:flex">
         <button type="button" class="seg-btn" role="radio" id="channel-stable" aria-checked="false" disabled
-          style="flex:1;justify-content:center"><span aria-hidden="true" hidden>✓</span>Stable</button>
+          style="flex:1;justify-content:center"><span aria-hidden="true" hidden>✓</span>${esc(releaseLabel('stable'))}</button>
         <button type="button" class="seg-btn" role="radio" id="channel-beta" aria-checked="false" disabled
           style="flex:1;justify-content:center"><span aria-hidden="true" hidden>✓</span>${tx('Beta')}</button>
       </div>
@@ -280,7 +281,7 @@ async function checkForUpdates(manual: boolean): Promise<void> {
     if (manual) {
       if (info.updateAvailable) showCheckResult(t('Vodka Continued {0} is available', info.latestVersion))
       else if (info.channel === 'stable' && info.currentVersion?.includes('-') && info.currentVersion !== info.latestVersion) {
-        showCheckResult(t('Other versions') + ' > Stable v' + info.latestVersion)
+        showCheckResult(t('Other versions') + ' > ' + releaseLabel('stable') + ' v' + info.latestVersion)
       } else showCheckResult(t("You're up to date"))
     }
   } catch (error) {
@@ -309,7 +310,7 @@ function showUpdate(): void {
     <h2 id="version-title">${tx('Vodka Continued {0} is available', info.latestVersion)}${esc(size)} ${releaseBadge(info)}</h2>
     <p>${tx('Installed v{0}', info.currentVersion)} · ${activeChannelLabel()}</p>
     <p>${tx('VODKA will verify the download against the SHA-256 checksum from {0}.', info.source ?? 'git.gtahub.st')}</p>
-    <div class="release-notes" tabindex="0" dir="auto">${esc(info.notes.trim() || info.releaseName)}</div>
+    <div class="release-notes" tabindex="0" dir="auto">${esc(continuedNotes(info.notes.trim() || info.releaseName))}</div>
     <p>${tx('Your settings, saves and shader cache are kept.')}</p>
     <div class="version-actions">
       <button class="btn" type="button" autofocus>${tx('Cancel')}</button>

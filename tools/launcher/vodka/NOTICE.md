@@ -1,9 +1,9 @@
-The v2.37.0 Windows GUI and launcher backend are adapted from
-[Vodka Continued 1.1.4 by ClemEsBot1 and contributors](https://git.gtahub.st/ClemEsBot1/vodka-continued/src/commit/0209b943fd2b52faa66b208bb5c160a4d9d41fc4/launcher),
+The v2.37.1 Windows GUI and launcher backend are adapted from
+[Vodka Continued 1.1.5 by ClemEsBot1 and contributors](https://git.gtahub.st/ClemEsBot1/vodka-continued/src/commit/c978c8851fe659db5a63454476f54d959ac47920/launcher),
 built on VODKA by skuza and contributors, GPL-3.0-or-later.
-The import started at 1.0.2. Updates through 1.1.4 include the launcher, shared
+The import started at 1.0.2. Updates through 1.1.5 include the launcher, shared
 settings, Native integration, multiplayer and test fixtures. See the
-[Native translation build notes](../vodka-zh/continued-native-1.1.4.md)
+[Native and Legacy translation build notes](../vodka-continued-zh/README.md)
 for the source revision, licensing, patch and independent build instructions. There is no configured report service.
 The Chinese integration adds track switching, translation overlays, launch plans,
 extensions, independent launcher updates and per-user proxy settings.

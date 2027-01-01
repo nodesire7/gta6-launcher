@@ -276,6 +276,8 @@ impl Runner {
         let plan = (kind == Kind::Play).then(|| crate::gbt_bridge::prepare(&app, &config)).transpose()?;
         self.check_cancelled()?;
         let translation_notice = plan.as_ref().and_then(|plan| plan.translation_notice());
+        #[cfg(windows)]
+        let has_dictionary = plan.as_ref().is_some_and(|p| p.has_dictionary());
         let (mut first, overrides) = if continued {
             if let Some(plan) = &plan {
                 config.paths.larp_exe = plan.exe.clone();
@@ -311,6 +313,17 @@ impl Runner {
             history: self.history.clone(),
             status: Status::starting(kind),
             attempt,
+        };
+        #[cfg(windows)]
+        let translation_notice = if continued && kind == Kind::Play && hosted::chosen(&config, kind) {
+            if first.get_program() == root.join(hosted::FOLDER).join(hosted::EXE).as_os_str()
+                || !has_dictionary {
+                Some("Native 中文组件或词库尚未就绪，本次使用原版。请在线路页修复中文。")
+            } else {
+                None
+            }
+        } else {
+            translation_notice
         };
         if let Some(message) = translation_notice {
             let _ = output.app.emit("tracks://zh-unavailable", message);

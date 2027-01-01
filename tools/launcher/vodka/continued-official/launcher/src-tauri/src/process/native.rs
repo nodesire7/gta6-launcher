@@ -11,7 +11,7 @@
 use super::*;
 
 #[path = "native_zh.rs"]
-mod native_zh;
+pub(crate) mod native_zh;
 
 pub(crate) const FOLDER: &str = "native";
 pub(crate) const EXE: &str = "vodka-native.exe";
@@ -43,10 +43,10 @@ fn command_for_adapter(normal: &Command, config: &Config, root: &Path, kind: Kin
 }
 
 pub(super) fn localized_command(normal: &Command, config: &Config, root: &Path, kind: Kind) -> Result<Command> {
-    // Only the regular hosted Play path supplies the independent dictionary.
+    // The hosted Play path supplies the dictionary independently of Legacy.
     // Share its helper with shader preparation so their cache keys agree.
     let zh = root.join("vodka-continued-zh.exe");
-    if (config.paths.larp_exe == zh || (kind == Kind::Shaders && zh.is_file()))
+    if (config.paths.larp_exe == zh || config.paths.larp_exe == root.join("vodka-continued.exe") || kind == Kind::Shaders)
         && let Some(helper) = native_zh::helper(root)
     {
         let nvidia = crate::hardware::detect().vendor_id == Some(0x10de);

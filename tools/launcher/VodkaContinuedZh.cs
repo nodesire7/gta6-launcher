@@ -27,6 +27,15 @@ namespace LarpZhLauncher
         // reuse the localized executable left beside a different release.
         static readonly Pack[] Packs = {
             new Pack {
+                Version = "1.1.5",
+                OfficialSha = "70414a14a0ca3fe88d0a6420f4a66acbef43332f0f5714fa4583eb1ff790c9ed",
+                OfficialSize = 45882880,
+                RuntimeSha = "fb1c2f592a8cea73c58686d72de8d90f4cb01c34bab8119b7db627befd23605b",
+                RuntimeSize = 44429824,
+                Resource = "VodkaContinuedZhRuntime115",
+                Commit = "c978c8851fe6"
+            },
+            new Pack {
                 Version = "1.1.4",
                 OfficialSha = "59fa0bfb3f60358a9092093cff8f998de7a8219fa8295036833a3883dd54cbbd",
                 OfficialSize = 44947968,
@@ -400,7 +409,7 @@ namespace LarpZhLauncher
                     (pack.Commit == null || VodkaContinuedRuntime.BuildStamp(Path.Combine(root, TargetExe)).StartsWith(pack.Commit + "-", StringComparison.Ordinal))) {
                     byte[] bytes = OverlayBytes();
                     if (Matches(Path.Combine(BaseDir(), OverlayName), bytes.Length, HashBytes(bytes)))
-                        return new { ready = true, message = "游戏内中文已就绪，新词条保留英文" };
+                        return new { ready = true, message = "Legacy 游戏内中文已就绪，新词条保留英文" };
                 }
                 if (pack != null && File.Exists(Path.Combine(CacheDir(pack), pack.OfficialSha + ".repair-lock")))
                     return new { ready = false, message = "正在后台修复游戏内中文，可先使用官方原版。" };
@@ -429,7 +438,12 @@ namespace LarpZhLauncher
             try {
                 string overlay;
                 string target = Prepare(root, false, progress, out overlay);
-                if (target == null) return Paths.RuntimeExe(root);
+                // Native uses the same external dictionary even when its independent
+                // companion is ready before the Legacy program is available.
+                if (target == null) {
+                    overlay = WriteOverlay();
+                    target = Paths.RuntimeExe(root);
+                }
                 if (env != null)
                 {
                     env["LARP_ZH_OVERLAY"] = overlay;

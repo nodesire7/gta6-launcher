@@ -442,6 +442,26 @@ fn mutate(
         Value::Null
     };
     let op = workspace["op"].as_str().unwrap_or_default();
+    #[cfg(windows)]
+    if action == "vodka-continued-zh-status" {
+        let current = selected(state)?;
+        let legacy = call(action, arg, game, "")?;
+        if current.id == CONTINUED && current.root.join("native").is_dir() {
+            let legacy_ready = legacy["ready"] == true;
+            let native_ready = crate::process::native_zh::ready(&current.root);
+            let message = match (native_ready, legacy_ready) {
+                (true, true) => "Native 和 Legacy 游戏内中文均已就绪，新词条保留英文。",
+                (true, false) => "Native 中文已就绪，Legacy 中文或共享词库待修复。",
+                (false, true) => "Legacy 中文已就绪，Native 中文待修复。",
+                _ => "Native 和 Legacy 中文待修复。",
+            };
+            return Ok(serde_json::json!({
+                "ready": native_ready && legacy_ready, "message": message,
+                "nativeReady": native_ready, "legacyReady": legacy_ready
+            }));
+        }
+        return Ok(legacy);
+    }
     ensure!(
         !op.starts_with("network-") && !matches!(op, "proxy" | "proxy-save"),
         "请使用统一网络设置"

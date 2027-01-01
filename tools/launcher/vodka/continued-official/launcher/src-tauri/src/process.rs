@@ -27,7 +27,7 @@ mod environment;
 #[cfg(windows)]
 mod native;
 #[cfg(windows)]
-pub(crate) use native::EXE as NATIVE_EXE;
+pub(crate) use native::{EXE as NATIVE_EXE, native_zh};
 use crate::platform::LaunchContext;
 #[cfg(target_os = "linux")]
 pub(crate) use environment::dry_check;

@@ -43,6 +43,7 @@ const catalogs: Record<Locale, () => Promise<Messages>> = {
 
 let language: Locale = 'en'
 let messages: Messages = {}
+let releaseNotes: Messages = {}
 let request = 0
 
 export function systemLocale(tags: readonly string[]): Locale {
@@ -65,13 +66,25 @@ export async function setLanguage(value: string, system: string | null): Promise
   const serial = ++request
   const preference = Object.hasOwn(catalogs, value) ? value as Locale : 'auto'
   const next = preference === 'auto' ? systemLocale(system ? [system] : navigator.languages) : preference
-  const table = await catalogs[next]()
+  const [table, overlay] = await Promise.all([
+    catalogs[next](),
+    next === 'zh-CN' || next === 'zh-TW' ? import('./locales/gbt/zh').then(m => m.launcherZh(next)) : undefined,
+  ])
   if (serial !== request) return null
-  messages = table
+  messages = overlay ? { ...table, ...overlay.controls } : table
+  releaseNotes = overlay?.notes ?? {}
   language = next
   document.documentElement.lang = next
   document.documentElement.dir = next === 'ar' ? 'rtl' : 'ltr'
   return preference
+}
+
+// Keep remote text as plain text. Each view escapes it once at the HTML boundary.
+export function continuedNotes(source: string): string {
+  return source.replace(/[^\r\n]+/g, line => {
+    const key = line.trim()
+    return Object.hasOwn(releaseNotes, key) ? releaseNotes[key] : line
+  })
 }
 
 export function getLanguage(): Locale {

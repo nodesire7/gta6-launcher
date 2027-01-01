@@ -10,7 +10,7 @@ const TAG: &str = "vodka-continued-";
 
 /// Says in the launcher's bytes which release it is, for [`verify_release`].
 /// `scripts/build-release.ps1` checks that it is there.
-static RELEASE_MARK: &str = "VODKA-CONTINUED-RELEASE:1.1.4;";
+static RELEASE_MARK: &str = "VODKA-CONTINUED-RELEASE:1.1.5;";
 
 /// Release tags are stricter than the version strings used for comparisons.
 /// Only canonical ASCII SemVer without build metadata may enter a URL.

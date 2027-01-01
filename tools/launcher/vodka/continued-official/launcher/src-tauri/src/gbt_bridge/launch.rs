@@ -73,7 +73,11 @@ pub(crate) fn prepare(app: &AppHandle, config: &Config) -> Result<Prepared> {
         &paths.game_dir,
         &config.launch.console,
     )?)?;
-    if matches!(track, "vodka" | CONTINUED) && !plan.localized(track) {
+    // Native has its own companion. A pending Legacy build must not strip
+    // the verified launcher's dictionary from a Native launch.
+    let native_dictionary = track == CONTINUED && config.launch.renderer == "native"
+        && plan.exe == current.core() && plan.has_dictionary();
+    if matches!(track, "vodka" | CONTINUED) && !plan.localized(track) && !native_dictionary {
         plan.use_original(&current);
     }
     ensure!(
@@ -102,6 +106,28 @@ pub(crate) async fn gbt_prepare_zh(
         return Err("当前线路无需修复中文".into());
     }
     async_runtime::spawn_blocking(move || {
+        #[cfg(windows)]
+        if track == CONTINUED && current.root.join("native").is_dir() {
+            let snapshot = reply(call("state", "", &current.game, ""))?;
+            let installed = reply(Selection::read(&snapshot))?;
+            if installed.id != CONTINUED || installed.root != current.root {
+                return Err("安装目录已变更，请重新检查中文包。".into());
+            }
+            let tag = version(&snapshot);
+            // Fetch separately: either renderer can be used as soon as its own
+            // verified package is ready. No network calls run on the Play path.
+            let (legacy, native) = std::thread::scope(|scope| {
+                let job = scope.spawn(|| call_ui(&app, "zh-prefetch", &track, &current.game));
+                let native = crate::process::native_zh::prepare(&current.root, &tag);
+                (job.join().unwrap_or_else(|_| Err(anyhow::anyhow!("Legacy 中文准备失败"))), native)
+            });
+            return match (legacy, native) {
+                (Ok(_), Ok(())) => Ok(Value::String("Native 和 Legacy 游戏内中文均已就绪，未收录的词条保留英文。".into())),
+                (Ok(_), Err(error)) => Err(format!("Legacy 中文已就绪，Native 中文待修复。{error}")),
+                (Err(error), Ok(())) => Err(format!("Native 中文已就绪，Legacy 中文待修复。{error}")),
+                (Err(error), Err(other)) => Err(format!("Native 中文待修复。{other}。Legacy 中文待修复。{error}")),
+            };
+        }
         reply(call_ui(&app, "zh-prefetch", &track, &current.game))
     })
     .await
@@ -123,7 +149,11 @@ impl Prepared {
 
     pub(super) fn localized(&self, track: &str) -> bool {
         self.exe == self.root.join(format!("{track}-zh.exe"))
-            && self.env.get("LARP_LANGUAGE").is_some_and(|s| s == "zh-CN")
+            && self.has_dictionary()
+    }
+
+    pub(crate) fn has_dictionary(&self) -> bool {
+        self.env.get("LARP_LANGUAGE").is_some_and(|s| s == "zh-CN")
             && self
                 .env
                 .get("LARP_ZH_OVERLAY")

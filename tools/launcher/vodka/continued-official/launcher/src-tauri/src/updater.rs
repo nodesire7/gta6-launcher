@@ -60,7 +60,7 @@ pub const ASSET_NAME: &str = "vodka-continued-win64.zip";
 pub const CHECKSUMS_NAME: &str = "SHA256SUMS.txt";
 // The imported GUI baseline is independent from the Chinese launcher package.
 // Release checks always read the installed Continued line, including after switching.
-pub const CURRENT_VERSION: &str = "1.1.4";
+pub const CURRENT_VERSION: &str = "1.1.5";
 
 fn installed_version() -> Result<String> {
     let snapshot = crate::gbt_bridge::call("state", "", Path::new(""), "")?;

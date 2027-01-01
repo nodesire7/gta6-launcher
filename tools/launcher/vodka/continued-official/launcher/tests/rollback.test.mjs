@@ -26,7 +26,7 @@ function fixture(renderMenu = false, initialChannel = 'stable') {
   const state = {
     initialChannel, closeDropdown() {}, syncDropdowns() {}, dropdownTarget: field => field,
     modsBusy: false, setupBusy: null, updateRevision: 0, capturingBind: null, regions,
-    pathFields: [], cacheEdit: undefined, el: () => null, esc: String, backendText: String,
+    pathFields: [], cacheEdit: undefined, el: () => null, esc: String, continuedNotes: String, backendText: String,
     backendDownloadText: () => undefined,
     starting: false, process: undefined, runtimeBusy: false, updateInstalling: false, updateChecking: false,
     config: { paths: { larpExe: core } }, notices, requests, icons: { chevron: '' },

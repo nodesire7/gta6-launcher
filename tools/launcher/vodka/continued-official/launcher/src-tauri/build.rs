@@ -78,14 +78,18 @@ fn main() {
     println!("cargo:rerun-if-env-changed=VODKA_SOURCE_COMMIT");
     let commit = env::var("VODKA_SOURCE_COMMIT").unwrap_or_else(|_| "dev".into());
     println!("cargo:rustc-env=VODKA_SOURCE_COMMIT={commit}");
-    // Optional companion for the exact 1.1.4 release. Keep paths out of the binary.
-    println!("cargo:rerun-if-env-changed=GBT_NATIVE_ZH_114");
-    let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("native-zh-114.bin");
-    if let Some(path) = env::var_os("GBT_NATIVE_ZH_114").filter(|s| !s.is_empty()) {
-        println!("cargo:rerun-if-changed={}", PathBuf::from(&path).display());
-        fs::copy(path, output).expect("reading native translation");
-    } else {
-        fs::write(output, []).unwrap();
+    // Both offline companions are optional in source builds.
+    for version in ["114", "115"] {
+        let key = format!("GBT_NATIVE_ZH_{version}");
+        println!("cargo:rerun-if-env-changed={key}");
+        let output = PathBuf::from(env::var_os("OUT_DIR").unwrap())
+            .join(format!("native-zh-{version}.bin"));
+        if let Some(path) = env::var_os(key).filter(|s| !s.is_empty()) {
+            println!("cargo:rerun-if-changed={}", PathBuf::from(&path).display());
+            fs::copy(path, output).expect("reading native translation");
+        } else {
+            fs::write(output, []).unwrap();
+        }
     }
     emit_shipped_shaders();
     limit_imports_to_system32();

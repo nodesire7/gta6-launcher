@@ -4,6 +4,8 @@
 Build a separate Vodka Continued Chinese runtime for an official Windows release.
 .EXAMPLE
 pwsh -NoProfile -File build-overlay.ps1 -Tag vodka-continued-1.1.1 -WorkDir .\work -OutDir .\dist
+.EXAMPLE
+pwsh -NoProfile -File build-overlay.ps1 -Native -Tag vodka-continued-1.1.5 -WorkDir .\work -OutDir .\dist
 .NOTES
 Run on a disposable Windows x64 builder with Git, Rustup, Visual C++ and DXC.
 Cargo builds upstream code. This job needs no credentials or publishing rights.
@@ -13,7 +15,8 @@ Both directories must be new or empty. No game installation is read or modified.
 param(
     [Parameter(Mandatory)][string]$Tag,
     [Parameter(Mandatory)][string]$WorkDir,
-    [Parameter(Mandatory)][string]$OutDir
+    [Parameter(Mandatory)][string]$OutDir,
+    [switch]$Native
 )
 
 $ErrorActionPreference = 'Stop'
@@ -183,10 +186,13 @@ function New-OverlaySourceArchive([string]$Source, [string]$Path, [string]$Instr
     git -C $Source archive --format=zip --prefix=source/ "--output=$Path" $tree
     $zip = [IO.Compression.ZipFile]::Open($Path, [IO.Compression.ZipArchiveMode]::Update)
     try {
-        foreach ($file in $patch, $dictionary, $PSCommandPath) {
+        $scripts = @($patch, $dictionary, $PSCommandPath)
+        if ($Native) { $scripts += Join-Path $PSScriptRoot 'native-overlay.ps1' }
+        foreach ($file in $scripts) {
             $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file, 'overlay/' + [IO.Path]::GetFileName($file))
         }
-        foreach ($file in Get-ChildItem -LiteralPath $Sdk -Recurse -File) {
+        $headers = if ($Sdk) { Get-ChildItem -LiteralPath $Sdk -Recurse -File }
+        foreach ($file in $headers) {
             $name = [IO.Path]::GetRelativePath($Sdk, $file.FullName).Replace('\', '/')
             $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file.FullName, "fidelityfx/$name")
         }
@@ -213,6 +219,37 @@ Write-Host "$Tag $($official.Commit) official $($official.BuildId) localized $bu
 git -C $source apply --index --check $patch
 git -C $source apply --index $patch
 Add-OverlayTests $source $dictionary
+if ($Native) {
+    . (Join-Path $PSScriptRoot 'native-overlay.ps1')
+    $name = "vodka-continued-native-zh-$version-$($official.Sha)"
+    $files = Get-NativeOverlayHashes (Join-Path $work 'vodka-continued-win64.zip')
+    $instructions = @"
+$Tag Native with a Simplified Chinese overlay by A-FEI- / GBTGame
+Upstream https://git.gtahub.st/ClemEsBot1/vodka-continued @ $($official.Commit)
+Official Windows build $($official.BuildId), vodka-continued.exe SHA-256 $($official.Sha)
+Official native/hustler_game.dll SHA-256 $($files['hustler_game.dll'])
+License and credits in source/LICENSE, source/native/LICENSE and source/native/NOTICE.md.
+
+source/ already contains the patch and the dictionary tests.
+Use Windows x64 with Visual Studio C++, Windows SDK including DXC, Git and PowerShell 7.4+.
+Run from this directory after extracting the complete source archive.
+
+rustup toolchain install $toolchain --profile minimal
+. ./overlay/native-overlay.ps1
+`$ErrorActionPreference = 'Stop'
+`$PSNativeCommandUseErrorActionPreference = `$true
+Invoke-NativeOverlayBuild (Resolve-Path ./source).Path (Get-Location).Path '$toolchain'
+
+The launcher uses native-target/x86_64-pc-windows-msvc/release/hustler_game.dll in a separate
+copy of the official Native files. It points LARP_ZH_OVERLAY at its merged zh-CN.tsv dictionary.
+Leave the official native/ directory intact.
+"@
+    New-OverlaySourceArchive $source (Join-Path $out "$name-source.zip") $instructions ''
+    $binary = Invoke-NativeOverlayBuild $source $work $toolchain
+    New-NativeOverlayPackage (Join-Path $out "$name.zip") $binary $version $official.Sha $files
+    Get-ChildItem -LiteralPath $out -File | Get-FileHash -Algorithm SHA256
+    return
+}
 $sdkPath = Join-Path $work "fidelityfx"
 Get-OverlaySdk $source $sdkPath
 $instructions = @"

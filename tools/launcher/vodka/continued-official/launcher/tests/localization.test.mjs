@@ -30,6 +30,59 @@ const read = file => readFileSync(new URL(file, import.meta.url), 'utf8')
 const languages = LAUNCHER_LANGUAGES.map(([code]) => code).filter(code => !['en', 'auto'].includes(code))
 globalThis.document = { documentElement: {} }
 
+test('Continued localizes its update offer, review and Tracks dialog without changing upstream notes', async () => {
+  const i18n = await import('../src/i18n.ts')
+  const original = getLanguage()
+  const intro = '1.1.5 is a quick repair for 1.1.4. It fixes a crash and memory that kept growing during play. The launcher offers it to you. Your saves and settings stay.'
+  const first = '**The first start takes longer,** because Native prepares its shaders again.'
+  const unknown = 'New upstream text <test> & "next"'
+  const notes = [intro, '', first, '## Fixed', '- **NVIDIA with DLSS frame generation:** please use driver **617.42**.', unknown].join('\r\n')
+  const handlers = ['releaseLabel', 'releaseSummary', 'releaseBadge', 'updateMenu', 'activeChannelLabel', 'showUpdate', 'installTrack']
+  const source = statements.filter(n => ts.isFunctionDeclaration(n) && handlers.includes(n.name?.text))
+    .map(n => n.getText().replace(/^export /, '')).join('\n')
+  const dialog = {
+    setAttribute() {}, querySelectorAll: () => [{}, {}], showModal() {},
+  }
+  const offer = { title: 'Vodka Continued 1.1.5', tag: 'v1.1.5', notes }
+  let details
+  const mock = {
+    boot: {}, icons: {}, esc, t, tx: (...args) => esc(t(...args)), continuedNotes: i18n.continuedNotes,
+    updateInfo: { latestVersion: '1.1.5', currentVersion: '1.1.4', notes, updateAvailable: true },
+    updateChannel: 'stable', updateBusy: () => false, guardRepeat() {},
+    document: { createElement: () => dialog, querySelector: id => id === '#app' ? { append() {} } : null },
+    workspace: () => offer, displayVersion: () => '1.1.4', confirmAction: (_, body) => { details = body; return false },
+  }
+  runInNewContext(launcherScript(source), mock)
+  try {
+    for (const lang of ['zh-CN', 'zh-TW']) {
+      await setLanguage(lang, null)
+      assert.equal(t('Extensions'), '修改器')
+      assert.equal(t('Tracks'), lang === 'zh-CN' ? '线路' : '線路')
+      assert.match(mock.updateMenu(), /穩定版|稳定版/)
+      assert.match(mock.releaseSummary(mock.updateInfo), /1\.1\.5.*1\.1\.4.*(修复|修復)/)
+      mock.showUpdate()
+      await mock.installTrack({ id: 'vodka-continued', installed: true })
+      for (const html of [dialog.innerHTML, details]) {
+        assert.match(html, /Native.*(着色器|著色器)/)
+        assert.match(html, /617\.42/)
+        assert.match(html, /New upstream text &lt;test&gt; &amp; &quot;next&quot;/)
+        assert.doesNotMatch(html, /Stable|first start takes longer|quick repair|## Fixed|<test>/)
+      }
+      assert.equal(i18n.continuedNotes(unknown), unknown)
+      assert.equal(i18n.continuedNotes('**The first start takes longer,** for a new reason.'), '**The first start takes longer,** for a new reason.')
+      assert.equal(mock.updateInfo.notes, notes)
+      await mock.installTrack({ id: 'victory', installed: true })
+      assert.ok(details.includes(intro))
+    }
+    await setLanguage('en', null)
+    assert.equal(mock.releaseSummary(mock.updateInfo), intro)
+    assert.equal(i18n.continuedNotes(notes), notes)
+    assert.equal(t('Extensions'), 'Extensions')
+  } finally {
+    await setLanguage(original, null)
+  }
+})
+
 test('the Chinese renderer setting and upgrade prompt explain the Legacy translation package', async () => {
   const original = getLanguage()
   try {
@@ -1499,7 +1552,10 @@ test('catalogs cover launcher controls, messages and runtime descriptions', asyn
   const required = requiredMessages()
   const tokens = text => (text.match(/\{\d+\}|<\/?[a-z]+>/gi) ?? []).sort()
   for (const code of languages) {
-    const catalog = (await import('../src/locales/' + code + '.ts')).default
+    const upstream = (await import('../src/locales/' + code + '.ts')).default
+    const catalog = code === 'zh-CN' || code === 'zh-TW'
+      ? { ...upstream, ...(await import('../src/locales/gbt/zh.ts')).launcherZh(code).controls }
+      : upstream
     assert.deepEqual(required.filter(key => !Object.hasOwn(catalog, key) || !catalog[key].trim()), [], code)
     assert.equal(catalog.VODKA, 'VODKA', code)
     // The original project's site and community are gone. Nothing may send players there.
