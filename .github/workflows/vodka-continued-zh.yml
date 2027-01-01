@@ -8,6 +8,10 @@ on:
         description: Stable vodka-continued-X.Y.Z tag (leave empty for latest)
         required: false
         type: string
+      revision:
+        description: Optional package revision for an existing stable tag (e.g. r2)
+        required: false
+        type: string
 
 permissions: {}
 concurrency:
@@ -28,6 +32,7 @@ jobs:
         name: Find a stable release without a Chinese runtime
         env:
           REQUESTED: ${{ inputs.tag }}
+          REVISION: ${{ inputs.revision }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
@@ -44,6 +49,10 @@ jobs:
           fi
           [[ "$tag" =~ ^vodka-continued-[0-9]+[.][0-9]+[.][0-9]+$ ]]
           package="vodka-continued-zh-${tag#vodka-continued-}"
+          if [[ -n "$REVISION" ]]; then
+            [[ -n "$REQUESTED" && "$REVISION" =~ ^r([2-9]|[1-9][0-9]{1,3})$ ]]
+            package="$package-$REVISION"
+          fi
           code=$(curl --silent --show-error -o /dev/null -w '%{http_code}' --retry 2 \
             -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$package")
           case "$code" in
@@ -98,6 +107,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.check.outputs.tag }}
+          REVISION: ${{ inputs.revision }}
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^vodka-continued-[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -113,7 +123,16 @@ jobs:
             [[ -f "$f" && ! -L "$f" && -s "$f" && $(stat -c %s "$f") -le 134217728 ]]
           done
           sha256sum "$exe" "$src"
-          gh release create "$name" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --prerelease --latest=false --title "Vodka Continued ${TAG#vodka-continued-} 独立中文运行时" \
+          # Use a new tag when the overlay changes for an existing upstream
+          # build. Keep the original pinned assets available to older clients.
+          package="$name"
+          title_suffix=""
+          if [[ -n "$REVISION" ]]; then
+            [[ "$REVISION" =~ ^r([2-9]|[1-9][0-9]{1,3})$ ]]
+            package="$name-$REVISION"
+            title_suffix=" ($REVISION)"
+          fi
+          gh release create "$package" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title "Vodka Continued ${TAG#vodka-continued-} 独立中文运行时$title_suffix" \
             --notes "供 GTA6 中文启动器自动匹配。保留官方程序，未收录的词条显示英文。附带对应源码和构建说明。官方 vodka-continued.exe SHA-256 为 $hash。" \
             "$exe" "$src"
