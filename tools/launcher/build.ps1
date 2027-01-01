@@ -174,7 +174,7 @@ foreach ($pair in @(@('VodkaZhRuntime090', $VodkaZhRuntime090), @('VodkaZhRuntim
         throw 'Vodka Continued 1.1.4 中文程序校验失败'
     }
     if ($resource -eq 'VodkaContinuedZhRuntime115' -and
-        (Get-FileHash -LiteralPath $pair[1] -Algorithm SHA256).Hash -ne 'fb1c2f592a8cea73c58686d72de8d90f4cb01c34bab8119b7db627befd23605b') {
+        (Get-FileHash -LiteralPath $pair[1] -Algorithm SHA256).Hash -ne 'a406c411e27b51c8d0ff69e32ec9eff9c1c189996e87e86e83fb31c725736b9f') {
         throw 'Vodka Continued 1.1.5 中文程序校验失败'
     }
     $zhRuntime = Get-Item -LiteralPath $pair[1] -ErrorAction Stop
@@ -201,7 +201,7 @@ $nativeFile = $null
 $nativeBefore = $env:GBT_NATIVE_ZH_114
 $nativeBefore115 = $env:GBT_NATIVE_ZH_115
 $nativeFile115 = if ($VodkaContinuedNativeZh115) { (Resolve-Path -LiteralPath $VodkaContinuedNativeZh115).Path }
-if ($nativeFile115 -and (Get-FileHash -LiteralPath $nativeFile115).Hash -ne 'f6b1e38c608b3b3c845432a060ba0a287d20f3cdeb1c201eb0948efc619c6727') {
+if ($nativeFile115 -and (Get-FileHash -LiteralPath $nativeFile115).Hash -ne '9f7a278feed741bf8c2f948c8d0ed627bc0db8ea7aca6c8afec5bdbbda37f057') {
     throw 'Continued 1.1.5 Native 中文包校验失败'
 }
 if ($VodkaContinuedNativeZh114) {

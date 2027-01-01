@@ -104,6 +104,13 @@ pub(super) fn fetch(version: &str, core: &str) -> Result<Vec<u8>> {
     );
     let tag = format!("vodka-continued-native-zh-{version}");
     let name = format!("{tag}-{core}.zip");
+    // The revision changes the release tag only. The asset name is bound
+    // to the official executable, so rollback clients keep their first tag.
+    let tag = if version == "1.1.5" {
+        format!("{tag}-r2")
+    } else {
+        tag
+    };
     let path = format!("/{REPO}/releases/download/{tag}/{name}");
     let url = format!("https://github.com{path}");
     let hash = match get(

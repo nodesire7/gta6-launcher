@@ -1,8 +1,10 @@
 # GTA6 中文启动器（独立仓库）
 
-本分支为 **GTA6 中文启动器 v2.37.1**。启动器使用 Vodka Continued 1.1.5 的官方界面与后端，保留多线路管理、独立汉化和 GBTGame 工具。各线路的发行包从自己的上游下载。
+本分支为 **GTA6 中文启动器 v2.37.2**。启动器使用 Vodka Continued 1.1.5 的官方界面与后端，保留多线路管理、独立汉化和 GBTGame 工具。各线路的发行包从自己的上游下载。
 
 [查看本次审查与验收记录](tools/launcher/vodka/GUI-REVIEW.md)
+
+v2.37.2 内置 Continued 1.1.5 的 Native 和 Legacy 第二版中文包，新增 472 条译文，涵盖首次启动、着色器进度、性能建议及手柄操作。开启游戏内中文后，从中文启动器进入游戏即可使用。可在「线路 → 游戏内中文」分别检查两种渲染器，或点击「修复中文」。[词库、自定义翻译和构建说明](tools/launcher/vodka-continued-zh/README.md)
 
 ## 下载
 
@@ -66,7 +68,7 @@ EngineHook 为各变体分别管理 `data/cache`、`data/saves` 和 `data/mods`�
 
 [Vodka Continued 的独立中文包](tools/launcher/vodka-continued-zh/README.md)按官方程序 SHA-256 和构建号配对。自定义译文可放在 %LOCALAPPDATA%\GBTGame\Launcher\vodka-continued-zh\zh-CN.user.tsv。
 
-v2.37.1 内置 Continued 1.1.1 至 1.1.5 的 Legacy 中文程序及 1.1.4、1.1.5 的 Native 中文组件。请从中文启动器的「开始游戏」启动。原版启动器及原版 native 目录保留，直接运行原版程序不会加载独立中文包。
+v2.37.2 内置 Continued 1.1.1 至 1.1.5 的 Legacy 中文程序及 1.1.4、1.1.5 的 Native 中文组件。请从中文启动器的「开始游戏」启动。原版启动器及原版 native 目录保留，直接运行原版程序不会加载独立中文包。
 
 Native 和 Legacy 共用同一份独立词库，在「线路 → 游戏内中文」分别检查准备状态。新正式版的中文组件由两个独立的 GitHub Actions 工作流构建，启动器在后台按官方核心摘要匹配下载并缓存。Native 还会验证官方目录的九个文件，仅在独立目录加载中文组件。中文包暂未发布或校验失败时，界面会提示对应渲染器的状态，允许先用原版启动。可点击「修复中文」重试。未收录的词条保留原文。
 
@@ -102,6 +104,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\launcher\build.ps1
 产物：`tools\launcher\bin\GTA6中文启动器.exe`。
 要在离线时使用 VODKA v0.9.0 和 v0.9.1 游戏内中文，请按[中文运行时构建说明](tools/launcher/vodka-zh/README.md)准备文件，并将 `-VodkaZhRuntime090 <文件路径>` 和 `-VodkaZhRuntime091 <文件路径>` 传给构建脚本。
 
-若要内置 Continued 1.1.1 中文程序，将[与上游文件匹配的独立中文 EXE](../../releases/tag/vodka-continued-zh-1.1.1)通过 `-VodkaContinuedZhRuntime111 <文件路径>` 传给构建脚本。要内置 [Continued 1.1.2 中文程序](../../releases/tag/vodka-continued-zh-1.1.2)，请使用 `-VodkaContinuedZhRuntime112 <文件路径>`。[Continued 1.1.3 中文程序](../../releases/tag/vodka-continued-zh-1.1.3) 使用 `-VodkaContinuedZhRuntime113 <文件路径>`。[Continued 1.1.4 中文程序](../../releases/tag/vodka-continued-zh-1.1.4) 使用 `-VodkaContinuedZhRuntime114 <文件路径>`，另可传入 `-VodkaContinuedNativeZh114 <文件路径>` 内置[独立 Native 中文组件](tools/launcher/vodka-zh/continued-native-1.1.4.md)。1.1.5 的两个独立参数分别为 `-VodkaContinuedZhRuntime115` 与 `-VodkaContinuedNativeZh115`，对应 [Legacy 中文 EXE](https://github.com/nodesire7/gta6-launcher/releases/tag/vodka-continued-zh-1.1.5) 与 [Native 中文 ZIP](https://github.com/nodesire7/gta6-launcher/releases/tag/vodka-continued-native-zh-1.1.5)。这些参数可以同时传入，脚本会校验 SHA-256。
+若要内置 Continued 1.1.1 中文程序，将[与上游文件匹配的独立中文 EXE](../../releases/tag/vodka-continued-zh-1.1.1)通过 `-VodkaContinuedZhRuntime111 <文件路径>` 传给构建脚本。要内置 [Continued 1.1.2 中文程序](../../releases/tag/vodka-continued-zh-1.1.2)，请使用 `-VodkaContinuedZhRuntime112 <文件路径>`。[Continued 1.1.3 中文程序](../../releases/tag/vodka-continued-zh-1.1.3) 使用 `-VodkaContinuedZhRuntime113 <文件路径>`。[Continued 1.1.4 中文程序](../../releases/tag/vodka-continued-zh-1.1.4) 使用 `-VodkaContinuedZhRuntime114 <文件路径>`，另可传入 `-VodkaContinuedNativeZh114 <文件路径>` 内置[独立 Native 中文组件](tools/launcher/vodka-zh/continued-native-1.1.4.md)。1.1.5 的两个独立参数分别为 `-VodkaContinuedZhRuntime115` 与 `-VodkaContinuedNativeZh115`，对应 [Legacy 中文 EXE](https://github.com/nodesire7/gta6-launcher/releases/tag/vodka-continued-zh-1.1.5-r2) 与 [Native 中文 ZIP](https://github.com/nodesire7/gta6-launcher/releases/tag/vodka-continued-native-zh-1.1.5-r2)。这些参数可以同时传入，脚本会校验 SHA-256。
 
 构建过程会从上游下载 GPL 源码与校验过的运行库（SDL、WorldSmith 热修数据等），请保持网络可用。

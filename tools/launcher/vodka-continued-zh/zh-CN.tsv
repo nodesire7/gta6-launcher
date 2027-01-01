@@ -1490,7 +1490,7 @@ Series S DLAA requires DLSS and a resolution up to 2560×1440.	Series S 使用 D
 DLSS Frame Gen + Reflex	DLSS 帧生成 + Reflex
 DLSS INT8 Acceleration (RTX 20/30)	DLSS INT8 加速（RTX 20/30）
 DLSS INT8 Accelerator	DLSS INT8 加速组件
-DLSS Quality + DLSS FG 2× + Reflex + MFG-Unlocker	DLSS Quality + DLSS FG 2× + Reflex + MFG-Unlocker
+DLSS Quality + DLSS FG 2× + Reflex + MFG-Unlocker	DLSS 质量模式 + DLSS 2× 帧生成 + Reflex + MFG-Unlocker
 DLSS Ray Reconstruction	DLSS 光线重建
 DLSS Ray Reconstruction denoiser (nvngx_dlssd.dll) for GeForce RTX.	为 GeForce RTX 提供 DLSS 光线重建降噪（nvngx_dlssd.dll）。
 DLSS model preset	DLSS 模型预设
@@ -2491,7 +2491,7 @@ Wait for the current task to finish before updating.	请等当前任务完成后
 You can change settings while shaders are prepared.	准备着色器时也可以更改设置。
 You're up to date	已是最新版本
 Your settings, saves and shader cache are kept.	设置、存档和着色器缓存都会保留。
-{} {} + {} FG 2×	{0} {1}模式 + {0} 2× 帧生成	p
+{} {} + {} FG 2×	{0} {1}模式 + {2} 2× 帧生成	p
 System managed, but only {} GB free on {}. Windows needs about 20 GB free to grow the pagefile, or the game can crash with os error 1455.	由系统管理，但 {1} 上只剩 {0} GB 可用空间。Windows 需要约 20 GB 可用空间来扩展页面文件，否则游戏可能因 os error 1455 崩溃。	p
 Configured with a system-managed pagefile on {}. Restart Windows to apply it.	已在 {0} 上配置由系统管理的页面文件。重启 Windows 后生效。	p
 Windows did not start the pagefile on {} after the restart. Check that the drive is connected, or use Restore previous.	重启后 Windows 没有启用 {0} 上的页面文件。请检查该驱动器是否已连接，或使用“恢复之前的设置”。	p
@@ -2879,8 +2879,6 @@ Hold for nitro in cars that have it. While you drive, the key does nothing else.
 Downloading Vodka Continued v{}…	正在下载 Vodka Continued v{0}…	p
 GPU used by vodka-continued.exe	vodka-continued.exe 使用的 GPU
 Installing Vodka Continued v{}…	正在安装 Vodka Continued v{0}…	p
-Loads the bundled VI-Ultrawide mod by outcome: renders at your monitor's own resolution (21:9, 32:9) with the HUD and menus fitted to it. Options in ultrawide\\uw-options.ini.	加载 outcome 提供的 VI-Ultrawide 模组，以显示器自身的分辨率渲染（如 21:9、32:9），并适配游戏界面和菜单。配置见 ultrawide\\uw-options.ini。
-No saves found in that folder (looked for data\\7952987A\\saves).	未在该文件夹中找到存档（已查找 data\\7952987A\\saves）。
 Select the VODKA executable (vodka-continued.exe)	请选择 VODKA 核心（vodka-continued.exe）
 Install Vodka Continued v{}?	要安装 Vodka Continued v{0} 吗？	p
 The driver's shader heap is raised for vodka-continued.exe (fewer 0x887A0005 device resets).	已提高 vodka-continued.exe 的驱动着色器堆上限，可减少 0x887A0005 设备重置。
@@ -2962,3 +2960,475 @@ New and Updated mark options that an update added or changed. Turn off to keep t
 Smooth lamp shadows	平滑灯光阴影
 Softens the grainy edges of ray-traced lamp shadows. Costs some FPS.	柔化光线追踪灯光阴影的颗粒状边缘。会损失少量 FPS。
 Needs {} on {} or higher.	需要将“{0}”设为“{1}”或更高。	p
+Before you play for the first time	首次启动游戏
+The game opens once to find the shaders it needs. Start the story from the menu. When the world starts to load, the game closes by itself.	请在主菜单选择故事模式，以便检测游戏所需的着色器。 开始加载游戏世界时，游戏会自动关闭。
+The game opens again once the shaders are ready.	着色器准备好后，游戏会自动重新启动。
+Open the game	启动游戏
+Your settings are kept. This happens only once.	只需执行一次，原有设置会保留。
+New areas may stutter. The rest of the shaders will be prepared next time.	进入新区域可能会卡顿，下次启动时继续准备。
+Checking the shader cache	正在检查着色器缓存
+The game checks which shaders are ready for your graphics driver and which ones still need work.	正在检查哪些着色器适用于当前显卡驱动，哪些需要重新准备。
+{}, this can take over a minute	已用时 {0}，检查可能需要一分钟以上	p
+This happens on first start and after a graphics driver update. It helps prevent stutters while you play.	首次启动或更新显卡驱动后需要准备着色器，以减少游戏时的卡顿。
+Finishing up	即将完成
+Waiting for the graphics driver to finish its work.	正在等待显卡驱动完成最后的处理。
+Skip the wait for the graphics driver.	跳过等待，直接进入游戏。
+The game is starting…	正在启动游戏…
+This window will close when the game opens.	游戏启动后，此窗口会自动关闭。
+working out how long it takes	正在估算剩余时间
+less than a minute left	剩余不到 1 分钟
+about {} minute left	预计还需 {0} 分钟	p
+about {} minutes left	预计还需 {0} 分钟	p
+The game cannot start: {}.	游戏无法启动。{0}。	p
+something of ours failed while starting	初始化时发生错误
+the game's files are not in {} (LARP_GAME_DIR names their folder)	在 {0} 中找不到游戏文件，请检查 LARP_GAME_DIR 指定的目录	p
+the program was made from another build of the game ({})	程序与当前游戏版本（{0}）不匹配	p
+the native pack contains no usable programs	原生渲染包中没有可用的程序
+Alerts dismissed until restart.	已隐藏提醒，重启游戏后恢复。
+Close apps, or see PC recommendations in the launcher	关闭其他应用，或查看启动器的“电脑优化建议”
+F11 restores the bar.	按 F11 恢复限制条。
+Lower draw distance and traffic. Close background apps	缩短绘制距离，降低车流密度，并关闭后台应用
+Measuring	正在检测
+Move the overlay key from F11 to restore the bar.	将性能面板快捷键从 F11 改为其他键即可恢复限制条。
+No higher fixed rate in Settings. Sync follows the display	已达最高固定帧率。同步模式跟随显示器刷新率
+Settings offers higher fixed rates. Films may run slower	可在设置中调高固定帧率，过场动画的帧率可能较低
+Shared GPU memory nearly full	共享 GPU 内存即将耗尽
+The game may crash even if memory looks free. Close apps, or see PC recommendations in the launcher.	即使仍有可用内存，游戏也可能崩溃。请关闭其他应用，或查看启动器的“电脑优化建议”。
+Turn on frame generation or lower draw distance and traffic	开启帧生成，或缩短绘制距离并降低车流密度
+Waiting for a frame limit or a supported GPU load reading.	正在等待检测帧率上限或读取 GPU 负载。
+Windows memory limit nearly reached	即将达到 Windows 内存提交上限
+Windows memory limit nearly reached, {} GB left	即将达到 Windows 内存提交上限，剩余 {0} GB	p
+Checking the driver's shader cache	正在检查显卡驱动的着色器缓存
+Loading shaders from the cache	正在从缓存加载着色器
+Freeing shader cache memory, {} of {} workers for now	正在释放着色器缓存占用的内存，暂用 {0}/{1} 个线程	p
+Low on virtual memory, {} of {} workers	虚拟内存不足，暂用 {0}/{1} 个线程	p
+Low on free RAM, {} of {} workers	可用内存不足，暂用 {0}/{1} 个线程	p
+First-person view is unavailable this run.	本次游戏无法使用第一人称视角。
+The game controls the field of view this run.	本次运行的视野范围由游戏控制。
+The game controls crowd density this run.	本次运行的行人密度由游戏控制。
+The game controls traffic density this run.	本次运行的车流密度由游戏控制。
+Custom shaders take priority. The built-in lamp filter is off.	自定义着色器优先，已关闭内置灯光阴影滤镜。
+The smooth lamp filter was unavailable at startup. The original shader is active.	启动时平滑灯光阴影滤镜不可用，已改用原版着色器。
+MFG is missing or unverified. Check the launcher package or custom DLL and restart.	MFG 缺失或未通过验证。请检查启动器组件包或自定义 DLL，然后重启游戏。
+DLSS INT8 is missing or unverified. Check the launcher package and restart.	DLSS INT8 缺失或未通过验证。请检查启动器组件包，然后重启游戏。
+MFG could not load. Check the package and restart.	MFG 加载失败。请检查组件包，然后重启游戏。
+DLSS INT8 folder could not be resolved. Check the package and restart.	无法确定 DLSS INT8 文件夹位置。请检查组件包，然后重启游戏。
+DLSS INT8 files are missing. Check the package and restart.	DLSS INT8 文件缺失。请检查组件包，然后重启游戏。
+Cannot write DLSS INT8 settings. Check folder permissions and restart.	无法写入 DLSS INT8 设置。请检查文件夹权限，然后重启游戏。
+DLSS INT8 could not load. Check the package and restart.	DLSS INT8 加载失败。请检查组件包，然后重启游戏。
+700 ms (recommended)	700 毫秒（推荐）
+A part of them failed. Switching to the game's own filters.	部分效果出错，正在切换回游戏自带的滤镜。
+AMD Anti-Lag unavailable	AMD Anti-Lag 不可用
+Accelerate a boat.	驾驶船只时加速。
+Accelerate in a car or on a bike.	驾驶汽车或骑车时加速。
+Accepted	已接受
+Active at {}x. {}	当前为 {0} 倍。{1}	p
+Active. DLSS and Ray Reconstruction stay on while they run.	已启用。运行期间 DLSS 和光线重建保持开启。
+Active: {}% resolution, {}, {}, {}, {}% strength.	已启用。分辨率 {0}%，{1}，{2}，预设 {3}，强度 {4}%。	p
+Aim.	瞄准。
+Aircraft fire is unavailable with bumper yaw on this build. Turn bumper yaw off for the original controls.	当前版本启用肩键偏航后，飞行器将无法开火。关闭肩键偏航即可恢复原操作。
+Anti-Lag 2 needs an AMD GPU.	Anti-Lag 2 需要 AMD 显卡。
+Auto uses FSR this session. For DLSS, check the frame generation settings in the launcher and restart the game.	自动模式本次使用 FSR。要使用 DLSS，请检查启动器中的帧生成设置并重启游戏。
+Auto uses FSR this session. {}	自动模式本次使用 FSR。{0}	p
+Binding	按键绑定
+Brake a boat.	驾驶船只时减速。
+Brake in a car or on a bike.	驾驶汽车或骑车时刹车。
+Button remapping is not active on this game version. Your choices are saved.	当前游戏版本未启用按键重映射。你的设置已保存。
+Calibrating mouse	正在校准鼠标
+Cannot read settings.ini.	无法读取 settings.ini。
+Connect a DualSense Edge with native HID input enabled. Full reports unlock these choices. Saved assignments stay intact.	请连接启用原生 HID 输入的 DualSense Edge。开启完整报告后即可使用这些选项。已保存的按键分配不会改变。
+Connect a DualSense or DualShock 4 with HID enabled and full reports. Saved gestures stay intact.	请连接启用 HID 和完整报告的 DualSense 或 DualShock 4。已保存的手势不会改变。
+Controller layout changed on disk. Restart to load it.	手柄布局文件已修改。重启游戏后加载新布局。
+Could not install raw reflections. The game's own filters are intact.	无法启用原始反射。游戏自带的滤镜未受影响。
+Create / Share / Left click / View	创建 / 分享 / 左侧按压 / 视图
+Create / Share / Touchpad / View	创建 / 分享 / 触摸板 / 视图
+Create on DualSense, Share on DualShock 4 and a touchpad click all bind View.	DualSense 的创建键、DualShock 4 的分享键和触摸板按压均可绑定视图键。
+Create, Share or a left touchpad click binds View. A right touchpad click binds Menu.	创建键、分享键或按下触摸板左侧可绑定视图键，按下右侧可绑定菜单键。
+Crouch on foot.	步行时蹲下。
+D-Pad Right	方向键右
+D-Pad Up	方向键上
+DLSS disabled. Enable NVIDIA support and restart.	DLSS 已关闭。请启用 NVIDIA 支持并重启游戏。
+DLSS disabled. Enable NVIDIA support and restart. {}	DLSS 已关闭。请启用 NVIDIA 支持并重启游戏。{0}	p
+DLSS frame generation requires Reflex On.	使用 DLSS 帧生成需要开启 Reflex。
+DLSS is active.	DLSS 已启用。
+DLSS runtime missing. Prepare with NVIDIA support.	缺少 DLSS 运行库。请启用 NVIDIA 支持并安装所需运行库。
+DLSS runtime missing. Prepare with NVIDIA support. {}	缺少 DLSS 运行库。请启用 NVIDIA 支持并安装所需运行库。{0}	p
+DLSS unavailable. Check the GPU, driver and model.	DLSS 不可用。请检查显卡、驱动和模型。
+DLSS unavailable. Check the GPU, driver and model. {}	DLSS 不可用。请检查显卡、驱动和模型。{0}	p
+DLSS unavailable. Check the play log.	DLSS 不可用。请查看游戏运行日志。
+DLSS unavailable. Check the play log. {}	DLSS 不可用。请查看游戏运行日志。{0}	p
+DLSS-G max	DLSS-G 上限
+Defaults to 60 FPS. Auto stays just below the display's refresh rate. Sync uses Sync interval in Advanced.	默认为 60 FPS。自动模式将帧率保持在略低于显示器刷新率的水平。同步模式使用高级设置中的同步间隔。
+Driver max	驱动上限
+Enable DLSS, FSR or XeSS upscaling to use Neural Rendering.	请开启 DLSS、FSR 或 XeSS 超分辨率以使用神经渲染。
+Everywhere	所有场景
+Experimental. Shifts each frame to your latest aim. Needs an RTX GPU. Works with upscaling off, too. Use DLSS frame generation or turn frame generation off.	实验功能。按最新瞄准方向调整每帧画面，需要 RTX 显卡。关闭超分辨率时也能使用。请使用 DLSS 帧生成或关闭帧生成。
+FSR is active.	FSR 已启用。
+FSR max	FSR 上限
+FSR unavailable. Check the FSR runtime and play log.	FSR 不可用。请检查 FSR 运行库和游戏运行日志。
+FSR unavailable. Check the FSR runtime and play log. {}	FSR 不可用。请检查 FSR 运行库和游戏运行日志。{0}	p
+Fire from a boat.	在船上开火。
+Fire from a car or a bike.	驾驶汽车或骑车时开火。
+Fire or attack.	开火或攻击。
+Fire the aircraft's weapons.	使用飞行器武器开火。
+Fly a drone down. Drones have their own buttons.	控制无人机下降。无人机使用独立按键。
+Fly a drone up. Drones have their own buttons.	控制无人机上升。无人机使用独立按键。
+For DLSS, check the frame generation settings in the launcher and restart the game.	要使用 DLSS，请检查启动器中的帧生成设置并重启游戏。
+For PlayStation controllers.	适用于 PlayStation 手柄。
+Frame Warp capture is not sharpened.	未对帧变形捕获的画面进行锐化。
+Frame Warp capture only.	仅捕获帧变形所需的画面。
+Frame Warp uses its own render size. Your TAAU scale is saved.	帧变形使用独立的渲染尺寸。TAAU 比例已保存。
+Gas ramp	油门加速时间
+Get into a vehicle.	进入载具。
+Get out of a car or off a bike.	下车。
+Get out of the aircraft.	离开飞行器。
+Get out of the boat.	离开船只。
+Given to the driver at the title's next frame.	将在游戏的下一帧提交给驱动。
+Given to the driver at the title's next game tick.	将在游戏逻辑下次更新时提交给驱动。
+HDR10 display peak used by the game is {} nits.	游戏采用的 HDR10 显示峰值亮度为 {0} 尼特。	p
+HID input off	HID 输入已关闭
+Hold it for quick navigation. In every seat.	按住使用快速导航。适用于所有操控模式。
+Hold it for the weapon wheel while driving.	驾驶时按住打开武器轮盘。
+Hold it for the weapon wheel.	按住打开武器轮盘。
+Hold it in a car that has nitro.	在配有氮气加速的车辆中按住此键。
+How far the movement keys push the stick while holding Walk on foot.	步行时按住慢走键，移动键模拟的摇杆推幅。
+In vehicles	载具内
+Incompatible frame generation	帧生成不兼容
+Interact, and the partner menu.	互动或打开搭档菜单。
+Invalid walk speed.	步行速度无效。
+It stays as it was.	已保留原设置。
+Jump and climb on foot.	步行时跳跃和攀爬。
+Jump with a boat.	驾驶船只时跳跃。
+Kept.	已保存。
+Kept. {}	已保存。{0}	p
+LARP_XESS_FG disables XeSS frame generation. Remove it and restart.	LARP_XESS_FG 禁用了 XeSS 帧生成。请移除该变量并重启游戏。
+LARP_XESS_FG requests XeSS for this run.	环境变量 LARP_XESS_FG 指定本次运行使用 XeSS。
+LARP_XESS_FG requests XeSS {}x.	环境变量 LARP_XESS_FG 指定使用 XeSS {0} 倍帧生成。	p
+LARP_XESS_FG requests XeSS {}x. {}	环境变量 LARP_XESS_FG 指定使用 XeSS {0} 倍帧生成。{1}	p
+Last frame used {} with {}.	上一帧使用 {1} 和 {0}。	p
+Last shown	上次显示
+Last {} frame was not sharpened.	上一帧 {0} 画面未锐化。	p
+Lets the game send calculations to a separate GPU queue. Requires 5 rendering threads. The launcher's Auto setting usually selects 6 to 8.	允许游戏将计算任务交给独立的 GPU 队列。需要 5 个渲染线程。启动器的自动设置通常选择 6 至 8 个。
+Limited to {}x. {}	限制为 {0} 倍。{1}	p
+Look behind in a boat.	在船上回头看。
+Look behind on foot.	步行时回头看。
+Look behind while driving.	驾驶时回头看。
+Map gestures unavailable this launch. Swipes still work. Check NativeAim and MenuMouse or use controller-only mode.	本次启动无法使用地图手势，仍可滑动。请检查 NativeAim 和 MenuMouse，或切换到纯手柄模式。
+Missing Frame Warp library	缺少帧变形运行库
+NVIDIA Reflex 2 (calibrating mouse...)	NVIDIA Reflex 2（正在校准鼠标…）
+NVIDIA Reflex 2 ready (warps while the camera turns)	NVIDIA Reflex 2 已就绪，转动镜头时将调整画面。
+NVIDIA Reflex 2 unavailable: NGX feature 15 failed (see log)	NVIDIA Reflex 2 不可用。NGX 功能 15 出错，请查看日志。
+NVIDIA Reflex unavailable	NVIDIA Reflex 不可用
+NVIDIA feature failed	NVIDIA 功能出错
+NVIDIA support is off. Enable NVIDIA runtimes and restart.	NVIDIA 支持已关闭。请启用 NVIDIA 运行库并重启游戏。
+NVIDIA support off	NVIDIA 支持已关闭
+Neural Rendering needs NVIDIA support and a compatible model.	神经渲染需要 NVIDIA 支持和兼容的模型。
+Neural Rendering stopped. See the play log. Restart to retry.	神经渲染已停止。请查看游戏运行日志，重启后重试。
+Neural rendering unavailable	神经渲染不可用
+No Edge report	未收到 Edge 报告
+No effect while HDR10 is inactive.	未启用 HDR10 时此项无效。
+No external upscaler available.	没有可用的外部超分辨率技术。
+No external upscaler available. {}	没有可用的外部超分辨率技术。{0}	p
+No map hook	地图手势未接入
+No separate desktop layout.	未设置独立的桌面端布局。
+No touch report	未收到触摸报告
+Not active. Needs DLSS with Ray Reconstruction and a working frame reset at startup.	未启用。需要同时启用 DLSS 和光线重建，并在启动时成功重置画面。
+Not applied	未生效
+Not available: Reflex needs NVIDIA support through Streamline or NVAPI.	Reflex 不可用。需通过 Streamline 或 NVAPI 启用 NVIDIA 支持。
+Not available: {}	不可用，{0}	p
+Off (filter: {}).	已关闭（滤镜为 {0}）。	p
+Off while frame generation runs.	帧生成运行时关闭。
+Off while stretched	拉伸画面时关闭
+Off with frame generation	帧生成时关闭
+Off without UI plane	界面未分层，已关闭
+One finger moves the map. Pinch zoom unavailable this launch. Swipes work outside the map.	单指可移动地图。本次启动无法双指缩放。退出地图后仍可使用滑动手势。
+Open the map. In every seat.	打开地图。适用于所有操控模式。
+Open the pause menu. In every seat.	打开暂停菜单。适用于所有操控模式。
+Open the phone. Up in menus. In every seat.	打开手机，在菜单中向上移动。适用于所有操控模式。
+Options / Right click / Menu	选项 / 右侧按压 / 菜单
+Paused for GPU memory. Waiting for {} stable frames.	因显存不足已暂停，正在等待画面连续稳定 {0} 帧。	p
+Paused while XeSS owns presentation.	由 XeSS 输出画面时暂停。
+Paused: DLSS-G refused the distortion field (until resize)	已暂停。DLSS-G 拒绝了变形数据，调整画面尺寸后重试。
+Paused: frame generation is on and LARP_FRAME_WARP_WITH_FG=0	已暂停。帧生成已开启，且 LARP_FRAME_WARP_WITH_FG=0。
+Paused: frame generation needs DLSS-G and a separate scene	已暂停。帧生成需要 DLSS-G 和独立的场景画面。
+Paused: no separate UI plane (HUD is part of the scene)	已暂停。界面未分层，HUD 已合入场景。
+Paused: picture stretched to the window	已暂停。画面正被拉伸以适应窗口。
+Press Enter or {}, or click this row, to switch to {}.	按回车键或 {0}，或单击此行，切换至{1}。	p
+Press a controller button within 5 seconds. Esc cancels.	请在 5 秒内按下手柄按键。按 Esc 取消。
+Puts every action back on its own button, on foot and in every vehicle.	将步行和各种载具中的操作恢复到默认按键。
+RCAS, CAS and NIS work with DLSS, FSR and XeSS. Set Sharpness to Off to disable the filter.	RCAS、CAS 和 NIS 均可与 DLSS、FSR、XeSS 配合使用。将锐度设为关闭即可停用滤镜。
+RR preset {} requested. Last frame used DLSS Super Resolution.	已请求光线重建预设 {0}。上一帧使用的是 DLSS 超分辨率。	p
+RR preset {} used on the last DLSS frame.	上一帧 DLSS 画面使用了光线重建预设 {0}。	p
+Raise and lower the landing gear.	收放起落架。
+Raw passes unavailable	原始反射通道不可用
+Raw reflections failed and could not be switched off. Restart the game to change this.	原始反射出错且无法关闭。请重启游戏后再修改。
+Raw reflections keep Reflections at Ultra for this run. Your choice is saved.	本次运行已开启原始反射，反射质量保持为极致。你的选择已保存。
+Raw reflections keep full detail until the next start.	原始反射会保留全部细节，直至下次启动。
+Ray Reconstruction needs DLSS.	光线重建需要 DLSS。
+Ray Reconstruction needs DLSS. Current selection is {}.	光线重建需要 DLSS。当前选择为 {0}。	p
+Ray Reconstruction off.	光线重建已关闭。
+Ray Reconstruction unavailable	光线重建不可用
+Ray Reconstruction unavailable. Check the driver and nvngx_dlssd.dll.	光线重建不可用。请检查驱动和 nvngx_dlssd.dll。
+Rebind cancelled.	已取消重新绑定。
+Refreshes per frame. Set Frame rate limit to Sync in Display to use this setting. V-Sync is separate.	每帧占用的刷新次数。将显示设置中的帧率上限设为同步后生效。垂直同步需单独设置。
+Reload, cancel and melee.	换弹、取消或近战攻击。
+Remove LARP_RR_RAW and restart to change this.	移除 LARP_RR_RAW 并重启游戏后再修改。
+Remove LARP_RR_RAW, turn off Raw reflections and restart to change this.	移除 LARP_RR_RAW，关闭原始反射并重启游戏后再修改。
+Remove it and restart to use saved settings.	移除该变量并重启游戏，即可使用已保存的设置。
+Reset controller buttons	重置手柄按键
+Resize the settings menu and its text. The menu stays centered.	调整设置菜单和文字大小。菜单始终居中。
+Restore action buttons in every seat. Keep separate Edge choices.	恢复所有操控模式的动作按键，保留 Edge 的独立设置。
+Select DLSS upscaling for DLSS frame generation.	请先选择 DLSS 超分辨率，再启用 DLSS 帧生成。
+Series S native mode unavailable. Using Quality.	Series S 不支持原生分辨率模式，已切换至质量模式。
+Series S uses 2/3 for full-resolution TAAU. Your choice is saved.	Series S 在全分辨率 TAAU 下使用 2/3 渲染比例。你的选择已保存。
+Settings unavailable.	设置不可用。
+Sharper, fuller reflections, especially on water. Costs some FPS. If they fail, most of that stays until a restart. Needs DLSS with Ray Reconstruction, and both stay on while raw reflections run.	让反射更清晰、完整，水面效果尤其明显。会降低帧率，即使功能失效，大部分性能开销仍会持续到重启。需要 DLSS 和光线重建，原始反射运行时两者均保持开启。
+Show a compact frame rate display or detailed performance statistics.	显示简洁的帧率面板或详细的性能统计。
+Smooths jagged edges. 0 turns TAA off. By default, DLSS, FSR and XeSS temporarily keep TAA on for jitter without changing your saved 0.	平滑锯齿边缘。设为 0 可关闭 TAA。默认情况下，DLSS、FSR 和 XeSS 会临时开启 TAA 以使用采样抖动，保存的值仍为 0。
+Sprint on foot, swim faster and confirm.	步行时冲刺、游泳时加速，或确认操作。
+Starts each frame's game logic as late as possible to reduce input latency. AMD cards. Off while frame generation runs.	尽量推迟每帧游戏逻辑的开始时间，减少输入延迟。适用于 AMD 显卡。帧生成运行时自动关闭。
+Stays on until you restart the game. Raw reflections are off from the next start.	重启前此项保持开启。下次启动时原始反射将关闭。
+Stays on while Raw reflections run. Turn off Raw reflections and restart to change this.	使用原始反射时此项保持开启。关闭原始反射并重启游戏后再修改。
+Stopped for this run. The game's own filters are back.	本次运行已停用。已恢复游戏自带的滤镜。
+Swim faster. The same button as Sprint / Confirm on foot.	加速游泳。与步行时的冲刺 / 确认共用按键。
+TAAU is not sharpened.	未对 TAAU 画面进行锐化。
+Take cover.	进入掩体。
+Taken at the next start.	下次启动时生效。
+The boat's horn.	按响船笛。
+The default is 60 FPS. A steady lower limit can feel smoother than a higher frame rate that jumps around.	默认为 60 FPS。较低但稳定的帧率可能比波动较大的高帧率更流畅。
+The driver refused the mode.	驱动拒绝了该模式。
+The game's own filters did not come back. Restart the game.	游戏自带的滤镜未能恢复，请重启游戏。
+The game's reflection settings differ. The game keeps filtering reflections.	游戏的反射设置不匹配，将继续使用自带的反射滤镜。
+The handbrake.	拉手刹。
+The headlights.	控制前灯。
+The horn.	按喇叭。
+The left contextual action on foot.	步行时执行方向键左对应的情境操作。
+The menu and overlay need different keys.	菜单和悬浮面板需要使用不同的快捷键。
+The radio.	控制电台。
+The raw reflection passes are unavailable. The game keeps filtering reflections.	原始反射通道不可用。游戏将继续过滤反射。
+This frame generation mode conflicts with Neural Rendering.	当前帧生成模式与神经渲染冲突。
+Throttle in a plane, a helicopter or a blimp.	控制飞机、直升机或飞艇的油门。
+Turn the nose left.	机头向左偏转。
+Turn the nose right.	机头向右偏转。
+Unavailable in Native	原生模式不可用
+Unbound	未绑定
+Unknown control {}	未知控制项 {0}	p
+Updating: {}% resolution, {}, {}, {}, {}% strength.	更新中。分辨率 {0}%，{1}，{2}，预设 {3}，强度 {4}%。	p
+Use desktop	沿用桌面设置
+Use desktop action buttons in every seat. Keep separate Edge choices.	所有操控模式均使用桌面端的动作按键，保留 Edge 的独立设置。
+Use desktop buttons	沿用桌面按键
+Using TAAU.	正在使用 TAAU。
+Using the NVIDIA driver directly (NVAPI).	正在通过 NVAPI 直接使用 NVIDIA 驱动。
+Varies by seat	随操控模式变化
+Waiting for depth and camera data. Check the upscaler if this persists.	正在等待深度和镜头数据。若长时间没有响应，请检查超分辨率设置。
+Waiting for depth and motion vectors from DLSS, FSR or XeSS.	正在等待 DLSS、FSR 或 XeSS 提供深度数据和运动矢量。
+Waiting for scene data	等待场景数据
+Waiting for the driver to turn Anti-Lag 2 off.	正在等待驱动关闭 Anti-Lag 2。
+Waiting for the first {} frame.	正在等待首帧 {0} 画面。	p
+Waiting for the next TAAU picture reset.	正在等待下次重置 TAAU 画面。
+Waiting for upscaler preparation.	正在等待超分辨率组件就绪。
+Waits for the title's frame reset.	等待游戏重置画面。
+Walk	慢走
+Warp rejected	帧变形请求被拒绝
+Windows could not select the startup bitmap	Windows 无法选用启动位图
+Windows has no room for a panel of {}x{}	Windows 无法为 {0}×{1} 的面板分配空间	p
+Without override	取消覆盖后
+XeSS is active.	XeSS 已启用。
+XeSS max	XeSS 上限
+XeSS unavailable. Check the XeSS runtime and play log.	XeSS 不可用。请检查 XeSS 运行库和游戏运行日志。
+XeSS unavailable. Check the XeSS runtime and play log. {}	XeSS 不可用。请检查 XeSS 运行库和游戏运行日志。{0}	p
+amdxc64.dll not loaded	未加载 amdxc64.dll
+auto	自动
+cinematic	电影
+default	默认
+default ({})	默认（{0}）	p
+driver does not export AmdExtD3DCreateInterface	驱动未提供 AmdExtD3DCreateInterface 接口
+driver refused Anti-Lag 2 initialization ({})	驱动拒绝初始化 Anti-Lag 2（{0}）	p
+driver returned no IAmdExtAntiLagApi ({})	驱动未返回 IAmdExtAntiLagApi（{0}）	p
+match trigger strength	与扳机强度一致
+natural	自然
+none	无
+nvngx_latewarp.dll missing (Launcher -> Get Runtimes or copy to dlss/)	缺少 nvngx_latewarp.dll。请在启动器中安装运行库，或将该文件复制到 dlss/ 目录。
+standard	标准
+the selected upscaler	所选超分辨率技术
+{} (custom)	{0}（自定义）	p
+{} Auto uses FSR this session. {}	{0}自动模式本次使用 FSR。{1}	p
+{} GB free	可用 {0} GB	p
+{} generated FPS	生成帧率 {0} FPS	p
+{} in the environment says it; it is not changed here.	此项由环境变量 {0} 指定，无法在此修改。	p
+{} is bound in Keys and mouse. Change that binding first.	{0} 已在键鼠设置中绑定，请先更改其绑定。	p
+{}x ({}x set)	{0} 倍（已设为 {1} 倍）	p
+Compiling missing shaders	正在编译缺失的着色器
+Compiling shaders	正在编译着色器
+Ray tracing shaders are missing	缺少光线追踪着色器
+Ray tracing is turned off	光线追踪已关闭
+Ray tracing has not started	光线追踪尚未启动
+Raise the frame rate limit in Settings	请在设置中调高帧率上限
+Settings has no higher frame rate limit	帧率上限已调至最高
+Rooms may look blue or white. You can keep playing.	室内画面可能发蓝或发白，可以继续游玩。
+Controller buttons reset.	手柄按键已重置。
+Could not save the performance overlay mode	无法保存性能浮窗模式
+That key is used by a shortcut.	此键已被快捷键占用。
+Press a button	请按下按键
+Path tracing	路径追踪
+Light	轻量
+Normal	标准
+Picture	画面
+Running now	运行状态
+VODKA settings it takes over	路径追踪接管的 VODKA 设置
+Half size, most FPS	50% 分辨率，帧率最高
+58 % size, more FPS	58% 分辨率，帧率较高
+67 % size, recommended	67% 分辨率，推荐
+Full size, for 12 GB cards	原始分辨率，适合 12 GB 显卡
+Half size, for 12 GB cards	50% 分辨率，适合 12 GB 显卡
+58 % size, for 12 GB cards	58% 分辨率，适合 12 GB 显卡
+67 % size, for 12 GB cards	67% 分辨率，适合 12 GB 显卡
+This menu	此菜单
+Side by side	左右对比
+Path tracing on or off	开关路径追踪
+On-foot controls	步行操作
+Lock or free the cursor	锁定或释放鼠标
+First person view	第一人称视角
+Camera behind vehicles	载具后方视角
+Performance panel	性能面板
+Forced on	强制开启
+Ray Reconstruction. Upscaling must be DLSS	光线重建。超分辨率必须选择 DLSS
+Switched off	已关闭
+The game's global illumination and reflections, and Neural Rendering	游戏自带的全局光照、反射和神经渲染
+Replaced	已替换
+Sun shadows, local light shadows, water lighting near you	日光阴影、局部光源阴影和近处水面光照
+Keep off	保持关闭
+Frame generation, Raw reflections. Soft shadows: Low	帧生成、原始反射。柔和阴影设为低
+Neural Rendering is off while path tracing runs. Press F3 to turn path tracing off.	路径追踪运行时会关闭神经渲染。按 F3 关闭路径追踪。
+DLAA goes up to 2560 x 1440 (3440 x 1440 on wide screens).	DLAA 最高支持 2560 × 1440，宽屏为 3440 × 1440。
+Rendered at	渲染分辨率
+Shown at	显示分辨率
+Denoiser	降噪器
+{}, up to {} bounces	{0} 条，最多反弹 {1} 次	p
+Paths a pixel	每像素路径数
+{} % busy	占用 {0}%	p
+VIPT {} by noasden, in Vodka Continued {}	VIPT {0} · 作者 noasden · Vodka Continued {1}	p
+DLSS Performance	DLSS 性能
+DLSS Balanced	DLSS 平衡
+DLSS Quality	DLSS 质量
+Picture after a restart	重启后的画面
+Upscaled with	超分方式
+Profile	预设
+Paused	已暂停
+Not known yet	暂时未知
+{}×{} to {}×{}	{0}×{1} → {2}×{3}	p
+Change it under Upscaling mode in the Graphics tab. Quality is recommended.	在“图形”页的“超分模式”中更改，推荐选择“质量”。
+Your setting	你的设置
+With path tracing off	关闭路径追踪时
+Yours counts	以你的设置为准
+As you set it	沿用你的设置
+Paused: {}	已暂停，{0}	p
+Starting	正在启动
+Sun, sky, lamps, bounces and mirrors are traced	追踪日光、天光、灯光、间接光和镜面反射
+Waiting for the world to load	正在等待游戏世界加载
+The game's own light and mirrors	使用游戏自带的光照和镜面反射
+left: without	左侧关闭
+{} ms a frame	每帧 {0} 毫秒	p
+Video memory	显存
+changes at once, no restart	立即生效，无需重启
+the game has to start again	需要重启游戏
+now	当前
+To change it, use Upscaling mode in F10. Quality is recommended.	按 F10 更改“超分模式”，推荐选择“质量”。
+each one, with its reason: F10, Path tracing	按 F10 在“路径追踪”页查看各项原因
+none while it is off: yours count	关闭时沿用你的设置
+Settings it takes over	接管的设置
+Arrows or mouse to move, Enter to choose, Esc to close	方向键或鼠标移动，Enter 确认，Esc 关闭
+Fastest, a little more noise	最快，噪点稍多
+Two paths a pixel, more reach	每像素 2 条路径，追踪更远
+Four paths, eight bounces	4 条路径，8 次反弹
+Must be DLSS	须用 DLSS
+Keep on Low	保持低档
+Replaced nearby	近处已替换
+Needs DLSS: set Upscaler to DLSS in F10	需要 DLSS。按 F10 将超分辨率设为 DLSS
+Picture too large: lower Upscaling mode or the resolution	画面过大。请调低超分模式或分辨率
+The graphics card refused a step: update its driver	显卡执行失败。请更新显卡驱动
+Getting its shaders ready: longer the first time	正在准备着色器，首次准备耗时较长
+Ray Reconstruction is not running	光线重建未运行
+Sprint on foot, swim faster and confirm. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	步行时冲刺、加速游泳或确认。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Jump and climb on foot. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	步行时跳跃或攀爬。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Crouch on foot. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	步行时蹲下。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Look behind on foot. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	步行时向后看。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Get into a vehicle. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	进入载具。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Interact, and the partner menu. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	互动或打开搭档菜单。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+The left contextual action on foot. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	步行时执行方向键左对应的情境操作。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Fire or attack. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	开火或攻击。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Aim. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	瞄准。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Reload, cancel and melee. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	装弹、取消或近战攻击。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Hold it for the weapon wheel. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	按住打开武器轮盘。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Take cover. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	进入掩体。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Accelerate in a car or on a bike. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	驾车或骑车时加速。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Brake in a car or on a bike. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	驾车或骑车时刹车。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+The handbrake. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	拉手刹。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+The horn. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	鸣笛。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Fire from a car or a bike. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	驾车或骑车时开火。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Hold it for the weapon wheel while driving. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	驾驶时按住打开武器轮盘。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Look behind while driving. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	驾驶时向后看。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+The radio. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	使用电台。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+The headlights. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	开关车灯。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Get out of a car or off a bike. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	下车。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Throttle in a plane, a helicopter or a blimp. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	控制飞机、直升机或飞艇的油门。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Turn the nose left. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	机头向左转。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Turn the nose right. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	机头向右转。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Fire the aircraft's weapons. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	使用机载武器。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Raise and lower the landing gear. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	收放起落架。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Get out of the aircraft. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	离开飞行器。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Fly a drone up. Drones have their own buttons. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	无人机上升。无人机使用独立按键。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Fly a drone down. Drones have their own buttons. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	无人机下降。无人机使用独立按键。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Accelerate a boat. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	驾驶船只加速。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Brake a boat. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	驾驶船只减速。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Jump with a boat. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	驾驶船只跳跃。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+The boat's horn. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	船只鸣笛。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Fire from a boat. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	在船上开火。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Look behind in a boat. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	在船上向后看。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Get out of the boat. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	离开船只。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Swim faster. The same button as Sprint / Confirm on foot. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	加速游泳。与步行时的“冲刺/确认”共用按键。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Open the phone. Up in menus. In every seat. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	打开手机或在菜单中向上移动。所有座位通用。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Hold it for quick navigation. In every seat. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	按住快速导航。所有座位通用。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Open the map. In every seat. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	打开地图。所有座位通用。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Open the pause menu. In every seat. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.	打开暂停菜单。所有座位通用。按 × 键或 Enter，再按新键与原键交换功能。按 Esc 或等待 5 秒取消。仅在游戏中生效。
+Sun, sky, lamps, bounces and mirrors are traced. Off is the game's own light. F3 does the same, and F1 opens a menu of its own.	追踪日光、天光、灯光、间接光和镜面反射。关闭后使用游戏自带的光照。按 F3 切换，按 F1 打开专用菜单。
+The left half of the picture without path tracing, the right half with it. Both are worked out then, so do not judge FPS by it. F2 does the same.	左半屏关闭路径追踪，右半屏开启。此时两种画面都会渲染，帧率不具有参考价值。按 F2 切换。
+How large the game is rendered before it is upscaled. It counts most for FPS. Choose, save your game, then restart it below.	选择超分前的渲染分辨率。它对帧率影响最大。选好后请先保存游戏，再重启。
+The size of the picture that is traced, and the size it is shown at.	路径追踪的渲染分辨率和最终显示分辨率。
+What makes the traced picture as large as the screen.	将追踪画面放大到屏幕分辨率所用的技术。
+What cleans the grain of the rays. Path tracing needs Ray Reconstruction.	消除光线追踪产生的噪点。路径追踪需要光线重建。
+How many paths of light start at each pixel, and how often each may bounce.	每个像素发出的光线路径数，以及每条路径允许的反弹次数。
+How busy the card is. Below 90 %, something else holds the game back.	显卡占用率。低于 90% 时，游戏性能可能受到其他因素限制。
+Always on with path tracing, whatever you chose: nothing else cleans the grain of the rays.	路径追踪需要光线重建消除噪点，无论你如何设置，都会保持开启。
+With any other upscaler path tracing pauses, as Ray Reconstruction is a part of DLSS.	光线重建属于 DLSS，使用其他超分技术时会暂停路径追踪。
+The game's own bounce light is not traced: ours lights the scene. A few of its steps still run. Medium is the tested value.	场景由路径追踪照明，游戏原有的间接光仅保留部分处理步骤。已测试的设置为中。
+The game's own reflections are not traced: ours are shown, at their full size whatever this says. Low saves memory.	使用全分辨率的路径追踪反射，取代游戏原有的反射。此项设为低可节省显存。
+Sun shadows on surfaces are traced. The game still draws its own for people, far trees and haze: Low is enough.	表面的日光阴影由路径追踪生成。人物、远处树木和雾气仍使用游戏原有的阴影，设为低即可。
+The rays make the shade of trees. Higher values blur the game's own so much that it hides sunlight from them.	树荫由路径追踪生成。较高档位会使游戏原有的阴影过于模糊，遮挡树木上的阳光。
+The rays already make the fine sun shadows this adds. Leave it on its default.	路径追踪已生成细致的日光阴影，保留默认值即可。
+Lamp shadows on surfaces are traced. Headlights, haze and hair still use the game's: Low is enough.	表面灯光阴影由路径追踪生成。车灯、雾气和头发仍使用游戏原有的阴影，设为低即可。
+Our rays stand in for these. Leave it on its default, or they are paid for twice.	路径追踪已替代此功能。请保留默认值，避免重复计算。
+Sea, rivers and pools near you are lit by our rays. It still counts in the distance.	附近海面、河流和泳池的光照由路径追踪生成。远处仍受此设置影响。
+Never tested with path tracing. The launcher turns it off at each start.	尚未测试与路径追踪同时使用的效果，启动器每次启动都会关闭此项。
+It changes the very steps path tracing uses. Never tested together.	此项会改变路径追踪所需的处理步骤，尚未测试两者同时开启的效果。
+Paused while path tracing runs. Your setting applies again when path tracing stops or pauses.	路径追踪运行时暂停此项。路径追踪停止或暂停后，将恢复你的设置。
+Light: Fastest, a little more noise. Normal: Recommended. High: Two paths a pixel, more reach. Max: Four paths, eight bounces.	轻量，最快，噪点稍多。标准，建议调整。高，每像素 2 条路径，追踪更远。最大，4 条路径，8 次反弹。
+Profile: Light	预设已切换为轻量
+Profile: Light.	预设已切换为轻量。
+Profile: Normal	预设已切换为标准
+Profile: Normal.	预设已切换为标准。
+Profile: High	预设已切换为高
+Profile: High.	预设已切换为高。
+Profile: Max	预设已切换为最大
+Profile: Max.	预设已切换为最大。
+Path tracing on	路径追踪已开启
+Path tracing on.	路径追踪已开启。
+Side by side on.	左右对比已开启。
+Path tracing off	路径追踪已关闭
+Path tracing off.	路径追踪已关闭。
+Side by side off.	左右对比已关闭。
+Limited to 2x. FSR supports up to 2x. Auto uses FSR this session. For DLSS, check the frame generation settings in the launcher and restart the game.	限为 2 倍帧生成。FSR 最高支持 2 倍。本次自动使用 FSR。若要使用 DLSS，请检查启动器中的帧生成设置并重启游戏。
+Active at 2x. FSR supports up to 2x. Auto uses FSR this session. For DLSS, check the frame generation settings in the launcher and restart the game.	已启用 2 倍帧生成。FSR 最高支持 2 倍。本次自动使用 FSR。若要使用 DLSS，请检查启动器中的帧生成设置并重启游戏。
+Limited to 2x. FSR supports up to 2x. Auto uses FSR this session. DLSS frame generation is not installed. Install it under System in the launcher, then restart the game.	限为 2 倍帧生成。FSR 最高支持 2 倍。本次自动使用 FSR。未安装 DLSS 帧生成。请在启动器的“系统”页安装，然后重启游戏。
+Active at 2x. FSR supports up to 2x. Auto uses FSR this session. DLSS frame generation is not installed. Install it under System in the launcher, then restart the game.	已启用 2 倍帧生成。FSR 最高支持 2 倍。本次自动使用 FSR。未安装 DLSS 帧生成。请在启动器的“系统”页安装，然后重启游戏。
+Auto uses FSR this session. DLSS frame generation is not installed. Install it under System in the launcher, then restart the game.	本次自动使用 FSR。未安装 DLSS 帧生成。请在启动器的“系统”页安装，然后重启游戏。

@@ -28,6 +28,7 @@ if ($Tag -cnotmatch '\Avodka-continued-(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:
 $version = $Tag.Substring('vodka-continued-'.Length)
 $toolchain = '1.99.1-x86_64-pc-windows-msvc'
 $patch = Join-Path $PSScriptRoot 'vodka-continued-zh-1.0.2.patch'
+$promptPatch = Join-Path $PSScriptRoot 'continued-prompts.patch'
 $dictionary = Join-Path $PSScriptRoot 'zh-CN.tsv'
 
 function Get-OverlaySha256([string]$Path) {
@@ -143,8 +144,31 @@ fn launcher_dictionary_keeps_known_strings_and_passes_unknowns_through() {
     }
     assert_eq!(localized("Performance overlay key").as_ref(), "性能面板快捷键");
     assert_eq!(localized("Smooth frame pacing").as_ref(), "平滑帧间隔");
+    // The first-run dialog and countdown used to match only partial templates.
+    assert_eq!(localized("Before you play for the first time"), "首次启动游戏");
+    assert_eq!(localized("Open the game"), "启动游戏");
+    assert_eq!(localized("DLSS Quality + FSR FG 2×"), "DLSS 质量模式 + FSR 2× 帧生成");
+    assert_eq!(
+        localized("The game cannot start: the native pack contains no usable programs."),
+        "游戏无法启动。原生渲染包中没有可用的程序。"
+    );
+    assert_eq!(localized("about 1 minute left"), "预计还需 1 分钟");
+    assert_eq!(localized("about 6 minutes left"), "预计还需 6 分钟");
+    assert_eq!(localized("1:07, this can take over a minute"), "已用时 1:07，检查可能需要一分钟以上");
+    assert_eq!(localized("The game is starting…"), "正在启动游戏…");
     let new_label = "An unknown setting from the next upstream release";
     assert_eq!(localized(new_label).as_ref(), new_label);
+    // A translation that fits must not suppress the following figure or tip.
+    let width = |figure: Option<&str>, tip: Option<&str>| {
+        larp_overlay::Notice::Limiter(larp_overlay::Limiter {
+            headline: "GPU is the limit".into(), figure: figure.map(str::to_owned),
+            tip: tip.map(str::to_owned), urgent: false,
+        }).size(1280.0).width
+    };
+    let figure = Some("97% busy");
+    let tip = Some("Turn on frame generation or lower the upscaling mode");
+    assert!(width(figure, None) > width(None, None));
+    assert!(width(figure, tip) > width(figure, None));
 }
 '@
     Set-Content -LiteralPath (Join-Path $tests 'launcher_dictionary.rs') -Value $test -Encoding utf8NoBOM
@@ -186,7 +210,7 @@ function New-OverlaySourceArchive([string]$Source, [string]$Path, [string]$Instr
     git -C $Source archive --format=zip --prefix=source/ "--output=$Path" $tree
     $zip = [IO.Compression.ZipFile]::Open($Path, [IO.Compression.ZipArchiveMode]::Update)
     try {
-        $scripts = @($patch, $dictionary, $PSCommandPath)
+        $scripts = @($patch, $promptPatch, $dictionary, $PSCommandPath)
         if ($Native) { $scripts += Join-Path $PSScriptRoot 'native-overlay.ps1' }
         foreach ($file in $scripts) {
             $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file, 'overlay/' + [IO.Path]::GetFileName($file))
@@ -218,6 +242,11 @@ Write-Host "$Tag $($official.Commit) official $($official.BuildId) localized $bu
 
 git -C $source apply --index --check $patch
 git -C $source apply --index $patch
+# Legacy and Native both draw the limiter. The optional Windows dialog is Native-only.
+$parts = @('--include=crates/larp-overlay/src/notice.rs', '--include=crates/larp-overlay/src/settings/draw.rs')
+if ($Native) { $parts += '--include=native/crates/hustler-pc/src/start.rs' }
+git -C $source apply --index --check @parts $promptPatch
+git -C $source apply --index @parts $promptPatch
 Add-OverlayTests $source $dictionary
 if ($Native) {
     . (Join-Path $PSScriptRoot 'native-overlay.ps1')

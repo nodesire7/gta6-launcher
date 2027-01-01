@@ -52,7 +52,7 @@ const OFFICIAL: &[(&str, &str)] = &[
 const CORE_114: &str = "59fa0bfb3f60358a9092093cff8f998de7a8219fa8295036833a3883dd54cbbd";
 const CORE_115: &str = "70414a14a0ca3fe88d0a6420f4a66acbef43332f0f5714fa4583eb1ff790c9ed";
 const BUNDLED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/native-zh-115.bin"));
-const BUNDLED_SHA: &str = "f6b1e38c608b3b3c845432a060ba0a287d20f3cdeb1c201eb0948efc619c6727";
+const BUNDLED_SHA: &str = "9f7a278feed741bf8c2f948c8d0ed627bc0db8ea7aca6c8afec5bdbbda37f057";
 const MAX_ZIP: u64 = 32 << 20;
 const MAX_FILE: u64 = 64 << 20;
 use anyhow::{Context, Result, ensure};
@@ -237,11 +237,19 @@ fn cache_dir() -> Result<PathBuf> {
     )
 }
 
+fn receipt_name(core: &str) -> String {
+    if core == CORE_115 {
+        format!("{core}.r2.verified")
+    } else {
+        format!("{core}.verified")
+    }
+}
+
 // A receipt comes from the launcher profile, never the upstream installation.
 // Its key is the measured core digest, so a rollback cannot select a newer DLL.
 fn cached(dir: &Path, core: &str) -> Result<(Manifest, Vec<u8>)> {
     let mut receipt = String::new();
-    plain_file(&dir.join(format!("{core}.verified")), 128)?
+    plain_file(&dir.join(receipt_name(core)), 128)?
         .take(129)
         .read_to_string(&mut receipt)?;
     let (version, hash) = receipt
@@ -267,7 +275,7 @@ fn store(dir: &Path, core: &str, version: &str, bytes: &[u8]) -> Result<()> {
     for (name, data) in [
         (format!("{hash}.zip"), bytes),
         (
-            format!("{core}.verified"),
+            receipt_name(core),
             format!("{version} {hash}").as_bytes(),
         ),
     ] {
@@ -396,6 +404,11 @@ mod tests {
         assert_ne!(helper_path, root.join("native/vodka-native.exe"));
         let dir = root.join("profile");
         store(&dir, CORE_115, "1.1.5", BUNDLED).unwrap();
+        let revised = dir.join(receipt_name(CORE_115));
+        let original = dir.join(format!("{CORE_115}.verified"));
+        fs::rename(&revised, &original).unwrap();
+        assert!(cached(&dir, CORE_115).is_err());
+        fs::rename(original, revised).unwrap();
         let (manifest, _) = cached(&dir, CORE_115).unwrap();
         assert!(manifest.valid(&root.join("native"), false));
         assert!(manifest.valid(helper_path.parent().unwrap(), true));
@@ -415,6 +428,7 @@ mod tests {
     #[ignore = "fetches a published GitHub Native companion"]
     fn official_native_download_matches_manifest() {
         let data = download::fetch("1.1.5", CORE_115).unwrap();
+        assert_eq!(sha(&data), BUNDLED_SHA);
         let (m, _) = Manifest::unpack(&data, "1.1.5", CORE_115).unwrap();
         assert_eq!(
             m.files[DLL],

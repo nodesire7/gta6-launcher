@@ -1,0 +1,37 @@
+diff --git a/crates/larp-overlay/src/notice.rs b/crates/larp-overlay/src/notice.rs
+--- a/crates/larp-overlay/src/notice.rs
++++ b/crates/larp-overlay/src/notice.rs
+@@ -162,5 +162,5 @@
+         }
+         let fitted = text::fit(part, style, (most - 16.0 - x).max(0.0));
+-        let cut = fitted != part;
++        let cut = fitted != crate::zh_overlay::localized(part).as_ref();
+         let width = text::measure(&fitted, style);
+         layout.line(x, 19.0, fitted, style, tone);
+diff --git a/native/crates/hustler-pc/src/start.rs b/native/crates/hustler-pc/src/start.rs
+--- a/native/crates/hustler-pc/src/start.rs
++++ b/native/crates/hustler-pc/src/start.rs
+@@ -63,5 +63,6 @@
+     unsafe {
+         if GetStdHandle(STD_ERROR_HANDLE).is_null() {
+-            let (text, name) = (wide(&format!("The game cannot start: {why}.")), wide("Grand Theft Auto VI"));
++            let failure = format!("The game cannot start: {why}.");
++            let (text, name) = (wide(&larp_overlay::zh_overlay::localized(&failure)), wide("Grand Theft Auto VI"));
+             MessageBoxW(std::ptr::null_mut(), text.as_ptr(), name.as_ptr(), MB_OK | MB_ICONERROR);
+         }
+diff --git a/crates/larp-overlay/src/settings/draw.rs b/crates/larp-overlay/src/settings/draw.rs
+--- a/crates/larp-overlay/src/settings/draw.rs
++++ b/crates/larp-overlay/src/settings/draw.rs
+@@ -83,7 +83,9 @@
+                 detail.push(' ');
+             }
+-            detail.push_str(s);
+-            if !s.ends_with(['.', '!', '?']) {
+-                detail.push('.');
++            // Match each value before combining it with the rest of the panel.
++            let part = crate::zh_overlay::localized(s);
++            detail.push_str(&part);
++            if !part.ends_with(['.', '!', '?', '。', '！', '？', '…']) {
++                detail.push(if part.chars().any(|c| ('一'..='鿿').contains(&c)) { '。' } else { '.' });
+             }
+         }

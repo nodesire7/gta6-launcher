@@ -20,7 +20,8 @@ namespace LarpZhLauncher
         {
             public string Version, OfficialSha, RuntimeSha, Resource, DownloadUrl, Commit;
             public long OfficialSize, RuntimeSize;
-            public string RuntimeName { get { return "vodka-continued-zh-" + Version + ".exe"; } }
+            public string Revision { get { return Version == "1.1.5" ? "-r2" : ""; } }
+            public string RuntimeName { get { return "vodka-continued-zh-" + Version + Revision + ".exe"; } }
         }
 
         // Keep both sides of each pairing pinned. A downgrade must never
@@ -30,8 +31,8 @@ namespace LarpZhLauncher
                 Version = "1.1.5",
                 OfficialSha = "70414a14a0ca3fe88d0a6420f4a66acbef43332f0f5714fa4583eb1ff790c9ed",
                 OfficialSize = 45882880,
-                RuntimeSha = "fb1c2f592a8cea73c58686d72de8d90f4cb01c34bab8119b7db627befd23605b",
-                RuntimeSize = 44429824,
+                RuntimeSha = "a406c411e27b51c8d0ff69e32ec9eff9c1c189996e87e86e83fb31c725736b9f",
+                RuntimeSize = 44430848,
                 Resource = "VodkaContinuedZhRuntime115",
                 Commit = "c978c8851fe6"
             },
@@ -107,6 +108,12 @@ namespace LarpZhLauncher
         const string Repo = "nodesire7/gta6-launcher";
         const string Pending = "[VODKA_CONTINUED_ZH_PENDING] ";
 
+        // Same upstream binary, revised overlay. Keep caches separate from the original publication.
+        static string ReleaseTag(Pack pack)
+        {
+            return "vodka-continued-zh-" + pack.Version + pack.Revision;
+        }
+
         static string AssetName(Pack pack)
         {
             return "vodka-continued-zh-" + pack.Version + "-" + pack.OfficialSha + ".exe";
@@ -114,7 +121,7 @@ namespace LarpZhLauncher
 
         static string Receipt(Pack pack)
         {
-            return Path.Combine(CacheDir(pack), AssetName(pack) + ".verified");
+            return Path.Combine(CacheDir(pack), AssetName(pack) + pack.Revision + ".verified");
         }
 
         static string CacheFile(Pack pack)
@@ -123,14 +130,14 @@ namespace LarpZhLauncher
             // different official SHA must not replace a previous build's cache.
             string legacy = Path.Combine(CacheDir(pack), pack.RuntimeName);
             if (pack.OfficialSize > 0 || Matches(legacy, pack.RuntimeSize, pack.RuntimeSha)) return legacy;
-            return Path.Combine(CacheDir(pack), AssetName(pack));
+            return Path.Combine(CacheDir(pack), Path.GetFileNameWithoutExtension(AssetName(pack)) + pack.Revision + ".exe");
         }
 
         // The upstream ZIP cannot point us to an executable. Only a release published
         // by this launcher repository can supply a matching runtime and its digest.
         static void ReadRelease(Pack pack, string json)
         {
-            string tag = "vodka-continued-zh-" + pack.Version;
+            string tag = ReleaseTag(pack);
             string assetName = AssetName(pack);
             var release = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
             if (!object.Equals(release["draft"], false) || !object.Equals(release["tag_name"], tag))
@@ -152,7 +159,7 @@ namespace LarpZhLauncher
         // Use only the exact asset row on our own public release page.
         static void ReadAssetPage(Pack pack, string html)
         {
-            string path = "/" + Repo + "/releases/download/vodka-continued-zh-" + pack.Version + "/" + AssetName(pack);
+            string path = "/" + Repo + "/releases/download/" + ReleaseTag(pack) + "/" + AssetName(pack);
             string href = "href=\"" + path + "\"";
             var row = Regex.Matches(html, @"<li\b[^>]*>.*?</li>", RegexOptions.Singleline).Cast<Match>()
                 .Single(m => m.Value.Contains(href)).Value;
@@ -225,7 +232,7 @@ namespace LarpZhLauncher
         {
             try {
                 ReadRelease(pack, Updater.GetText("https://api.github.com/repos/" + Repo +
-                    "/releases/tags/vodka-continued-zh-" + pack.Version, 9000));
+                    "/releases/tags/" + ReleaseTag(pack), 9000));
             }
             catch (System.Net.WebException apiError)
             {
@@ -233,7 +240,7 @@ namespace LarpZhLauncher
                 try
                 {
                     ReadAssetPage(pack, Updater.GetText("https://github.com/" + Repo +
-                        "/releases/expanded_assets/vodka-continued-zh-" + pack.Version, 12000));
+                        "/releases/expanded_assets/" + ReleaseTag(pack), 12000));
                 }
                 catch (System.Net.WebException pageError)
                 {

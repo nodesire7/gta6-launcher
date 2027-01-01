@@ -4,9 +4,15 @@
 
 ## 词库与本地修改
 
-内置词库 [zh-CN.tsv](zh-CN.tsv) 共 2,964 条，包含原 VODKA 词库的 2,856 条和 Continued 新增的 108 条。启动器通过 `LARP_ZH_OVERLAY` 指向合并后的 UTF-8 词库。Continued 的 [文字绘制补丁](vodka-continued-zh-1.0.2.patch) 在测量、换行、截断和绘制前应用翻译，并使用 Windows 中文字体补充缺失字形。
+内置词库 [zh-CN.tsv](zh-CN.tsv) 共 3,434 条，含 347 条可带参数的模板。启动器通过 `LARP_ZH_OVERLAY` 指向合并后的 UTF-8 词库。Continued 的 [文字绘制补丁](vodka-continued-zh-1.0.2.patch) 在测量、换行、截断和绘制前应用翻译，并使用 Windows 中文字体补充缺失字形。
 
 自定义翻译请写到 `%LOCALAPPDATA%\GBTGame\Launcher\vodka-continued-zh\zh-CN.user.tsv`。每行填写原文和译文，中间用一个制表符隔开，文件使用 UTF-8，最大 2 MB。同名词条优先使用本地译文。启动器在修复或启动时重新生成旁边的 `zh-CN.tsv`，请保留单独的 `.user.tsv` 文件。
+
+## Continued 1.1.5 的提示与中文包修订
+
+v2.37.2 为首次启动、着色器检查和准备、显存提醒、画面设置及手柄操作补齐了提示。[提示补丁](continued-prompts.patch) 让性能栏保留译文后方的读数和建议，F10 面板逐项翻译后再合并。Native 的启动失败对话框也使用共享词库，诊断日志保留原文。
+
+两个构建工作流手动运行时可填写完整上游标签和可选修订号（例如 `r2`）。修订只加在发布标签末尾，文件名依旧按版本和官方核心摘要识别。启动器把修订包与旧缓存分开校验。既有发布保留，定时构建新版时修订号留空。
 
 ## Native 渲染器
 
