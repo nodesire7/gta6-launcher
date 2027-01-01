@@ -1490,7 +1490,7 @@ Series S DLAA requires DLSS and a resolution up to 2560×1440.	Series S 使用 D
 DLSS Frame Gen + Reflex	DLSS 帧生成 + Reflex
 DLSS INT8 Acceleration (RTX 20/30)	DLSS INT8 加速（RTX 20/30）
 DLSS INT8 Accelerator	DLSS INT8 加速组件
-DLSS Quality + DLSS FG 2× + Reflex + MFG-Unlocker	DLSS Quality + DLSS FG 2× + Reflex + MFG-Unlocker
+DLSS Quality + DLSS FG 2× + Reflex + MFG-Unlocker	DLSS 质量模式 + DLSS 2× 帧生成 + Reflex + MFG-Unlocker
 DLSS Ray Reconstruction	DLSS 光线重建
 DLSS Ray Reconstruction denoiser (nvngx_dlssd.dll) for GeForce RTX.	为 GeForce RTX 提供 DLSS 光线重建降噪（nvngx_dlssd.dll）。
 DLSS model preset	DLSS 模型预设
@@ -2491,7 +2491,7 @@ Wait for the current task to finish before updating.	请等当前任务完成后
 You can change settings while shaders are prepared.	准备着色器时也可以更改设置。
 You're up to date	已是最新版本
 Your settings, saves and shader cache are kept.	设置、存档和着色器缓存都会保留。
-{} {} + {} FG 2×	{0} {1}模式 + {0} 2× 帧生成	p
+{} {} + {} FG 2×	{0} {1}模式 + {2} 2× 帧生成	p
 System managed, but only {} GB free on {}. Windows needs about 20 GB free to grow the pagefile, or the game can crash with os error 1455.	由系统管理，但 {1} 上只剩 {0} GB 可用空间。Windows 需要约 20 GB 可用空间来扩展页面文件，否则游戏可能因 os error 1455 崩溃。	p
 Configured with a system-managed pagefile on {}. Restart Windows to apply it.	已在 {0} 上配置由系统管理的页面文件。重启 Windows 后生效。	p
 Windows did not start the pagefile on {} after the restart. Check that the drive is connected, or use Restore previous.	重启后 Windows 没有启用 {0} 上的页面文件。请检查该驱动器是否已连接，或使用“恢复之前的设置”。	p

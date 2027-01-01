@@ -147,6 +147,11 @@ fn launcher_dictionary_keeps_known_strings_and_passes_unknowns_through() {
     // The first-run dialog and countdown used to match only partial templates.
     assert_eq!(localized("Before you play for the first time"), "首次启动游戏");
     assert_eq!(localized("Open the game"), "启动游戏");
+    assert_eq!(localized("DLSS Quality + FSR FG 2×"), "DLSS 质量模式 + FSR 2× 帧生成");
+    assert_eq!(
+        localized("The game cannot start: the native pack contains no usable programs."),
+        "游戏无法启动。原生渲染包中没有可用的程序。"
+    );
     assert_eq!(localized("about 1 minute left"), "预计还需 1 分钟");
     assert_eq!(localized("about 6 minutes left"), "预计还需 6 分钟");
     assert_eq!(localized("1:07, this can take over a minute"), "已用时 1:07，检查可能需要一分钟以上");
